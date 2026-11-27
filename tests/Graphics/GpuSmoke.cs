@@ -18,8 +18,11 @@ internal static class GpuSmoke
             {
                 for (int i = 0; i < 2; i++)
                 {
-                    using var shaders = new ProxyShaders(device);
                     var description = new ProxyPipelineDescription(4);
+                    var mode = i == 0 ? ShaderCompilationMode.Startup : ShaderCompilationMode.OnDemand;
+                    var library = new ShaderLibrary(new(Mode:mode));
+                    using var shaders = new ProxyShaders(device,library,description);
+                    if (shaders.IsPrepared != (i == 0)) throw new Exception("启动与延迟准备状态不符");
                     var pipeline = shaders.PreparePipeline(description);
                     if (pipeline == 0 || pipeline != shaders.PreparePipeline(description))
                         throw new Exception("相同描述未复用管线");

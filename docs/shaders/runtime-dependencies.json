@@ -1,0 +1,52 @@
+{
+  "SDL_shadercross": "1ff05bec573988a98ef9e0260b4da44f512b8367",
+  "AppleSPIRV-Cross": "57e4efcc84112abcd426dc5ec248b5339bee04f2",
+  "WindowsSPIRV-Cross": "Silk.NET.SPIRV.Cross.Native 2.23.0",
+  "DXC": "2026-02-20",
+  "files": {
+    "runtimes/ios-arm64/native/libkenoma_shadercross.a": {
+      "bytes": 6723368,
+      "sha256": "d3e4f0f9fe1da6f8ac60679c2e06cdd4fa982d50564f6a92bda5ee19497ab6b3"
+    },
+    "runtimes/osx-arm64/native/libSDL3_shadercross.dylib": {
+      "bytes": 3895872,
+      "sha256": "37a71d31fee4acbc189087e4244a5c3287bf1c2dca3a2334cd5f8a1c46461586"
+    },
+    "runtimes/osx-x64/native/libSDL3_shadercross.dylib": {
+      "bytes": 4110976,
+      "sha256": "8f22db5cba93d47f41a5b9ea89c9cc10673046604d7321b55b65e8df7edee49d"
+    },
+    "runtimes/win-arm64/native/SDL3_shadercross.dll": {
+      "bytes": 20480,
+      "sha256": "4cefaa86dace45bae8ccb335ca2c00a909a4da98185df58258ca893c24446476"
+    },
+    "runtimes/win-arm64/native/dxcompiler.dll": {
+      "bytes": 22724640,
+      "sha256": "7bce55ceb9438e5d8d3d147cc5b2cd0327908070ec67c428a71622a41d7a99a6"
+    },
+    "runtimes/win-arm64/native/dxil.dll": {
+      "bytes": 1797192,
+      "sha256": "1716db89daa2c0e7acfd7dccbde368de7d8d5e6de45279155a4ce68e3cfc6ca5"
+    },
+    "runtimes/win-arm64/native/spirv-cross.dll": {
+      "bytes": 2699776,
+      "sha256": "4d6143fd7ae2dd75edf22ddcc8085749614ca36cbdc968af3d2f073c8272b9f1"
+    },
+    "runtimes/win-x64/native/SDL3_shadercross.dll": {
+      "bytes": 24576,
+      "sha256": "c63c98e3af115d010a02b0f03d2fbd8f5bcd120a64d98437e0767e8b1839ca5b"
+    },
+    "runtimes/win-x64/native/dxcompiler.dll": {
+      "bytes": 17951808,
+      "sha256": "b86a738ece4c05dbe2d9bbb29668a2ccb28a0740773c9b027cdc61e8d07b4d75"
+    },
+    "runtimes/win-x64/native/dxil.dll": {
+      "bytes": 1503304,
+      "sha256": "058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de"
+    },
+    "runtimes/win-x64/native/spirv-cross.dll": {
+      "bytes": 2961408,
+      "sha256": "1b00f8c042d4eb4060b1f4b2c1ee1ef2f0935c7857efe60c62d9cea236ea834e"
+    }
+  }
+}

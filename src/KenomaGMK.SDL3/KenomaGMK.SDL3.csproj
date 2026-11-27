@@ -15,6 +15,9 @@
   <ItemGroup Condition="'$(KenomaShaderRid)'=='osx-arm64' or '$(KenomaShaderRid)'=='osx-x64' or '$(KenomaShaderRid)'=='win-x64' or '$(KenomaShaderRid)'=='win-arm64'">
     <Content Include="../../runtimes/$(KenomaShaderRid)/native/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../licenses/*LICENSE*;../../LICENSE" Link="ThirdParty/KenomaShaderLicenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <Target Name="PrepareProxyShaders" BeforeTargets="PrepareForBuild">
     <Exec Condition="'$(KenomaCompileShaders)'=='true'"
           Command="python3 &quot;$(MSBuildThisFileDirectory)../../tools/build_proxy_shaders.py&quot;" />

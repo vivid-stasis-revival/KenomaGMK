@@ -13,6 +13,9 @@ public sealed unsafe partial class ProxyShaders : IDisposable
     private nint vertex, fragment;
     private bool disposed;
 
+    /// <summary>查询是否已创建两个 GPU shader，不触发准备。</summary>
+    public bool IsPrepared => vertex != 0 && fragment != 0;
+
     /// <summary>顶点 shader 的借用句柄，在对象释放后失效。</summary>
     public nint Vertex { get { EnsureReady(); return vertex; } }
 
@@ -91,7 +94,7 @@ public sealed unsafe partial class ProxyShaders : IDisposable
         int length = checked((int)stream.Length);
         var code = new byte[checked(length + (pack.Format == 16 ? 1 : 0))];
         stream.ReadExactly(code.AsSpan(0, length));
-        if (convert)
+        if (convert || pack.Format == 2)
         {
             code = library.Prepare(code.AsSpan(0,length),stage,pack.Format,$"samplers={resourceCount},uniforms={resourceCount}").ToArray();
             Console.WriteLine($"[KenomaGMK] format={pack.Format} {stageName} cache hits={library.Hits} misses={library.Misses} {library.LastDuration.TotalMilliseconds:F2} ms");

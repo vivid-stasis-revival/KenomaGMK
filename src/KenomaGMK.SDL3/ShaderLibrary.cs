@@ -21,7 +21,7 @@ public sealed record ShaderCompilationOptions(ShaderCompilationMode Mode = Shade
     /// <summary>读取宿主旁的 kenoma.json，或读取明确指定的文件。无配置文件时采用启动模式。</summary>
     public static ShaderCompilationOptions Load(string? file = null)
     {
-        file ??= Path.Combine(AppContext.BaseDirectory,"kenoma.json");
+        file ??= Environment.GetEnvironmentVariable("KENOMA_SHADER_CONFIG") ?? Path.Combine(AppContext.BaseDirectory,"kenoma.json");
         if (!File.Exists(file)) return new();
         using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
         if (!doc.RootElement.TryGetProperty("ShaderCompilation",out var node)) return new();
@@ -37,6 +37,9 @@ public sealed unsafe class ShaderLibrary
 {
     private readonly Dictionary<string,byte[]> memory = new();
     private readonly string root;
+
+    /// <summary>在加载线程上报告已完成的阶段、格式、缓存计数及耗时。</summary>
+    public event Action<uint,uint,int,int,TimeSpan>? StagePrepared;
     private ShaderCompilationOptions options;
     /// <summary>此次设备初始化采用的编译配置。</summary>
     public ShaderCompilationOptions Options => options;
@@ -44,7 +47,7 @@ public sealed unsafe class ShaderLibrary
     private static readonly object CompilerLock = new();
     private static readonly Lazy<string> Toolchain = new(() =>
     {
-        if (OperatingSystem.IsIOS()) return "ios-1ff05bec-57e4efcc-msl-default-v1";
+        if (OperatingSystem.IsIOS()) return "ios-d3e4f0f9fe1da6f8ac60679c2e06cdd4fa982d50564f6a92bda5ee19497ab6b3";
         string[] files = OperatingSystem.IsWindows()
             ? ["SDL3_shadercross.dll", "dxcompiler.dll", "dxil.dll", "spirv-cross.dll"]
             : ["libSDL3_shadercross.dylib"];
@@ -57,7 +60,7 @@ public sealed unsafe class ShaderLibrary
         return Convert.ToHexString(hash.GetHashAndReset());
     });
     private const string Compiler = "SDL3_shadercross";
-    /// <summary>从磁盘读取且校验通过的数量。</summary>
+    /// <summary>当前进程内直接复用的次数。</summary>
     public int MemoryHits { get; private set; }
     /// <summary>两次启动之间磁盘命中占磁盘查询和实际转换次数的比例。</summary>
     public double DiskHitRate => Hits + Misses == 0 ? 0 : (double)Hits/(Hits+Misses);
@@ -83,12 +86,35 @@ public sealed unsafe class ShaderLibrary
     }
 
     /// <summary>本机缓存文件占用的字节数。</summary>
-    public long CacheBytes => Directory.Exists(root) ? new DirectoryInfo(root).EnumerateFiles("*.bin",SearchOption.AllDirectories).Sum(f=>f.Length) : 0;
+    public long CacheBytes
+    {
+        get
+        {
+            using var gate = CacheLock.Acquire(root);
+            return Directory.Exists(root) ? new DirectoryInfo(root).EnumerateFiles("*.bin",SearchOption.AllDirectories).Sum(f=>f.Length) : 0;
+        }
+    }
+
+    // 清理、统计和原子替换共用目录锁。进程异常结束后内核释放该锁。
+    private sealed class CacheLock : IDisposable
+    {
+        readonly System.Threading.Mutex mutex;
+        private CacheLock(string directory)
+        {
+            string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(directory)));
+            mutex = new(false,"kenoma-shader-cache-"+id);
+            try { mutex.WaitOne(); }
+            catch (System.Threading.AbandonedMutexException) { /* 已获锁，读取时校验内容。 */ }
+        }
+        internal static CacheLock Acquire(string directory) => new(directory);
+        public void Dispose() { mutex.ReleaseMutex(); mutex.Dispose(); }
+    }
     /// <summary>清除当前实例和磁盘产物，已创建的 GPU 对象仍由设备所有者释放。</summary>
     public void Clear()
     {
         lock (memory)
         {
+            using var gate = CacheLock.Acquire(root);
             memory.Clear();
             if (Directory.Exists(root))
                 foreach (var path in Directory.EnumerateFiles(root,"*.bin",SearchOption.AllDirectories))
@@ -99,7 +125,18 @@ public sealed unsafe class ShaderLibrary
     /// <summary>从统一 SPIR-V 得到 SDL 可接受的字节。MSL 末尾含 NUL。调用者不得修改返回内存。</summary>
     public ReadOnlyMemory<byte> Prepare(ReadOnlySpan<byte> spirv,uint stage,uint format,string layout,bool force = false)
     {
-        lock (memory) return PrepareLocked(spirv,stage,format,layout,force);
+        ReadOnlyMemory<byte> result;
+        int hits, misses;
+        TimeSpan elapsed;
+        lock (memory)
+        {
+            result = PrepareLocked(spirv,stage,format,layout,force);
+            hits = Hits;
+            misses = Misses;
+            elapsed = LastDuration;
+        }
+        StagePrepared?.Invoke(stage,format,hits,misses,elapsed);
+        return result;
     }
 
     private ReadOnlyMemory<byte> PrepareLocked(ReadOnlySpan<byte> spirv,uint stage,uint format,string layout,bool force)
@@ -117,15 +154,7 @@ public sealed unsafe class ShaderLibrary
             string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(metadata)));
             if (!force && memory.TryGetValue(key,out var existing)) { MemoryHits++; return existing; }
             string path = Path.Combine(root,backend,key+".bin");
-            // 同一内容的跨进程冷启动只编译一次，异常退出后操作系统自动释放所有权。
-            using var mutex = options.PersistentCache && format != 2 ? new System.Threading.Mutex(false,"kenoma-"+key) : null;
-            if (mutex != null)
-            {
-                try { mutex.WaitOne(); }
-                catch (System.Threading.AbandonedMutexException) { /* 重新校验已有文件。 */ }
-            }
-            try
-            {
+            using var gate = options.PersistentCache && format != 2 ? CacheLock.Acquire(root) : null;
             byte[] result;
             if (format == 2) result = spirv.ToArray();
             else if (!force && options.PersistentCache && TryRead(path,key,out result)) Hits++;
@@ -152,8 +181,6 @@ public sealed unsafe class ShaderLibrary
             }
             memory[key] = result;
             return result;
-            }
-            finally { mutex?.ReleaseMutex(); }
         }
         finally { LastDuration = Stopwatch.GetElapsedTime(start); }
     }
@@ -179,8 +206,16 @@ public sealed unsafe class ShaderLibrary
         result = [];
         if (!File.Exists(path)) return false;
         byte[] file;
-        try { file = File.ReadAllBytes(path); } catch (FileNotFoundException) { return false; }
-        if (file.Length <= 64 || !file.AsSpan(0,32).SequenceEqual(Convert.FromHexString(key)) ||
+        try
+        {
+            using var stream = File.OpenRead(path);
+            if (stream.Length <= 64 || stream.Length > 64L * 1024 * 1024) return false;
+            file = new byte[(int)stream.Length];
+            stream.ReadExactly(file);
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (EndOfStreamException) { return false; }
+        if (!file.AsSpan(0,32).SequenceEqual(Convert.FromHexString(key)) ||
             !file.AsSpan(32,32).SequenceEqual(SHA256.HashData(file.AsSpan(64)))) return false;
         result = file[64..];
         return true;
