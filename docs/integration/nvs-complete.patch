@@ -1,0 +1,2182 @@
+diff --git a/Assets/Shaders/fx.frag b/Assets/Shaders/fx.frag
+index 802a5e8caa24b6479e6035c0923b2b0050dc57f5..d05e438becfe589546e5f0354188cbdf9cfd0ae2 100644
+--- a/Assets/Shaders/fx.frag
++++ b/Assets/Shaders/fx.frag
+@@ -29,7 +29,7 @@ void main(){
+  }
+  if(mode==4){
+   vec4 sum=vec4(0),weights=vec4(0);float radius=1.;vec2 point=vec2(.1666667*p.modeTime.z,0);
+-  for(int i=0;i<36;i++){radius+=1./radius;point=vec2(-.7373688*point.x-.6754904*point.y,.6754904*point.x-.7373688*point.y);vec4 sampleColor=texture(sourceImage,uv+point*(radius-1.)/vec2(320,180));vec4 weight=exp(sampleColor*p.modeTime.w)/radius;sum+=sampleColor*weight;weights+=weight;}
++  for(int i=0;i<36;i++){radius+=1./radius;point=vec2(-.7373688*point.x-.6754904*point.y,.6754904*point.x-.7373688*point.y);vec4 sampleColor=texture(sourceImage,uv+point*(radius-1.)/vec2(textureSize(sourceImage,0)));vec4 weight=exp(sampleColor*p.modeTime.w)/radius;sum+=sampleColor*weight;weights+=weight;}
+   col=sum/weights;
+  }
+  if(mode==5){vec4 src=texture(auxiliary,uv);src.rgb*=p.modeTime.z;col=vec4(src.rgb*src.a+col.rgb*(1.-src.rgb),1);}
+diff --git a/Assets/Shaders/gameplay.metal b/Assets/Shaders/gameplay.metal
+index d5fa6f1d240a5bde4229c5dcd6ba925a56da1878..e516136cf1547a050d3e4ab4996c9ffc58d7a3fe 100644
+--- a/Assets/Shaders/gameplay.metal
++++ b/Assets/Shaders/gameplay.metal
+@@ -32,7 +32,7 @@ fragment float4 fx_fragment(PostOutput input [[stage_in]],texture2d<float> sourc
+  }
+  if(mode==4){
+   float4 sum=float4(0),weights=float4(0);float radius=1.;float2 point=float2(.1666667*p.modeTime.z,0);
+-  for(int i=0;i<36;i++){radius+=1./radius;point=float2(-.7373688*point.x-.6754904*point.y,.6754904*point.x-.7373688*point.y);float4 sampleColor=sourceImage.sample(nearestSampler,uv+point*(radius-1.)/float2(320,180));float4 weight=exp(sampleColor*p.modeTime.w)/radius;sum+=sampleColor*weight;weights+=weight;}
++  for(int i=0;i<36;i++){radius+=1./radius;point=float2(-.7373688*point.x-.6754904*point.y,.6754904*point.x-.7373688*point.y);float4 sampleColor=sourceImage.sample(nearestSampler,uv+point*(radius-1.)/float2(sourceImage.get_width(),sourceImage.get_height()));float4 weight=exp(sampleColor*p.modeTime.w)/radius;sum+=sampleColor*weight;weights+=weight;}
+   col=sum/weights;
+  }
+  if(mode==5){float4 src=auxiliary.sample(linearSampler,uv);src.rgb*=p.modeTime.z;col=float4(src.rgb*src.a+col.rgb*(1.-src.rgb),1);}
+@@ -45,7 +45,7 @@ fragment float4 fx_fragment(PostOutput input [[stage_in]],texture2d<float> sourc
+ #undef S
+ #undef F
+ struct ProxyInput {float2 position [[attribute(0)]];float2 uv [[attribute(1)]];float4 color [[attribute(2)]];float4 clip [[attribute(3)]];};
+-struct ProxyOutput {float4 position [[position]];float2 uv;float4 tint;};
++struct ProxyOutput {float4 position [[position]];float2 uv [[user(locn0)]];float4 tint [[user(locn1)]];};
+ struct ProxyParameters {float4 waveX;float4 waveY;float4 maskStart;float4 maskFade;};
+ vertex ProxyOutput proxy_vertex(ProxyInput input [[stage_in]]){ProxyOutput o;o.position=float4(input.position.x/160.-1.,1.-input.position.y/90.,0,1);o.uv=input.uv;o.tint=input.color;return o;}
+ fragment float4 proxy_fragment(ProxyOutput input [[stage_in]],texture2d<float> sourceImage [[texture(0)]],sampler nearestSampler [[sampler(0)]],constant ProxyParameters& p [[buffer(0)]]){
+diff --git a/integrations/KuroakiRuntime.props b/integrations/KuroakiRuntime.props
+index 52e08a0204f82e46f7bc11cea9703f64312b1ded..56367ff63d2dedb39a17750cbb999edef9d66cdf 100644
+--- a/integrations/KuroakiRuntime.props
++++ b/integrations/KuroakiRuntime.props
+@@ -1,14 +1,11 @@
+ <Project>
+-  <PropertyGroup>
+-    <KuroakiRuntimeDir Condition="'$(KuroakiRuntimeDir)'==''">$(MSBuildThisFileDirectory)../../KuroakiGimmick-v0.1.1/bin/Debug/net8.0</KuroakiRuntimeDir>
+-  </PropertyGroup>
+   <ItemGroup>
+-    <Compile Include="$(KuroakiRuntimeDir)/../../../src/Core/Timing/MpfScriptLanguage.cs" Link="Integration/MpfScriptLanguage.cs" />
+-    <Reference Include="KuroakiGimmick" HintPath="$(KuroakiRuntimeDir)/KuroakiGimmick.dll" Private="true" />
+-    <Reference Include="StbImageWriteSharp" HintPath="$(KuroakiRuntimeDir)/StbImageWriteSharp.dll" Private="true" />
+-    <Reference Include="StbTrueTypeSharp" HintPath="$(KuroakiRuntimeDir)/StbTrueTypeSharp.dll" Private="true" />
++    <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Native/KenomaGMK.Native.csproj" />
++    <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Runtime/KenomaGMK.Runtime.csproj" />
++    <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Core/KenomaGMK.Core.csproj" />
++    <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
++    <PackageReference Include="StbImageSharp" Version="2.30.16" />
++    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
++    <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
+   </ItemGroup>
+-  <Target Name="CheckKuroakiRuntime" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(KuroakiRuntimeDir)/KuroakiGimmick.dll')">
+-    <Error Text="Build the KuroakiGimmick managed runtime first or pass -p:KuroakiRuntimeDir=/path/to/its/build." />
+-  </Target>
+ </Project>
+diff --git a/mobile/shared/Game.props b/mobile/shared/Game.props
+index 0328af5e59a9eb5526b738e970c3997a2063b08d..1bec6fd79265c797ff58813ec10f45ed4a6075aa 100644
+--- a/mobile/shared/Game.props
++++ b/mobile/shared/Game.props
+@@ -11,7 +11,10 @@
+     <Compile Include="$(RepoRoot)src/NullifiedVS/**/*.cs" Exclude="$(RepoRoot)src/NullifiedVS/bin/**;$(RepoRoot)src/NullifiedVS/obj/**" />
+     <Compile Include="$(RepoRoot)src/NullifiedVS/obj/BuildInfo.g.cs" />
+     <Compile Include="$(RepoRoot)ThirdParty/SDL3-CS/SDL3.Core.cs" />
+-    <PackageReference Include="StbImageSharp" Version="2.30.16"/><PackageReference Include="NVorbis" Version="0.10.5"/>
++    <PackageReference Include="NVorbis" Version="0.10.5"/>
++  </ItemGroup>
++  <ItemGroup>
++    <ProjectReference Include="$(RepoRoot)ThirdParty/KenomaGMK/src/KenomaGMK.SDL3/KenomaGMK.SDL3.csproj" />
+   </ItemGroup>
+   <Import Project="../../integrations/KuroakiRuntime.props" />
+ </Project>
+diff --git a/src/NullifiedVS/Gameplay/ChartSizePreference.cs b/src/NullifiedVS/Gameplay/ChartSizePreference.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..237321a5d38135c4617d49c11b9757c41e67d2c7
+--- /dev/null
++++ b/src/NullifiedVS/Gameplay/ChartSizePreference.cs
+@@ -0,0 +1,50 @@
++using System.Text.Json;
++
++namespace NullifiedVS.Gameplay;
++
++/// <summary>宿主可显式覆盖大小限制，桌面未指定时只读兼容旧设置的一项值。</summary>
++internal static class ChartSizePreference
++{
++    static readonly Lazy<(bool Unlimited, bool Managed)> legacy = new(ReadLegacy);
++    internal static KenomaGMK.Native.ChartEngineMode EngineMode => KenomaGMK.Native.ChartReader.ParseMode(
++        Environment.GetEnvironmentVariable("KENOMA_CHART_ENGINE") ?? Environment.GetEnvironmentVariable("KG_RUST_ENGINE") ??
++        (legacy.Value.Managed ? "managed" : "auto"));
++    internal static bool Effective(bool? preference) =>
++        !(OperatingSystem.IsIOS() || OperatingSystem.IsAndroid() || OperatingSystem.IsTvOS()) && (preference ?? legacy.Value.Unlimited);
++
++    static (bool Unlimited, bool Managed) ReadLegacy()
++    {
++        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KuroakiGimmick","settings.json");
++        try
++        {
++            if (!File.Exists(path) || new FileInfo(path).Length > 4L * 1024 * 1024) return default;
++            using var document=JsonDocument.Parse(File.ReadAllText(path));
++            if (document.RootElement.ValueKind != JsonValueKind.Object) return default;
++            bool result=false, managed=false;
++            foreach(var field in document.RootElement.EnumerateObject())
++                if(field.Name.Equals("UnlimitedChartSize",StringComparison.OrdinalIgnoreCase))
++                    result=field.Value.ValueKind==JsonValueKind.True;
++                else if(field.Name.Equals("CalculationEngine",StringComparison.OrdinalIgnoreCase))
++                    managed=field.Value.ValueKind==JsonValueKind.String && field.Value.GetString()=="compatibility";
++            return (result,managed);
++        }
++        catch(Exception e) when(e is IOException or JsonException or UnauthorizedAccessException) { return default; }
++    }
++
++    /// <summary>先取程序旁 Assets；macOS 外置资源包可放在 .app 旁边。</summary>
++    internal static string GimmickDirectory
++    {
++        get
++        {
++            string root=Path.Combine(AppContext.BaseDirectory,"Assets");
++            if(!Directory.Exists(root))
++                for(var directory=new DirectoryInfo(AppContext.BaseDirectory);directory!=null;directory=directory.Parent)
++                    if(directory.Name.EndsWith(".app",StringComparison.OrdinalIgnoreCase) && directory.Parent!=null)
++                    {
++                        root=Path.Combine(directory.Parent.FullName,"Assets");
++                        break;
++                    }
++            return Path.Combine(root,"Gimmicks");
++        }
++    }
++}
+diff --git a/src/NullifiedVS/Gameplay/RhythmModels.cs b/src/NullifiedVS/Gameplay/RhythmModels.cs
+index 337acec42533e73314408cae39ac1ed7f1fb3924..72285e2914e081b5f4af47a0f87f623803d25b31 100644
+--- a/src/NullifiedVS/Gameplay/RhythmModels.cs
++++ b/src/NullifiedVS/Gameplay/RhythmModels.cs
+@@ -17,6 +17,8 @@ public readonly record struct LaneInput(int PressedMask,int HeldMask,int Release
+ }
+ public sealed record RhythmOptions
+ {
++    /// <summary>为空时兼容旧桌面偏好，移动平台保持尺寸上限。</summary>
++    public bool? UnlimitedChartSize {get;init;}
+     public double TimingOffsetMs {get;init;}
+     public double VisualOffsetMs {get;init;}
+     public double GimmickOffsetMs {get;init;}
+@@ -30,7 +32,11 @@ public sealed record RhythmOptions
+     public bool GaugeChecksBeforeJudgments {get;init;}=true;
+     public bool CaptureHistory {get;init;}=true;
+ }
+-public sealed record BpmSegment(double StartTimeMs,double StartBeat,double Bpm,int SourceIndex);
++public sealed record BpmSegment(double StartTimeMs,double StartBeat,double Bpm,int SourceIndex) : KenomaGMK.Core.ITempoSegment
++{
++    double KenomaGMK.Core.ITempoSegment.Time => StartTimeMs;
++    double KenomaGMK.Core.ITempoSegment.Beat => StartBeat;
++}
+ 
+ public sealed class RhythmNote
+ {
+diff --git a/src/NullifiedVS/Gameplay/RhythmSession.cs b/src/NullifiedVS/Gameplay/RhythmSession.cs
+index 260ed42ca927fd47c53b95f50d9f5b296d8bef89..ba83ee1051165f126cf3f04b262a78a2b509ee4a 100644
+--- a/src/NullifiedVS/Gameplay/RhythmSession.cs
++++ b/src/NullifiedVS/Gameplay/RhythmSession.cs
+@@ -279,8 +279,7 @@ public sealed class RhythmSession
+         // Literal cc fallback: cpos / bps with bps initially 120/60. Normal charts carry BPM records.
+         if(bpmSegments.Count==0)return songTimeMs/1000/2;
+         double time=songTimeMs-Options.TimingOffsetMs-Options.VisualOffsetMs-Options.GimmickOffsetMs;
+-        int left=0,right=bpmSegments.Count-1;
+-        while(left<right){int mid=(left+right+1)/2;if(time<bpmSegments[mid].StartTimeMs)right=mid-1;else left=mid;}
+-        var bpm=bpmSegments[left];return bpm.StartBeat+(time-bpm.StartTimeMs)*bpm.Bpm/60000;
++        var segment=KenomaGMK.Core.SegmentTiming.ByTime(bpmSegments,time);
++        return KenomaGMK.Core.SegmentTiming.Beat(segment,time,60000);
+     }
+ }
+diff --git a/src/NullifiedVS/Gameplay/TextChartReader.cs b/src/NullifiedVS/Gameplay/TextChartReader.cs
+index f0fd02bbdf8a5c18a8faec205a5ba297a0e58238..f9666d51a0dd49f76f42e0d811e0b95c3a202163 100644
+--- a/src/NullifiedVS/Gameplay/TextChartReader.cs
++++ b/src/NullifiedVS/Gameplay/TextChartReader.cs
+@@ -9,23 +9,10 @@ public static class TextChartReader
+     {
+         if(!file.EndsWith(".vsc",StringComparison.OrdinalIgnoreCase))return VsbChartReader.Load(file);
+         byte[] bytes=File.ReadAllBytes(file);
+-        var notes=new List<VsbNote>();
+-        foreach(string line in Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF').Split('\n'))
+-        {
+-            var v=line.Trim().Split(',');
+-            if(v.Length<3)continue;
+-            float time=float.Parse(v[0],CultureInfo.InvariantCulture);
+-            byte type=byte.Parse(v[1]),lane=byte.Parse(v[2]);
+-            List<VsbExtraValue> extras=[];
+-            if(v.Length>3&&type is 2 or 3)
+-            {
+-                string value=type==2?v[3]:v[3].Split('|')[0].Split(':')[^1];
+-                extras.Add(new(1,0xb6,float.Parse(value,CultureInfo.InvariantCulture),0));
+-            }
+-            notes.Add(new(notes.Count,0,time,type,lane,extras));
+-        }
++        var sink = new VsbChartReader.Sink();
++        KenomaGMK.Core.VscReader.ReadRecords(bytes, sink);
+         var blocks=TextMods(file);
+-        return new(file,Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),bytes,notes.OrderBy(n=>n.TimeMs).ToList(),blocks,bytes.Length);
++        return new(file,Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),bytes,sink.Notes.OrderBy(n=>n.TimeMs).ToList(),blocks,bytes.Length);
+     }
+ 
+     static List<VsbModBlock> TextMods(string file)
+@@ -38,7 +25,7 @@ public static class TextChartReader
+         byte count=byte.Parse(lines.FirstOrDefault(l=>l.StartsWith("!proxies:"))?[9..]??"0");
+         if(obj=="obj_custom_gimmick")
+         {
+-            // Named tracks and cmpf belong to Kuroaki's per-song runtime. Its parser
++            // Named tracks and cmpf belong to the shared custom runtime. Its parser
+             // preserves arbitrary resource IDs instead of truncating them to VSB bytes.
+             return [new(0,count,obj,[],[])];
+         }
+diff --git a/src/NullifiedVS/Gameplay/VsbChartReader.cs b/src/NullifiedVS/Gameplay/VsbChartReader.cs
+index 8e7fc34db66603217b9ad2213db77a3c0e44f78d..48cad87df7b9b2992481564f8ea41ab6a69e261d 100644
+--- a/src/NullifiedVS/Gameplay/VsbChartReader.cs
++++ b/src/NullifiedVS/Gameplay/VsbChartReader.cs
+@@ -1,104 +1,59 @@
+-using System.Buffers.Binary;
++using KenomaGMK.Core;
+ using System.Security.Cryptography;
+-using System.Text;
+ 
+ namespace NullifiedVS.Gameplay;
+ 
+-/// <summary>VSC version 1 codec reconstructed from V1ChartReader/Writer. Data only; no callbacks execute.</summary>
++/// <summary>通过公共解码器直接构造游玩记录，完整保留源顺序、偏移和签名数据。</summary>
+ public static class VsbChartReader
+ {
+-    public static VsbChart Load(string path)=>Read(File.ReadAllBytes(path),Path.GetFullPath(path));
+-    public static VsbChart Read(ReadOnlySpan<byte> bytes,string sourcePath="<memory>")
++    /// <summary>文件缓冲区所有权直接转交给返回的谱面。</summary>
++    public static VsbChart Load(string path) => Decode(File.ReadAllBytes(path), Path.GetFullPath(path));
++
++    /// <summary>在解析前复制借用的输入，调用方之后可重用缓冲区。</summary>
++    public static VsbChart Read(ReadOnlySpan<byte> bytes, string sourcePath = "<memory>") =>
++        Decode(bytes.ToArray(), sourcePath);
++
++    static VsbChart Decode(byte[] bytes, string path)
+     {
+-        byte[] original=bytes.ToArray();var reader=new Reader(original,sourcePath);
+-        if(reader.U8()!=86||reader.U8()!=83||reader.U8()!=67||reader.U8()!=1||reader.U8()!=0)
+-            throw reader.Error("Expected VSC version 1 header (56 53 43 01 00)");
+-        var notes=new List<VsbNote>();var blocks=new List<VsbModBlock>();int modIndex=0,callbackIndex=0;
+-        while(true)
+-        {
+-            int offset=reader.Position;byte flag=reader.U8();
+-            if(flag==0xff)break;
+-            switch(flag)
+-            {
+-                case 0xc0:
+-                    while(true)
+-                    {
+-                        int begin=reader.Position;byte inner=reader.U8();if(inner==0xc1)break;
+-                        if(inner!=0xa0)throw reader.Error($"Unexpected note-section flag 0x{inner:x2}");
+-                        notes.Add(ReadNote(reader,notes.Count,begin));
+-                    }
+-                    break;
+-                case 0xe0:
+-                    byte proxies=1;string objectName="obj_base_gimmick";var mods=new List<VsbMod>();var callbacks=new List<VsbCallback>();
+-                    while(true)
+-                    {
+-                        byte inner=reader.U8();if(inner==0xe1)break;
+-                        switch(inner)
+-                        {
+-                            case 0xe4:proxies=reader.U8();break;
+-                            case 0xe5:objectName=reader.String();break;
+-                            case 0xe2:
+-                                while(true)
+-                                {
+-                                    int begin=reader.Position;byte type=reader.U8();if(type==0xe3)break;
+-                                    if(type==0xe9)mods.Add(new(modIndex++,begin,reader.F32(),reader.F32(),reader.U8(),reader.F32(),reader.F32(),reader.U8(),reader.S8()));
+-                                    else if(type==0xec)callbacks.Add(new(callbackIndex++,begin,reader.F32(),reader.F32(),reader.String()));
+-                                    else throw reader.Error($"Unknown mod record 0x{type:x2}");
+-                                }
+-                                break;
+-                            default:throw reader.Error($"Unknown mod-block flag 0x{inner:x2}");
+-                        }
+-                    }
+-                    blocks.Add(new(offset,proxies,objectName,mods.AsReadOnly(),callbacks.AsReadOnly()));
+-                    break;
+-                default:throw reader.Error($"Unknown root flag 0x{flag:x2}");
+-            }
+-        }
+-        // Current CrossTVO rsa_verify returns true. Preserve, but do not require or fabricate, trailing signature bytes.
+-        return new(sourcePath,Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant(),original,notes,blocks,reader.Position);
++        var sink = new Sink();
++        int length;
++        try { length = VsbReader.ReadRecords(bytes, sink); }
++        catch (InvalidDataException ex) { throw new InvalidDataException($"{path}: {ex.Message}", ex); }
++        var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
++        return new(path, hash, bytes, sink.Notes, sink.Blocks, length);
+     }
+-    static VsbNote ReadNote(Reader reader,int index,int offset)
++
++    // 接口只给出已解码的字段；二进制标记、字节序及读边界由公共引擎处理。
++    internal sealed class Sink : IVsbRecordSink
+     {
+-        float time=0;byte type=0,lane=0;var extras=new List<VsbExtraValue>();
+-        while(true)
++        internal readonly List<VsbNote> Notes = [];
++        internal readonly List<VsbModBlock> Blocks = [];
++        List<VsbExtraValue>? fields;
++        List<VsbMod> mods = [];
++        List<VsbCallback> callbacks = [];
++        int modIndex, callbackIndex;
++
++        public void AddField(int offset, byte key, byte type, object value) =>
++            (fields ??= []).Add(new(key, type, value, offset));
++
++        public void EndNote(int offset, float timeMs, byte type, byte lane)
+         {
+-            byte flag=reader.U8();if(flag==0xa1)break;
+-            switch(flag)
+-            {
+-                case 0xa2:type=reader.U8();break;
+-                case 0xa3:lane=reader.U8();break;
+-                case 0xa4:time=reader.F32();break;
+-                case 0xa6:
+-                    while(true)
+-                    {
+-                        int at=reader.Position;byte valueType=reader.U8();if(valueType==0xa7)break;
+-                        byte key=reader.U8();object value=valueType switch
+-                        {
+-                            0xb0=>reader.U8(),0xb1=>reader.S8(),0xb2=>reader.U32(),0xb3=>reader.S32(),
+-                            0xb5=>reader.F16(),0xb6=>reader.F32(),0xb7=>reader.U8()!=0,0xb8=>reader.String(),
+-                            _=>throw reader.Error($"Unknown extra type 0x{valueType:x2}")
+-                        };
+-                        extras.Add(new(key,valueType,value,at));
+-                    }
+-                    break;
+-                default:throw reader.Error($"Unknown note-field flag 0x{flag:x2}");
+-            }
++            IReadOnlyList<VsbExtraValue> extras = fields == null ? Array.Empty<VsbExtraValue>() : fields.AsReadOnly();
++            Notes.Add(new(Notes.Count, offset, timeMs, type, lane, extras));
++            fields = null;
++        }
++
++        public void AddMod(int offset, float beat, float duration, byte ease, float from, float to, byte id, sbyte proxy) =>
++            mods.Add(new(modIndex++, offset, beat, duration, ease, from, to, id, proxy));
++
++        public void AddCallback(int offset, float begin, float end, string name) =>
++            callbacks.Add(new(callbackIndex++, offset, begin, end, name));
++
++        public void EndBlock(int offset, byte proxies, string name)
++        {
++            Blocks.Add(new(offset, proxies, name, mods.AsReadOnly(), callbacks.AsReadOnly()));
++            mods = [];
++            callbacks = [];
+         }
+-        return new(index,offset,time,type,lane,extras.AsReadOnly());
+-    }
+-    sealed class Reader(byte[] data,string path)
+-    {
+-        public int Position {get;private set;}
+-        ReadOnlySpan<byte> Take(int length)
+-        {if(length<0||length>data.Length-Position)throw Error("Truncated payload");var result=data.AsSpan(Position,length);Position+=length;return result;}
+-        public byte U8()=>Take(1)[0];
+-        public sbyte S8()=>unchecked((sbyte)U8());
+-        public uint U32()=>BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+-        public int S32()=>BinaryPrimitives.ReadInt32LittleEndian(Take(4));
+-        public float F32()=>BitConverter.Int32BitsToSingle(S32());
+-        public Half F16()=>BitConverter.Int16BitsToHalf(BinaryPrimitives.ReadInt16LittleEndian(Take(2)));
+-        public string String()
+-        {int start=Position;int end=Array.IndexOf(data,(byte)0,start);if(end<0)throw Error("Unterminated UTF-8 string");Position=end+1;return Encoding.UTF8.GetString(data,start,end-start);}
+-        public InvalidDataException Error(string message)=>new($"{path}: offset 0x{Position:x}: {message}");
+     }
+ }
+diff --git a/src/NullifiedVS/Graphics/Canvas.cs b/src/NullifiedVS/Graphics/Canvas.cs
+index 05a15d92f2b77974652e99f64b49ed3b790568e7..6f18f9f7d3fc704e46ee8e47b167f4d61f3cb9c0 100644
+--- a/src/NullifiedVS/Graphics/Canvas.cs
++++ b/src/NullifiedVS/Graphics/Canvas.cs
+@@ -85,6 +85,18 @@ public sealed class Canvas(UiContent content, AssetAtlas atlas)
+     {
+         if(atlas.TryGetRegion(name,out var r))ImageQuad(r,new(x,y),new(x+w,y),new(x+w,y+h),new(x,y+h),tint??White);
+     }
++    // 公共四边形已经包含图片的全部变换；保持原 VSP 绘制覆盖外层变换的语义。
++    internal void DrawCustomImageQuad(string key, KenomaGMK.Graphics.Scene.ImageQuad quad, Vector4 tint)
++    {
++        if(!atlas.TryGetRegion(key,out var region))return;
++        var previous=TransformPoint;
++        try
++        {
++            TransformPoint=null;
++            ImageQuad(region,quad.TopLeft,quad.TopRight,quad.BottomRight,quad.BottomLeft,tint);
++        }
++        finally{TransformPoint=previous;}
++    }
+     public void AtlasSprite(string name,float x,float y,float originX,float originY,float sx=1,float sy=1,Vector4? tint=null,float rotation=0)
+     {
+         if(!atlas.TryGetRegion(name,out var r))return;
+diff --git a/src/NullifiedVS/Graphics/GameplayEffectVerification.cs b/src/NullifiedVS/Graphics/GameplayEffectVerification.cs
+index b9eb20490c90211157ce3c52755a81b8bc7ce444..51afe38f484994e112139a214865ff6ac420bc8e 100644
+--- a/src/NullifiedVS/Graphics/GameplayEffectVerification.cs
++++ b/src/NullifiedVS/Graphics/GameplayEffectVerification.cs
+@@ -39,10 +39,10 @@ public static class GameplayEffectVerification
+         renderer.Render(red,Quad(2,2,6,6,new(0,1,0,1)),effects:new(){Contrast=0});
+         var gray=Capture("colourise-gui");Near(Pixel(gray,160,90),new(76,76,76),"source FX_contrast=0 produces YUV grayscale");
+         Near(Pixel(gray,4,4),new(0,255,0),"GUI remains after the world post-processing pass");
+-        var native=new NullifiedVS.RhythmRendering.NativeShaderPass("shader_unraveling_main",new Dictionary<string,double[]>{["time"]=[0],["uGrayAmp"]=[0]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
++        var native=new KenomaGMK.Graphics.Scene.NativeShaderPass("shader_unraveling_main",new Dictionary<string,double[]>{["time"]=[0],["uGrayAmp"]=[0]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
+         renderer.Render(red,empty,effects:new(){PostPasses=[native]});
+         Near(Pixel(Capture("native-unraveling-neutral"),160,90),new(255,0,0),"compiled original Unraveling main shader consumes typed uniform slots and scene texture");
+-        var colorise=new NullifiedVS.RhythmRendering.NativeShaderPass("_filter_colourise_shader",new Dictionary<string,double[]>{["g_Intensity"]=[1],["g_TintCol"]=[1,1,1,1]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
++        var colorise=new KenomaGMK.Graphics.Scene.NativeShaderPass("_filter_colourise_shader",new Dictionary<string,double[]>{["g_Intensity"]=[1],["g_TintCol"]=[1,1,1,1]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
+         var isolated=Quad(100,50,100,80,new(1,0,0,.5f)).Concat(Quad(140,80,10,10,new(0,1,0,1))).ToArray();
+         renderer.Render(isolated,empty,backgroundVertices:Quad(0,0,320,180,new(0,0,1,1)),effects:new(){SceneFilters=[new(0,6,colorise,true,false)]});
+         var layer=Capture("isolated-filter-premultiplied");Near(Pixel(layer,110,60),new(38,38,166),"isolated sprite filter preserves premultiplied alpha over the untouched backdrop");
+@@ -115,14 +115,14 @@ public static class GameplayEffectVerification
+         for(int y=0;y<4;y++)for(int x=0;x<4;x++){int at=(y*4+x)*4;colors[x].CopyTo(stripes,at);stripes[at+3]=255;}
+         renderer.UpdateAtlasRegion(scratchX,scratchY,4,4,stripes);
+         renderer.EffectSpriteRegions=new Dictionary<string,Vector4>(renderer.EffectSpriteRegions){["fixture-shader-noise"]=renderer.EffectNoise.UnderwaterPixels};
+-        var spriteShift=new NullifiedVS.RhythmRendering.NativeShaderPass("shader_marenol_main",new Dictionary<string,double[]>{["sinm"]=[0,1,0],["cosm"]=[0,1,0],["tanm"]=[0,1,0],["move"]=[.25,0]},
++        var spriteShift=new KenomaGMK.Graphics.Scene.NativeShaderPass("shader_marenol_main",new Dictionary<string,double[]>{["sinm"]=[0,1,0],["cosm"]=[0,1,0],["tanm"]=[0,1,0],["move"]=[.25,0]},
+             new Dictionary<string,string>{["samplerRandom"]="fixture-shader-noise"},Array.Empty<string>(),Array.Empty<string>());
+         var cg=new GpuSpriteEffect(0,spriteShift,new(scratchX,scratchY,4,4),new(0,0,4,4),new(4,4),Matrix3x2.CreateScale(10)*Matrix3x2.CreateTranslation(100,50),new(.2f,.2f,.2f,.5f),Gui:true);
+         renderer.Render(Quad(0,0,320,180,new(0,0,1,1)),empty,effects:new(){SpriteEffects=[cg]});
+         var cgFull=Capture("cg-local-uv");Near(Pixel(cgFull,105,55),new(0,255,0),"CG shader samples shifted original sprite-local UV and retains a shader that ignores vertex tint");
+         renderer.Render(Quad(0,0,320,180,new(0,0,1,1)),empty,effects:new(){SpriteEffects=[cg with{Transform=Matrix3x2.CreateScale(5,10)*Matrix3x2.CreateTranslation(100,50)}]});
+         Near(Pixel(Capture("cg-local-uv-scaled"),102,55),new(0,255,0),"cgScale changes final geometry without moving the shader into screen UV space");
+-        var spriteColor=new NullifiedVS.RhythmRendering.NativeShaderPass("_filter_contrast_shader",new Dictionary<string,double[]>{["g_ContrastIntensity"]=[1],["g_ContrastBrightness"]=[1]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
++        var spriteColor=new KenomaGMK.Graphics.Scene.NativeShaderPass("_filter_contrast_shader",new Dictionary<string,double[]>{["g_ContrastIntensity"]=[1],["g_ContrastBrightness"]=[1]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
+         renderer.Render(Quad(0,0,320,180,new(0,0,1,1)),empty,effects:new(){SpriteEffects=[cg with{Pass=spriteColor,Tint=new(1,1,1,.5f)}]});
+         Near(Pixel(Capture("cg-vertex-color"),105,55),new(128,0,127),"CG shader that consumes vertex alpha blends it exactly once");
+         renderer.Render(Quad(0,0,320,180,new(0,0,1,1)),empty,effects:new(){SpriteEffects=[cg with{Pass=spriteColor,Tint=Vector4.One,SpriteSize=new(8,4),TargetRect=new(2,0,4,4),Transform=Matrix3x2.CreateScale(5,10)*Matrix3x2.CreateTranslation(100,50)}]});
+@@ -145,7 +145,7 @@ public static class GameplayEffectVerification
+         renderer.Render(pattern,empty,effects:new(){Seconds=2.25f,ChromaDistortion=25});var chroma=Capture("original-noise-chroma");
+         Check(!plain.Data.SequenceEqual(chroma.Data),"original underwater noise drives RGB channel displacement");
+         renderer.EffectSpriteRegions=new Dictionary<string,Vector4>(renderer.EffectSpriteRegions){["fixture-original-underwater"]=renderer.EffectNoise.UnderwaterPixels};
+-        var nativeWater=new NullifiedVS.RhythmRendering.NativeShaderPass("_filter_underwater_shader",
++        var nativeWater=new KenomaGMK.Graphics.Scene.NativeShaderPass("_filter_underwater_shader",
+             new Dictionary<string,double[]>{["g_Distort1Scale"]=[20,20],["g_Distort2Scale"]=[60,35],["g_Distort2Speed"]=[.046*2.25],
+                 ["g_Distort2Amount"]=[25],["g_ChromaSpreadAmount"]=[3],["g_TintCol"]=[1,1,1,1]},
+             new Dictionary<string,string>{["g_DistortTexture"]="fixture-original-underwater"},["g_DistortTexture"],Array.Empty<string>());
+diff --git a/src/NullifiedVS/Graphics/GpuRenderer.Composite.cs b/src/NullifiedVS/Graphics/GpuRenderer.Composite.cs
+index 9446cd8631bfe66d00ebb01f27133f7067cdc9ae..fa87b8bdc1f35b929ea5d4670ec12f1bf1724b7f 100644
+--- a/src/NullifiedVS/Graphics/GpuRenderer.Composite.cs
++++ b/src/NullifiedVS/Graphics/GpuRenderer.Composite.cs
+@@ -3,26 +3,27 @@ namespace NullifiedVS.Graphics;
+ 
+ public unsafe sealed partial class GpuRenderer
+ {
+-    nint nativeCompositeApplication,drawableCompositeInput,drawableFxA,drawableFxB;
+-    nint drawableGlowA,drawableGlowB,drawableGlowAccA,drawableGlowAccB;
+-    int drawableEffectWidth,drawableEffectHeight;
++    nint nativeCompositeApplication;
++    KenomaGMK.SDL3.SurfaceGroup<KenomaGMK.SDL3.Texture2D>? drawableTargets;
++    nint drawableCompositeInput => drawableTargets![0].Handle;
++    nint drawableFxA => drawableTargets![1].Handle;
++    nint drawableFxB => drawableTargets![2].Handle;
++    int drawableEffectWidth => drawableTargets!.Width;
++    int drawableEffectHeight => drawableTargets!.Height;
++
+     void EnsureDrawableEffects(int width,int height)
+     {
+-        if(width==drawableEffectWidth&&height==drawableEffectHeight)return;
+-        foreach(nint t in new[]{drawableCompositeInput,drawableFxA,drawableFxB,drawableGlowA,drawableGlowB,drawableGlowAccA,drawableGlowAccB})if(t!=0)SDL_ReleaseGPUTexture(device,t);
+-        drawableCompositeInput=CreateTexture((uint)width,(uint)height,true);drawableFxA=CreateTexture((uint)width,(uint)height,true);drawableFxB=CreateTexture((uint)width,(uint)height,true);
+-        drawableGlowA=drawableGlowB=drawableGlowAccA=drawableGlowAccB=0;
+-        drawableEffectWidth=width;drawableEffectHeight=height;
++        drawableTargets ??= new((w,h) => new(device,w,h,(uint)ColorFormat,true), t => t.Dispose());
++        drawableTargets.Ensure(width,height,3);
+     }
+     nint ApplyDrawableGlow(nint command,nint input,float intensity,float radius,int quality,float gamma)
+     {
+         if(intensity<=0)return input;
+-        if(drawableGlowA==0)
+-        {
+-            drawableGlowA=CreateTexture((uint)drawableEffectWidth,(uint)drawableEffectHeight,true);drawableGlowB=CreateTexture((uint)drawableEffectWidth,(uint)drawableEffectHeight,true);
+-            drawableGlowAccA=CreateTexture((uint)drawableEffectWidth,(uint)drawableEffectHeight,true);drawableGlowAccB=CreateTexture((uint)drawableEffectWidth,(uint)drawableEffectHeight,true);
+-        }
+-        return ApplyGlowTargets(command,input,intensity,radius,quality,gamma,drawableGlowA,drawableGlowB,drawableGlowAccA,drawableGlowAccB);
++        // 同尺寸只补四个 glow 槽，保留正在作为输入/输出的前三个附件。
++        var targets=drawableTargets!;
++        targets.Ensure(targets.Width,targets.Height,7);
++        return ApplyGlowTargets(command,input,intensity,radius,quality,gamma,
++            targets[3].Handle,targets[4].Handle,targets[5].Handle,targets[6].Handle);
+     }
+     void DrawAfterGuiComposite(nint command,SDL_Rect content,GpuGameplayEffects effects)
+     {
+@@ -50,6 +51,7 @@ public unsafe sealed partial class GpuRenderer
+     }
+     void DisposeComposites()
+     {
+-        foreach(nint t in new[]{nativeCompositeApplication,drawableCompositeInput,drawableFxA,drawableFxB,drawableGlowA,drawableGlowB,drawableGlowAccA,drawableGlowAccB})if(t!=0)SDL_ReleaseGPUTexture(device,t);
++        drawableTargets?.Dispose();
++        if(nativeCompositeApplication!=0)SDL_ReleaseGPUTexture(device,nativeCompositeApplication);
+     }
+ }
+diff --git a/src/NullifiedVS/Graphics/GpuRenderer.Gameplay.cs b/src/NullifiedVS/Graphics/GpuRenderer.Gameplay.cs
+index cbfa5c733591b68003d87bf2560ce191f0ff9c2c..ea200909fd85991177c60d120bdcacfda6bcae37 100644
+--- a/src/NullifiedVS/Graphics/GpuRenderer.Gameplay.cs
++++ b/src/NullifiedVS/Graphics/GpuRenderer.Gameplay.cs
+@@ -1,3 +1,4 @@
++using KenomaGMK.SDL3;
+ using System.Numerics;
+ using System.Runtime.InteropServices;
+ using static SDL3.SDL;
+@@ -7,7 +8,9 @@ public unsafe sealed partial class GpuRenderer
+ {
+     nint proxySurface,fxA,fxB,glowBlurA,glowBlurB,glowAccA,glowAccB,unfilteredProxySource,feedbackSnapshot,legacyField;
+     nint layerGlowA,layerGlowB,layerGlowAccA,layerGlowAccB;
+-    nint proxyVertex,proxyFragment,fxFragment,proxyPipeline,fxPipeline,multiplyPipeline;
++    ProxyShaders? sharedProxy;
++    static readonly ProxyPipelineDescription ProxyLayout=new((uint)ColorFormat,VertexStride);
++    nint fxFragment,fxPipeline,multiplyPipeline;
+     bool proxyHistoryValid;
+     float previousProxySeconds=float.NegativeInfinity;
+     public GpuEffectNoise EffectNoise {get;set;}
+@@ -29,9 +32,9 @@ public unsafe sealed partial class GpuRenderer
+         proxySurface=CreateTexture(Width,Height,true);fxA=CreateTexture(Width,Height,true);fxB=CreateTexture(Width,Height,true);
+         glowBlurA=CreateTexture(Width,Height,true);glowBlurB=CreateTexture(Width,Height,true);
+         glowAccA=CreateTexture(Width,Height,true);glowAccB=CreateTexture(Width,Height,true);
+-        proxyVertex=CreateShader("proxy",true,0,0);proxyFragment=CreateShader("proxy",false,1,1);
++        sharedProxy=new ProxyShaders(device);
+         fxFragment=CreateShader("fx",false,2,1);
+-        proxyPipeline=CreatePipeline(proxyVertex,proxyFragment,true,true);
++        sharedProxy.PreparePipeline(ProxyLayout);
+         fxPipeline=CreatePipeline(postVertex,fxFragment,false,false);
+         multiplyPipeline=CreatePipeline(uiVertex,uiFragment,true,true,multiply:true);
+     }
+@@ -65,17 +68,12 @@ public unsafe sealed partial class GpuRenderer
+         if(effects.Seconds<previousProxySeconds)proxyHistoryValid=false;
+         previousProxySeconds=effects.Seconds;
+         nint pass=BeginTarget(command,fieldOnly?destination:proxySurface,clear:!fieldOnly&&!proxyHistoryValid,cycle:false);
+-        SDL_BindGPUGraphicsPipeline(pass,proxyPipeline);BindTexture(pass,input);
+-        Span<SDL_GPUBufferBinding> buffers=stackalloc SDL_GPUBufferBinding[1];buffers[0]=new(){buffer=vertexBuffer};
+-        SDL_BindGPUVertexBuffers(pass,0,buffers,1);
++        sharedProxy!.Bind(pass,ProxyLayout,vertexBuffer,input,sampler);
+         foreach(var proxy in proxyDraws)
+         {
+-            var p=new ProxyParameters{WaveX=new(proxy.WaveX,effects.Beat),WaveY=new(proxy.WaveY,fieldOnly?1:0),MaskStart=proxy.MaskStart,MaskFade=proxy.MaskFade};
+-            // A zero period is undefined in the original shader. Preserve all finite
+-            // ordinary values; avoid propagating NaN into every pixel for malformed data.
+-            if(p.WaveX.Y==0)p.WaveX.Y=.0001f;if(p.WaveY.Y==0)p.WaveY.Y=.0001f;
+-            SDL_PushGPUFragmentUniformData(command,0,(nint)(&p),(uint)sizeof(ProxyParameters));
+-            SDL_DrawGPUPrimitives(pass,6,1,(uint)first,0);first+=6;
++            var parameters=new ProxyUniforms(new(proxy.WaveX,effects.Beat),new(proxy.WaveY,fieldOnly?1:0),proxy.MaskStart,proxy.MaskFade);
++            ProxyShaders.DrawBound(command,pass,parameters,(uint)first,6);
++            first+=6;
+         }
+         SDL_EndGPURenderPass(pass);
+         if(fieldOnly)return destination;
+@@ -123,16 +121,15 @@ public unsafe sealed partial class GpuRenderer
+         if(intensity<=0)return input;
+         if(quality is <1 or >64||!float.IsFinite(radius)||radius<0)throw new InvalidDataException("Original glow profile has invalid radius/quality.");
+         // Same five-pass Fibonacci blur/screen accumulation as Kuroaki CustomEffects.RunGlow.
+-        float multiplier=MathF.Pow(radius,1f/quality),sampleRadius=multiplier;
+-        float tint=MathF.Floor(Math.Clamp(intensity,0,1)*255)/255;
++        var passes = new KenomaGMK.Graphics.GlowPasses<float>(radius,quality,intensity);
+         nint previous=input,accumulated=input;
+         for(int i=0;i<quality;i++)
+         {
+             nint blurred=previous==blurA?blurB:blurA;
+-            ApplyEffect(command,previous,4,0,sampleRadius,gamma,output:blurred);
++            ApplyEffect(command,previous,4,0,passes.Radius,gamma,output:blurred);
+             nint accumulation=accumulated==accA?accB:accA;
+-            ApplyEffect(command,accumulated,5,0,tint,auxiliary:blurred,output:accumulation);
+-            previous=blurred;accumulated=accumulation;sampleRadius*=-multiplier;
++            ApplyEffect(command,accumulated,5,0,passes.Tint,auxiliary:blurred,output:accumulation);
++            previous=blurred;accumulated=accumulation;passes.Advance();
+         }
+         return accumulated;
+     }
+@@ -149,8 +146,9 @@ public unsafe sealed partial class GpuRenderer
+         DisposeSurfaces();
+         DisposeComposites();
+         DisposeSpriteEffects();
+-        foreach(nint p in new[]{proxyPipeline,fxPipeline,multiplyPipeline})if(p!=0)SDL_ReleaseGPUGraphicsPipeline(device,p);
+-        foreach(nint s in new[]{proxyVertex,proxyFragment,fxFragment})if(s!=0)SDL_ReleaseGPUShader(device,s);
++        foreach(nint p in new[]{fxPipeline,multiplyPipeline})if(p!=0)SDL_ReleaseGPUGraphicsPipeline(device,p);
++        if(fxFragment!=0)SDL_ReleaseGPUShader(device,fxFragment);
++        sharedProxy?.Dispose();
+         foreach(nint t in new[]{proxySurface,fxA,fxB,glowBlurA,glowBlurB,glowAccA,glowAccB,unfilteredProxySource,feedbackSnapshot,layerGlowA,layerGlowB,layerGlowAccA,layerGlowAccB,legacyField})if(t!=0)SDL_ReleaseGPUTexture(device,t);
+     }
+ }
+diff --git a/src/NullifiedVS/Graphics/GpuRenderer.Surfaces.cs b/src/NullifiedVS/Graphics/GpuRenderer.Surfaces.cs
+index 0b6a33834d99af3e1bd2934740fe763e76f8e580..7439a2aa5f1762ea375a16800961a2c2ce289822 100644
+--- a/src/NullifiedVS/Graphics/GpuRenderer.Surfaces.cs
++++ b/src/NullifiedVS/Graphics/GpuRenderer.Surfaces.cs
+@@ -36,7 +36,7 @@ public unsafe sealed partial class GpuRenderer
+     void DrawApplicationSurface(nint command,nint destination,GpuSurfaceDraw draw,float seconds)
+     {
+         if(surfaceVertex==0)
+-        {surfaceVertex=CreateShader("surface",true,0,1);surfacePipeline=CreatePipeline(surfaceVertex,proxyFragment,false,true);}
++        {surfaceVertex=CreateShader("surface",true,0,1);surfacePipeline=CreatePipeline(surfaceVertex,sharedProxy!.Fragment,false,true);}
+         nint source=applicationSnapshot;
+         if(draw.Shader is {} shader)
+         {
+@@ -56,7 +56,7 @@ public unsafe sealed partial class GpuRenderer
+     void DrawSurfaceTexture(nint command,nint source,nint destination,GpuSurfaceDraw draw,SDL_Rect? content=null,Vector4? clip=null)
+     {
+         if(surfaceVertex==0)
+-        {surfaceVertex=CreateShader("surface",true,0,1);surfacePipeline=CreatePipeline(surfaceVertex,proxyFragment,false,true);}
++        {surfaceVertex=CreateShader("surface",true,0,1);surfacePipeline=CreatePipeline(surfaceVertex,sharedProxy!.Fragment,false,true);}
+         nint pass=BeginTarget(command,destination,clear:false,cycle:false);SDL_BindGPUGraphicsPipeline(pass,surfacePipeline);BindTexture(pass,source);
+         if(content is {} view)
+         {
+diff --git a/src/NullifiedVS/NullifiedVS.csproj b/src/NullifiedVS/NullifiedVS.csproj
+index cf38da9b94bfbcc166a4b3bfb6fb20168bb1e53c..72e07b0f988fdf47ebdf928a9357241f20610ebf 100644
+--- a/src/NullifiedVS/NullifiedVS.csproj
++++ b/src/NullifiedVS/NullifiedVS.csproj
+@@ -11,7 +11,7 @@
+     <Version>0.2.1</Version>
+   </PropertyGroup>
+   <ItemGroup>
+-    <PackageReference Include="StbImageSharp" Version="2.30.16" />
++    <ProjectReference Include="../../ThirdParty/KenomaGMK/src/KenomaGMK.SDL3/KenomaGMK.SDL3.csproj" />
+     <PackageReference Include="NVorbis" Version="0.10.5" />
+     <Compile Include="../../ThirdParty/SDL3-CS/SDL3.Core.cs" Link="Native/SDL3.Core.cs" />
+     <Content Include="../../Assets/**/*" Exclude="../../Assets/AtlasPages/**/*;../../Assets/Data/ui-atlas-layout.json" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+@@ -50,4 +50,6 @@
+     <Compile Include="obj/BuildInfo.g.cs" Visible="false" />
+   </ItemGroup>
+   <Import Project="../../integrations/KuroakiRuntime.props" />
++  <ItemGroup>
++  </ItemGroup>
+ </Project>
+diff --git a/src/NullifiedVS/Platform/SdlHost.cs b/src/NullifiedVS/Platform/SdlHost.cs
+index 7e8e6a7e4ac1c2439b354d424afb3dcd20ad78e6..a4979274abf96d69741157ddd8b45c154bec98c9 100644
+--- a/src/NullifiedVS/Platform/SdlHost.cs
++++ b/src/NullifiedVS/Platform/SdlHost.cs
+@@ -50,14 +50,19 @@ public unsafe sealed class SdlHost : IDisposable
+ 
+     public SdlHost(bool hidden = false, int width = 1280, int height = 720)
+     {
+-        if(!OperatingSystem.IsAndroid()&&!OperatingSystem.IsIOS())NativeLibrary.SetDllImportResolver(typeof(SDL3.SDL).Assembly, (name, assembly, paths) =>
++        static nint ResolveSdl(string name,System.Reflection.Assembly assembly,DllImportSearchPath? paths)
+         {
+             if (name != "SDL3") return 0;
+             string library = OperatingSystem.IsMacOS() ? "libSDL3.dylib" : OperatingSystem.IsWindows() ? "SDL3.dll" : "libSDL3.so.0";
+             foreach (var path in new[]{Path.Combine(AppContext.BaseDirectory,library),Path.Combine(AppContext.BaseDirectory,"native",library),"/opt/homebrew/lib/"+library})
+                 if (File.Exists(path) && NativeLibrary.TryLoad(path, out nint handle)) return handle;
+             return 0;
+-        });
++        }
++        if(!OperatingSystem.IsAndroid()&&!OperatingSystem.IsIOS())
++        {
++            NativeLibrary.SetDllImportResolver(typeof(SDL3.SDL).Assembly,ResolveSdl);
++            NativeLibrary.SetDllImportResolver(typeof(KenomaGMK.SDL3.ProxyShaders).Assembly,ResolveSdl);
++        }
+         SDL_SetAppMetadata("NullifiedVS", "0.2.0", "local.nullifiedvs");
+         SDL_SetMainReady();
+         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_GAMEPAD | SDL_InitFlags.SDL_INIT_AUDIO))
+diff --git a/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs b/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
+index ee198d8a9f24850f1ce8d3d5fbf53df3ac3a9154..a6b8661d7b643ad2677647d27d034f80c9f2b3ad 100644
+--- a/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
++++ b/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
+@@ -1,43 +1,58 @@
+ using System.Numerics;
+-using K=KuroakiGimmick.Core;
++using KenomaGMK.Core;
++using KenomaGMK.Runtime.Timeline;
+ using NullifiedVS.Gameplay;
+ 
+ namespace NullifiedVS.RhythmRendering;
+ 
+-// The gameplay clock is authoritative. Kuroaki owns VSM parsing, VSP transforms,
+-// text cues, MPF lifecycle and track evaluation; it does not own this game's window.
++// 游玩时钟驱动共用的自制轨道和实时脚本，资源与提交判定由宿主处理。
+ internal sealed partial class CustomGimmickPlayback
+ {
+-    internal K.Timeline Timeline {get;}
+-    internal K.CustomImages Images {get;}
+-    internal K.CustomText Texts {get;}
+-    internal K.Chart Chart {get;}
+-    internal K.ViewerProject Project {get;}
++    internal CustomTimeline Timeline {get;}
++    internal KenomaGMK.Core.VspImages Images {get;}
++    internal List<KenomaGMK.Core.SongTextTrack<KenomaGMK.Core.SongCue>> Texts {get;}
++    internal KenomaGMK.Core.Chart Chart {get;}
++
++    readonly KenomaGMK.Runtime.Particles.CustomStarTimeline stars;
++    KenomaGMK.Runtime.Skins.PartialSkinBlendState? skin;
++    public KenomaGMK.Runtime.Skins.PartialSkinBlendState.State SkinAt(double time)
++    {
++        skin ??= new(Timeline.End,true,
++            Timeline.CustomSkinChangeEnabled && Timeline.Tracks.TryGetValue(("changeskin",-1),out var changes)
++                ? changes.Select(s=>s.Time) : [],
++            seconds=>BaseValue("chorus_greenleft_overlay",seconds));
++        return skin.Sample(time);
++    }
++    internal double BaseValue(string name,double time,int proxy=-1) => Timeline.Get(name,time,proxy);
+ 
+-    readonly K.CustomStarTimeline stars;
+     readonly bool grid;
+-    internal K.ChartPlaybackMap Music {get;}
++    internal KenomaGMK.Core.ChartPlaybackMap Music {get;}
+     internal LiveMpf Mpf {get;}
+     public CustomGimmickPlayback(RhythmSession session,double scroll,double offset)
+     {
+-        Project=K.SongFiles.Open(session.Chart.SourcePath);
+-        Project.GameUiEnabled=false;Project.RoomPreset="none";Project.Profile="core";
+-        Project.ScrollSpeed=scroll;
+-        Project.Bpm=session.BaseBpm>0?session.BaseBpm:120;
+-        Project.OffsetMs=offset;
++        var files=KenomaGMK.Core.SongResources.FromFile(session.Chart.SourcePath);
++        bool unlimited = ChartSizePreference.Effective(session.Options.UnlimitedChartSize);
++        var reader = new KenomaGMK.Native.ChartReader(ChartSizePreference.EngineMode, unlimited);
+         Chart=session.Chart.SourcePath.EndsWith(".vsb",StringComparison.OrdinalIgnoreCase)
+-            ?K.VsbReader.Load(session.Chart.SourcePath):K.VscReader.Load(session.Chart.SourcePath);
+-        if(Project.Gimmick!=null)K.VsmReader.ReplaceMods(Chart,Project.Gimmick);
++            ? reader.LoadVsb(session.Chart.SourcePath,
++                name=>KenomaGMK.Core.VsbExtraMods.Resolve(name,files.Root,ChartSizePreference.GimmickDirectory,
++                    NativeEffectTimeline.ExtraModsFor,unlimited))
++            : reader.LoadVsc(session.Chart.SourcePath);
++        if(files.Gimmick!=null)reader.ReplaceMods(Chart,files.Gimmick);
+         Chart.ObjectName="obj_custom_gimmick";
+-        Images=K.CustomImages.Load(Project,Chart);
+-        Texts=K.CustomText.Load(Project,Chart);
+-        var ranges=Chart.PerFrame.ToArray();
+-        Chart.PerFrame.Clear();
+-        Timeline=new(Chart,Project,Math.Max(Chart.Duration,session.LastNoteMs/1000+2));
+-        Chart.PerFrame.AddRange(ranges);
+-        stars=new(Timeline,Chart,Timeline.End,K.SongFiles.Config(Project,"ENABLE_STARPARTICLE",false));
+-        grid=K.SongFiles.Config(Project,"ENABLE_DF_GRID_AND_SIDELINE");
+-        Music=new(Chart,Timeline.Bpm,K.SongFiles.Config(Project,"ENABLE_MUSIC_CONTROL"));
++        Images=files.LoadImages(Chart,static stream=>StbImageSharp.ImageInfo.FromStream(stream) is { } info
++            ? (info.Width,info.Height) : null,unlimited) ?? new();
++        Texts=files.LoadTexts(Chart,static (beat,text)=>new KenomaGMK.Core.SongCue(beat,text),unlimited);
++        var bpm=reader.CreateBpm(Chart,session.BaseBpm>0?session.BaseBpm:120,offset);
++        Timeline=new(Chart.Mods,bpm,Chart.Proxies,scroll,Math.Max(Chart.Duration,session.LastNoteMs/1000+2),
++            files.Config,Chart.Diagnostics.Add);
++        var resourceRoot=Path.GetDirectoryName(ChartSizePreference.GimmickDirectory)!;
++        CustomChartDiagnostics.Report(Chart,Timeline,File.Exists(Path.Combine(resourceRoot,"GameFX","sp_noise2.png")),false,false);
++        stars=new((name,time)=>BaseValue(name,time),message=>Chart.Diagnostics.Add(new("stars",0,message,true)),Timeline.End,files.Config("ENABLE_STARPARTICLE",false));
++        grid=files.Config("ENABLE_DF_GRID_AND_SIDELINE");
++        Music = new(files.Config("ENABLE_MUSIC_CONTROL")
++            ? Chart.Mods.Select(e => new KenomaGMK.Core.ChartPlaybackMap.MusicEvent(e.Beat,e.Order,e.SourceLine,e.Name,e.From,e.To)) : [],
++            Timeline.Bpm.Time, d => Chart.Diagnostics.Add(new(d.Source,d.Line,d.Message,d.Error)));
+         Mpf=new(this,session);
+ 
+     }
+@@ -60,8 +75,29 @@ internal sealed partial class CustomGimmickPlayback
+ 
+     public IEnumerable<NativeCustomImage> ImageFrames(double time)
+     {
+-        foreach(var (item,pose) in Images.At(Timeline,time,Mpf.GlobalOverrides(time)))
+-            yield return new(item.Asset.Path,item.Asset.Width,item.Asset.Height,item.Frames,pose.Frame,pose.Matrix,pose.Rgb,(float)pose.Alpha,item.LayerPriority);
++        var tracks = new ImageTracks(this,time);
++        foreach(var item in Images.Items)
++            if(KenomaGMK.Graphics.Scene.CustomImagePose.TryEvaluate(item.Id,item.Width,item.Height,item.Frames,item.Lane,tracks,out var pose))
++                yield return new(item.Asset.Path,item.Asset.Width,item.Asset.Height,item.Frames,pose.Frame,pose.Matrix,pose.Rgb,(float)pose.Alpha,item.LayerPriority);
++    }
++
++    readonly record struct ImageTracks(CustomGimmickPlayback Owner,double Time) : KenomaGMK.Graphics.Scene.ICustomImageTracks
++    {
++        public double Get(string name) => Owner.Mpf.Get(name,Time);
++        public double NoteX(int lane,double distance) => NoteMovement.XFromValues(Owner.Timeline.Bpm.Beat(Time),distance,
++            Owner.BaseValue("xoffset",Time)+Owner.BaseValue("xoffsetind"+lane,Time),Owner.BaseValue("beat",Time));
++
++        public double NoteY(int lane,double distance)
++        {
++            var timeline=Owner.Timeline;
++            double t=Time;
++            double M(string n)=>timeline.Get(n,t);
++            double scroll=NoteMovement.ScrollMultiplier(M("scrollspeed"),M("scrollind"+lane),M("velocity"));
++            double y=NoteMovement.YFromScroll(distance,M("yoffset")+M("yoffsetind"+lane),M("driven"),
++                timeline.Bpm.BpmAtBeat(timeline.Bpm.Beat(t))/60,scroll,M("wave"));
++            return M("boost_distance")==0 ? y : y+NoteMovement.CustomBoost(distance,M("boost_time")+M("boost_timeind"+lane),
++                M("boost_distance")+M("boost_distanceind"+lane));
++        }
+     }
+ 
+     public void Decorations(double time,List<NativeSpriteCommand> sprites,List<NativeRectCommand> rects,List<NativeEffectEvent> events)
+@@ -111,17 +147,17 @@ internal sealed partial class CustomGimmickPlayback
+         foreach(var (name,sprite) in new[]{("cover1","sp_cover4"),("cover2","sp_cover2"),("cover3","sp_cover3")})
+             Sprite(sprite,0,0,1,1,M(name),0,"cover",0,true);
+         var blip=Timeline.Callbacks.LastOrDefault(e=>e.Time<=time&&e.Name is "sg_endblip" or "sg_endblip_destroy");
+-        if(blip?.Name=="sg_endblip")
++        if(blip.Name=="sg_endblip")
+         {
+             Rect(0,0,320,180,0,1,"gui");
+-            Sprite("sp_sg_endblip",160,90,10,(float)(10*(1-K.Easings.Eval("outExpo",time-blip.Time))),1,0,"gui");
++            Sprite("sp_sg_endblip",160,90,10,(float)(10*(1-KenomaGMK.Core.Easings.Eval("outExpo",time-blip.Time))),1,0,"gui");
+         }
+     }
+ 
+     public void DrawText(List<NativeTextCommand> output,double time,float lineHeight,Func<string,float>? measure)
+     {
+         double beat=Timeline.Bpm.Beat(time);
+-        foreach(var track in Texts.Tracks)
++        foreach(var track in Texts)
+         {
+             string cue=track.At(beat);
+             if(string.IsNullOrWhiteSpace(cue))continue;
+@@ -132,9 +168,7 @@ internal sealed partial class CustomGimmickPlayback
+             if(alpha<=0||Math.Abs(scale)<.001||Math.Abs(scale)>1000)continue;
+             float x=(float)M("textX"),y=(float)M("textY");
+             if(!legacy){x+=(float)Mpf.Get("textX"+suffix+"b",time);y+=(float)Mpf.Get("textY"+suffix+"b",time);}
+-            var matrix=Matrix3x2.CreateScale(scale)*Matrix3x2.CreateRotation(-(float)M("textrot")*MathF.PI/180)*Matrix3x2.CreateTranslation(x,y);
+             int align=legacy?1:Math.Clamp((int)M("textalignh"),0,2);
+-            float step=legacy||M("textsep")<0?lineHeight:(float)M("textsep");
+             var rows=new List<string>();
+             foreach(string line in cue.Split('\n'))
+             {
+@@ -148,7 +182,10 @@ internal sealed partial class CustomGimmickPlayback
+                 }
+                 rows.Add(current);
+             }
+-            float top=legacy?0:-(lineHeight+(rows.Count-1)*step)*Math.Clamp((int)M("textalignv"),0,2)/2;
++            var layout=KenomaGMK.Graphics.Scene.CustomTextLayout.Create(x,y,scale,(float)M("textrot"),
++                lineHeight,legacy?-1:M("textsep"),rows.Count,legacy?0:Math.Clamp((int)M("textalignv"),0,2));
++            float top=layout.Top,step=layout.Step;
++            var matrix=layout.Matrix;
+             uint rgb=(uint)Math.Clamp(M(legacy?"textcolhex":"textcolrgb"),0,16777215);
+             uint bgr=(rgb>>16)|(rgb&0xff00)|((rgb&255)<<16);
+             foreach(string row in rows){output.Add(new(row,0,top,"default",1,bgr,alpha,align,"gui"){Transform=matrix});top+=step;}
+diff --git a/src/NullifiedVS/RhythmRendering/LiveMpf.cs b/src/NullifiedVS/RhythmRendering/LiveMpf.cs
+index e303b23e5b6f7129235d45cfb4f4126e10887506..ceff140d8837f52510e7e0bd949ca77d729d98b0 100644
+--- a/src/NullifiedVS/RhythmRendering/LiveMpf.cs
++++ b/src/NullifiedVS/RhythmRendering/LiveMpf.cs
+@@ -1,36 +1,23 @@
++using MpfScriptLanguage = KenomaGMK.Runtime.Mpf.MpfScriptLanguage;
++using KenomaGMK.Runtime.Mpf;
+ using System.Globalization;
+-using KuroakiGimmick.Core;
++using Easings = KenomaGMK.Core.Easings;
+ using NullifiedVS.Gameplay;
+ namespace NullifiedVS.RhythmRendering;
+ 
+-internal sealed class LiveMpf
++internal sealed class LiveMpf : IMpfHost
+ {
+     readonly CustomGimmickPlayback owner;
+     readonly RhythmSession game;
+-    sealed class Script(string name,string path,MpfScriptLanguage language)
+-    {
+-        public string Name=name,Path=path;
+-        public MpfScriptLanguage Language=language;
+-        public MpfScriptLanguage.Context Context=new();
+-        public bool Dead,Initialized;
+-        public int DebugMessages;
+-    }
+-    sealed class Range(FrameEvent source,Script script)
+-    { public FrameEvent Source=source;public Script Script=script;public bool Active; }
+-    readonly List<Range> ranges=[];
++    readonly double[] initialWindows;
++    readonly Dictionary<string,int> debugMessages = new(StringComparer.Ordinal);
++    readonly MpfPlayback? playback;
+     readonly Dictionary<(string Name,int Proxy),(double Time,double Value,double Registered)> writes=[];
+-    readonly Dictionary<string,double> imageOverrides=new(StringComparer.Ordinal);
+-    readonly PriorityQueue<Action,(double Time,int Order)> delayed=new();
+-    sealed record Tween(string Name,int Proxy,double Start,double End,string Ease,double From,double To,double Registered);
+-    readonly List<Tween> active=[];
++    readonly MpfModCommands commands;
++    readonly MpfSchedule schedule;
+     public readonly List<NativeEffectEvent> Callbacks=[];
+-    Random random=new(0);
+-    int tick=-1,order;
+-    // Chart state is reconstructed on rewind. The live session retains judgments
+-    // that were already applied on the original pass through these ticks.
+-    int lastProcessedTick=-1;
++    bool allowEffects;
+     double now,beat;
+-    string phase="";
+     public IEnumerable<(string Name,int Proxy)> Keys=>writes.Keys;
+     public Action<string>? Diagnostic;
+     public Func<string,object?[],object?>? DeviceInput;
+@@ -38,90 +25,67 @@ internal sealed class LiveMpf
+     internal LiveMpf(CustomGimmickPlayback owner,RhythmSession game)
+     {
+         this.owner=owner;this.game=game;
++        initialWindows=game.TimingWindowsMs.ToArray();
++        schedule=new(MpfWriteOrder.Activation,1e-9,false,Easings.Eval,
++            (name,proxy,value,registered)=>Write(name,proxy,value,registered??double.NegativeInfinity),
++            e=>Callbacks.Add(new(e.Name,e.Start*1000,e.Duration*1000,e.From,e.To,1,e.Order)));
++        commands=new(owner.Timeline.Bpm,owner.Chart.Proxies,schedule,(name,proxy,value)=>Write(name,proxy,value),
++            (name,proxy,time)=>Get(name,time,proxy),false);
+         string root=Path.Combine(Path.GetDirectoryName(game.Chart.SourcePath)!,"cmpf");
+         if(!Directory.Exists(root))return;
+-        string difficulty=SongFiles.Difficulty(game.Chart.SourcePath);
+-        var files=new Dictionary<string,string>(StringComparer.Ordinal);
+-        var scripts=new Dictionary<string,Script>(StringComparer.Ordinal);
+-        var candidates=Directory.GetFiles(root,"*.vsmpf").Order(StringComparer.Ordinal).ToArray();
+-        foreach(string selector in new[]{"GLOBAL",difficulty})
+-        foreach(string file in candidates)
+-        {
+-            var stem=Path.GetFileNameWithoutExtension(file);
+-            if(stem.StartsWith(selector+".",StringComparison.OrdinalIgnoreCase))files[stem[(selector.Length+1)..]]=file;
+-        }
++        string difficulty=KenomaGMK.Core.SongResources.Difficulty(game.Chart.SourcePath);
++        var catalog=MpfSourceCatalog.FindFiles(Path.GetDirectoryName(game.Chart.SourcePath),difficulty,null);
++        foreach(string error in catalog.Errors)owner.Chart.Diagnostics.Add(new(root,0,error,true));
++        var files=catalog.Files;
++        var scripts=new Dictionary<string,MpfScriptLanguage>(StringComparer.Ordinal);
++        var ranges=new List<MpfRange>();
+         foreach(var range in owner.Chart.PerFrame)
+         {
+             if(!files.TryGetValue(range.Function,out var file)){owner.Chart.Diagnostics.Add(new(root,0,"Missing MPF "+range.Function,true));continue;}
+-            if(!scripts.TryGetValue(range.Function,out var script))
++            if(!scripts.ContainsKey(range.Function))
+             {
+                 if(new FileInfo(file).Length>1024*1024)throw new InvalidDataException("MPF source exceeds 1 MiB: "+file);
+-                script=new(range.Function,file,MpfScriptLanguage.Parse(File.ReadAllText(file)));
+-                script.Context.Reset();script.Context.Function=(name,args)=>Invoke(script,name,args);scripts.Add(range.Function,script);
++                scripts.Add(range.Function,MpfScriptLanguage.Parse(File.ReadAllText(file)));
+             }
+-            ranges.Add(new(range,script));
++            ranges.Add(new(range.Function,range.StartBeat,range.EndBeat));
+         }
++        if(ranges.Count>0)playback=new(scripts,ranges,this,true);
+     }
+-    public void Advance(double time)
++    public void Advance(double time,bool seek)
+     {
+-        if(ranges.Count==0)return;
+-        int target=(int)Math.Floor(time*60+1e-8);
+-        if(target<tick)
+-        {
+-            tick=-1;order=0;writes.Clear();active.Clear();delayed.Clear();Callbacks.Clear();random=new(0);
+-            foreach(var r in ranges){r.Active=false;r.Script.Initialized=false;r.Script.Dead=false;r.Script.Context.Reset();}
+-        }
+-        while(tick<target)
+-        {
+-            now=++tick/60d;beat=owner.Timeline.Bpm.Beat(now);
+-            foreach(var r in ranges)
+-            {
+-                var script=r.Script;
+-                bool inside=beat>r.Source.StartBeat&&beat<r.Source.EndBeat;
+-                if(!inside&&!r.Active)continue;
+-                if(inside&&!r.Active)
+-                {
+-                    script.Dead=false;
+-                    if(script.Language.RefreshOnEachRun){script.Context.Reset();script.Initialized=false;}
+-                }
+-                script.Context.Variables["beat"]=beat;
+-                script.Context.Variables["beatStart"]=r.Source.StartBeat;script.Context.Variables["beatEnd"]=r.Source.EndBeat;
+-                if(inside&&!script.Initialized){script.Initialized=true;Execute(script,"init");}
+-                Execute(script,inside?"main":"finish");r.Active=inside;
+-            }
+-            while(delayed.TryPeek(out var action,out var priority)&&priority.Time<=now+1e-9){delayed.Dequeue();action();}
+-            for(int i=0;i<active.Count;)
+-            {
+-                var t=active[i];double p=t.End<=t.Start?1:Math.Clamp((now-t.Start)/(t.End-t.Start),0,1);
+-                Write(t.Name,t.Proxy,t.From+(t.To-t.From)*Easings.Eval(t.Ease,p),t.Registered);
+-                if(p>=1)active.RemoveAt(i);else i++;
+-            }
+-            lastProcessedTick=Math.Max(lastProcessedTick,tick);
+-        }
++        if(seek)playback?.Seek(time);
++        else playback?.Update(time);
++    }
++
++    double IMpfHost.BeatAt(double seconds)=>owner.Timeline.Bpm.Beat(seconds);
++    void IMpfHost.ResetSimulation()
++    {
++        schedule.Reset();writes.Clear();Callbacks.Clear();
++        for(int i=0;i<initialWindows.Length;i++)game.SetMpfTiming(i,initialWindows[i]);
++    }
++    object? IMpfHost.Invoke(string script,MpfFrame frame,MpfScriptLanguage.Context context,string function,object?[] arguments)
++    {
++        now=frame.Seconds;beat=frame.Beat;allowEffects=frame.AllowExternalEffects;
++        if(commands.TryInvoke(function,arguments,frame,out double value))return value;
++        return Invoke(script,function,arguments);
+     }
+-    void Execute(Script script,string section)
++    void IMpfHost.EndTick(MpfFrame frame)
+     {
+-        if(script.Dead)return;
+-        phase=section;
+-        try{script.Context.AdvanceTick(tick);script.Language.Run(script.Context,phase);}
+-        catch(Exception e) when(e is InvalidDataException or ArithmeticException or ArgumentException or NotSupportedException)
+-        {script.Dead=true;Diagnostic?.Invoke($"MPF {script.Name}/{phase}: {e.Message}");}
++        now=frame.Seconds;beat=frame.Beat;
++        schedule.Advance(now,beat);
+     }
++    void IMpfHost.ReportError(string script,MpfFrame frame,Exception error)=>
++        Diagnostic?.Invoke($"MPF {script}/{frame.Phase}: {error.Message}");
+     public double Get(string name,double time,int proxy=-1)
+     {
+         if(writes.TryGetValue((name,proxy),out var w))
+         {
+             if(!owner.Timeline.Tracks.TryGetValue((name,proxy),out var track))return w.Value;
+-            var segment=track.LastOrDefault(s=>s.Time<=time);
++            int index=KenomaGMK.Core.SortedSearch.UpperBound(track,time,static s=>s.Time)-1;
++            var segment=index<0?null:track[index];
+             if(segment==null||Math.Min(time,segment.Time+segment.Duration)<w.Time||w.Registered>=segment.Time)return w.Value;
+         }
+-        return owner.Timeline.Get(name,time,proxy);
+-    }
+-    public IReadOnlyDictionary<string,double> GlobalOverrides(double time)
+-    {
+-        imageOverrides.Clear();
+-        foreach(var k in writes.Keys)if(k.Proxy==-1)imageOverrides[k.Name]=Get(k.Name,time);
+-        return imageOverrides;
++        return owner.BaseValue(name,time,proxy);
+     }
+     void Write(string name,int proxy,double value,double registered=double.NegativeInfinity)
+     {
+@@ -132,189 +96,13 @@ internal sealed class LiveMpf
+     static string Name(object? o)=>o is string s&&s.Length is >0 and <=128?s:throw new InvalidDataException("Expected a name.");
+     static int Index(object? o,int max){double n=Num(o);return n==Math.Truncate(n)&&n>=0&&n<=max?(int)n:throw new InvalidDataException("Index out of range.");}
+     static void Count(string name,object?[] a,int min,int max){if(a.Length<min||a.Length>max)throw new InvalidDataException("Wrong argument count for "+name);}
+-    int Proxy(object?[] a,int i)=>i>=a.Length||Num(a[i])==-1?-1:Index(a[i],owner.Chart.Proxies-1);
+-    void Later(double time,Action action)
+-    {
+-        if(delayed.Count+active.Count>=100000)throw new InvalidDataException("Too many scheduled MPF events.");
+-        delayed.Enqueue(action,(time,order++));
+-    }
+-    object? Invoke(Script script, string function, object?[] a)
++    object? Invoke(string script, string function, object?[] a)
+     {
+-        static List<object?> ArrayArg(object?[] a, int i) =>
+-            a[i] as List<object?> ?? throw new InvalidDataException("TypeError: array argument required.");
+-        static Dictionary<string, object?> StructArg(object? value) =>
+-            value as Dictionary<string, object?> ?? throw new InvalidDataException("TypeError: struct argument required.");
+-        static string FieldName(object? value) =>
+-            value as string ?? throw new InvalidDataException("TypeError: struct field name must be a string.");
+         static string Format(object? arg) =>
+             arg is double number ? number.ToString("G", CultureInfo.InvariantCulture) : arg?.ToString() ?? "undefined";
+         switch (function)
+         {
+-            case "sin":
+-                Count(function, a, 1, 1);
+-                return Math.Sin(Num(a[0]));
+-            case "cos":
+-                Count(function, a, 1, 1);
+-                return Math.Cos(Num(a[0]));
+-            case "tan":
+-                Count(function, a, 1, 1);
+-                return Math.Tan(Num(a[0]));
+-            case "abs":
+-                Count(function, a, 1, 1);
+-                return Math.Abs(Num(a[0]));
+-            case "floor":
+-                Count(function, a, 1, 1);
+-                return Math.Floor(Num(a[0]));
+-            case "ceil":
+-                Count(function, a, 1, 1);
+-                return Math.Ceiling(Num(a[0]));
+-            case "min":
+-                Count(function, a, 2, 2);
+-                return Math.Min(Num(a[0]), Num(a[1]));
+-            case "max":
+-                Count(function, a, 2, 2);
+-                return Math.Max(Num(a[0]), Num(a[1]));
+-            case "clamp":
+-                Count(function, a, 3, 3);
+-                return Math.Clamp(Num(a[0]), Num(a[1]), Num(a[2]));
+-            case "to_str":
+-                Count(function, a, 1, 1);
+-                return Format(a[0]);
+-            case "str_cat":
+-                {
+-                    Count(function, a, 2, 2);
+-                    string left = Format(a[0]), right = Format(a[1]);
+-                    script.Context.Allocate(checked(left.Length + right.Length));
+-                    return left + right;
+-                }
+-            case "array_create":
+-                {
+-                    Count(function, a, 1, 1);
+-                    double count = Num(a[0]);
+-                    if (count < 0 || count > 100_000 || Math.Truncate(count) != count) throw new InvalidDataException("IndexError: array size is out of range.");
+-                    script.Context.Allocate((int)count);
+-                    return Enumerable.Repeat<object?>(0d, (int)count).ToList();
+-                }
+-            case "array_length":
+-                Count(function, a, 1, 1);
+-                return (double)ArrayArg(a, 0).Count;
+-            case "array_contains":
+-                Count(function, a, 2, 2);
+-                return ArrayArg(a, 0).Contains(a[1]) ? 1d : 0d;
+-            case "array_push":
+-                {
+-                    Count(function, a, 2, 2);
+-                    var array = ArrayArg(a, 0);
+-                    if (array.Count >= 100_000) throw new InvalidDataException("IndexError: array exceeds 100000 elements.");
+-                    script.Context.Allocate(1);
+-                    array.Add(a[1]);
+-                    return null; // 1.14.2 原地修改数组并返回 undefined。
+-                }
+-            case "array_insert":
+-                {
+-                    Count(function, a, 3, 3);
+-                    var array = ArrayArg(a, 0);
+-                    double raw = Num(a[2]);
+-                    if (raw < 0 || raw > array.Count || Math.Truncate(raw) != raw || array.Count >= 100_000)
+-                        throw new InvalidDataException("IndexError: cannot insert into array.");
+-                    script.Context.Allocate(1);
+-                    array.Insert((int)raw, a[1]);
+-                    return array;
+-                }
+-            case "array_pop":
+-                {
+-                    Count(function, a, 1, 1);
+-                    var array = ArrayArg(a, 0);
+-                    if (array.Count == 0) throw new InvalidDataException("IndexError: array is empty.");
+-                    object? result = array[^1];
+-                    array.RemoveAt(array.Count - 1);
+-                    return result;
+-                }
+-            case "array_sort":
+-                {
+-                    Count(function, a, 2, 2);
+-                    var array = ArrayArg(a, 0);
+-                    bool ascending = Num(a[1]) > 0;
+-                    array.Sort((x, y) => x is double n1 && y is double n2
+-                        ? n1.CompareTo(n2) * (ascending ? 1 : -1)
+-                        : string.Compare(Format(x), Format(y), StringComparison.Ordinal) * (ascending ? 1 : -1));
+-                    return array;
+-                }
+-            case "struct_create":
+-                Count(function, a, 0, 0);
+-                script.Context.Allocate(1);
+-                return new Dictionary<string, object?>(StringComparer.Ordinal);
+-            case "struct_get":
+-                Count(function, a, 2, 2);
+-                return StructArg(a[0]).GetValueOrDefault(FieldName(a[1]));
+-            case "struct_exists":
+-                Count(function, a, 2, 2);
+-                return StructArg(a[0]).ContainsKey(FieldName(a[1])) ? 1d : 0d;
+-            case "struct_set":
+-                {
+-                    Count(function, a, 3, 3);
+-                    var fields = StructArg(a[0]);
+-                    string key = FieldName(a[1]);
+-                    if (!fields.ContainsKey(key)) script.Context.Allocate(checked(key.Length + 1));
+-                    fields[key] = a[2];
+-                    return null;
+-                }
+-            case "struct_get_names":
+-                {
+-                    Count(function, a, 1, 1);
+-                    var fields = StructArg(a[0]);
+-                    script.Context.Allocate(fields.Count);
+-                    return fields.Keys.Cast<object?>().ToList();
+-                }
+-            case "random":
+-                Count(function, a, 1, 1);
+-                return random.NextDouble() * Num(a[0]);
+-            case "irandom":
+-                {
+-                    Count(function, a, 1, 1);
+-                    double upper = Num(a[0]);
+-                    if (upper < 0 || upper > int.MaxValue - 1 || Math.Truncate(upper) != upper)
+-                        throw new InvalidDataException("ValueError: invalid irandom upper bound.");
+-                        return (double)random.Next((int)upper + 1);
+-                }
+-            case "random_set_seed":
+-                Count(function, a, 1, 1);
+-                random = new(unchecked((int)Num(a[0])));
+-                return 0d;
+-            case "ease":
+-                Count(function, a, 4, 4);
+-                if (!Easings.IsKnown(Name(a[0]))) throw new InvalidDataException("NameError: unknown easing.");
+-                return Num(a[1]) + (Num(a[2]) - Num(a[1])) * Easings.Eval(Name(a[0]), Num(a[3]));
+-            case "register_mod":
+-                Count(function,a,2,2);
+-                if(phase!="init")throw new InvalidDataException("register_mod requires Init.");
+-                Write(Name(a[0]),-1,Num(a[1]));return 0d;
+-            case "set_mod_val":Count(function,a,2,3);Write(Name(a[0]),Proxy(a,2),Num(a[1]));return 0d;
+-            case "get_mod_val":Count(function,a,1,2);return Get(Name(a[0]),now,Proxy(a,1));
+-            case "set_mod_val_at":
+-            {
+-                Count(function,a,3,4);string name=Name(a[0]);double value=Num(a[2]);int proxy=Proxy(a,3);
+-                Later(owner.Timeline.Bpm.Time(Num(a[1])),()=>Write(name,proxy,value));return 0d;
+-            }
+-            case "tween_mod_val":case "tween_mod_val_at":
+-            {
+-                int off=function.EndsWith("_at",StringComparison.Ordinal)?1:0;
+-                Count(function,a,5+off,6+off);
+-                double at=off==1?Num(a[1]):beat,start=owner.Timeline.Bpm.Time(at);
+-                var tween=new Tween(Name(a[0]),Proxy(a,5+off),start,start+Math.Max(0,Num(a[1+off]))*60/owner.Timeline.Bpm.BpmAtBeat(at),
+-                    Name(a[2+off]),Num(a[3+off]),Num(a[4+off]),now);
+-                if(!Easings.IsKnown(tween.Ease))throw new InvalidDataException("Unknown MPF easing: "+tween.Ease);
+-                Later(start,()=>active.Add(tween));return 0d;
+-            }
+-            case "call_callback_mod":case "call_callback_mod_at":
+-            {
+-                int off=function.EndsWith("_at",StringComparison.Ordinal)?1:0;
+-                Count(function,a,4+off,4+off);double at=off==1?Num(a[1]):beat;
+-                var ev=new NativeEffectEvent(Name(a[0]),owner.Timeline.Bpm.Time(at)*1000,Num(a[1+off])*60000/owner.Timeline.Bpm.BpmAtBeat(at),
+-                    Num(a[2+off]),Num(a[3+off]),1,order);
+-                Later(ev.TimeMs/1000,()=>Callbacks.Add(ev));return 0d;
+-            }
+-            case "write_log":case "short_msg":Count(function,a,1,1);if(script.DebugMessages++<8)Console.WriteLine($"MPF {script.Name}: {Format(a[0])}");return 0d;
++            case "write_log":case "short_msg":Count(function,a,1,1);if(allowEffects && debugMessages.GetValueOrDefault(script)<8){debugMessages[script]=debugMessages.GetValueOrDefault(script)+1;Console.WriteLine($"MPF {script}: {Format(a[0])}");}return 0d;
+             case "get_judge_cnt":Count(function,a,1,1);return (double)game.Counts[(JudgmentTier)Index(a[0],4)];
+             case "get_combo":Count(function,a,0,0);return (double)game.Combo;
+             case "get_max_combo":Count(function,a,0,0);return (double)game.MaxCombo;
+@@ -325,7 +113,7 @@ internal sealed class LiveMpf
+                 var tier=(JudgmentTier)Index(a[0],4);
+                 int delta=checked((int)n);
+                 bool updateCombo=a.Length>2&&Num(a[2])!=0;
+-                if(tick>lastProcessedTick)game.AddMpfJudgment(tier,delta,updateCombo);
++                if(allowEffects)game.AddMpfJudgment(tier,delta,updateCombo);
+                 return 0d;
+             case "set_judge_timing":Count(function,a,2,2);game.SetMpfTiming(Index(a[0],4),Num(a[1]));return 0d;
+             case "reset_judge_timing":Count(function,a,0,0);game.ResetMpfTimings();return 0d;
+diff --git a/src/NullifiedVS/RhythmRendering/NativeEffectCommands.cs b/src/NullifiedVS/RhythmRendering/NativeEffectCommands.cs
+index 6646e3d1d07cee64535b32f10cb09e06ecc7ca53..187fa83524fb06715e3831587e90917b0972fc98 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectCommands.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectCommands.cs
+@@ -1,14 +1,9 @@
+ using System.Numerics;
+ namespace NullifiedVS.RhythmRendering;
+-public sealed record NativeStoryContext(string PlayerName,int StoryProgress=0,string SelectedTitle="");
+-public sealed record NativeRectCommand(Vector4 Rect,uint ColorBgr,float Alpha,string Stage){public int DrawOrder {get;init;} public Matrix3x2? Transform {get;init;}}
+-public sealed record NativeLineCommand(Vector2 Start,Vector2 End,float Width,uint ColorBgr,float Alpha,string Stage,string Blend="alpha"){public int DrawOrder {get;init;}}
+-public sealed record NativeTextCommand(string Text,float X,float Y,string Font,float Scale,uint ColorBgr,float Alpha,int Align,string Stage)
+-{public float WrapWidth {get;init;} public float LineHeight {get;init;}=10;public int DrawOrder {get;init;} public Matrix3x2? Transform {get;init;} public uint? BottomColorBgr {get;init;} public bool Outline {get;init;}}
++public sealed record NativeStoryContext(string PlayerName,int StoryProgress=0,string SelectedTitle="") : KenomaGMK.Runtime.Sequence.NativeStoryContext(PlayerName, StoryProgress, SelectedTitle);
+ public sealed record NativeCheckerFrame(string Sprite,int Generation,float Alpha,uint ColorBgr,int Mode);
+-public sealed record NativeSurfaceCommand(string Source,Matrix3x2 Transform,Vector4 SourceRect,float Alpha,string Stage){public int DrawOrder {get;init;}}
+ public sealed record NativeSceneAction(double TimeMs,NativePortraitAction Action);
+-public sealed class NativePortraitAction
++public sealed class NativePortraitAction : KenomaGMK.Runtime.Sequence.IPortraitAction
+ {
+     public string Kind {get;init;}="";public string? Id {get;init;} public string? Sprite {get;init;} public string? Path {get;init;}
+     public int Frame {get;init;} public double? X {get;init;} public double? Y {get;init;} public double Scale {get;init;}=1;public bool Mirror {get;init;}
+diff --git a/src/NullifiedVS/RhythmRendering/NativeEffectModels.cs b/src/NullifiedVS/RhythmRendering/NativeEffectModels.cs
+index 4a984b91af1e1ca5ba0977f4967ffac9cf40be3e..0c8a0d318fd7db8b4b200ee6fcbbef07eaa49fc7 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectModels.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectModels.cs
+@@ -3,14 +3,6 @@ using System.Text.Json;
+ using System.Text.Json.Serialization;
+ namespace NullifiedVS.RhythmRendering;
+ 
+-public sealed record ProxyEffectFrame(int Index,Matrix3x2 Transform,Vector4 SourceRect,float Alpha,
+-    Vector3 WaveX,Vector3 WaveY,Vector4 MaskStart,Vector4 MaskFade);
+-public sealed record NativeSpriteCommand(string Sprite,Vector2 Position,Vector2 Scale,float Angle,float Alpha,
+-    int Frame,uint ColorBgr,string Stage,int Depth,int SortOrder,bool NotesOnly)
+-{ public NativeShaderPass? Effect {get;init;} public bool StretchToScreen {get;init;} public Vector4? Clip {get;init;} public int DrawOrder {get;init;}
+-  public Vector2? EffectSurfaceSize {get;init;} public bool TintAfterShader {get;init;} public bool EffectOpaqueBlack {get;init;} }
+-public sealed record NativeRoomLayerFrame(string Name,string? Sprite,int Depth,Vector2 Offset,float Alpha,
+-    int Frame,uint ColorBgr,bool Stretch,bool TileHorizontal,bool TileVertical,bool FilterOnly,NativeShaderPass? Effect);
+ public sealed record NativeSkinFrame(string Name,bool HideTimingBumpers)
+ {
+     public string Chip=>Name switch{"stargazers"=>"sp_note_chip_stargazers","stopmotion"=>"sp_note_chip_stopmotion","extendnova"=>"sp_note_chip_extendnova",_=>"sp_note_chip_normal"};
+@@ -22,34 +14,24 @@ public sealed record NativeSkinFrame(string Name,bool HideTimingBumpers)
+     public string TimingBumper=>Name=="stargazers"?"sp_note_bumper_timing_stargazers":HideTimingBumpers||Name=="stopmotion"?"sp_empty":"sp_note_bumper_timing_normal";
+     public string BumperMine=>Name is "stargazers" or "stopmotion"?"sp_empty":"sp_note_bumper_mine_normal";
+ }
+-public sealed record NativeCustomImage(string File,int Width,int Height,int Frames,int Frame,Matrix3x2 Matrix,uint Rgb,float Alpha,double Priority);
+ public sealed record NativeEffectEvent(string Name,double TimeMs,double DurationMs,double From,double Value,int EaseId,int SourceOrder);
+ public sealed record NativeSkinBlendFrame(double Alpha,bool Active,bool Direct);
+ public sealed record NativeEffectFrame(double TimeMs,double Beat,bool ApplyProxies,bool ProxyMode00,
+     IReadOnlyList<ProxyEffectFrame> Proxies,IReadOnlyDictionary<string,double> Globals,
+     IReadOnlyList<NativeSpriteCommand> Sprites,IReadOnlyList<string> Unimplemented)
++    : SceneFrame(TimeMs, Beat, ApplyProxies, ProxyMode00, Proxies, Globals, Sprites, Unimplemented)
+ {
+     public NativeRenderPolicy Policy {get;init;}=new();
+-    public IReadOnlyList<NativeRoomLayerFrame> RoomLayers {get;init;}=[];
+-    public IReadOnlyList<NativeShaderPass> PostPasses {get;init;}=[];
+-    public IReadOnlyList<NativeShaderPass> CompositePasses {get;init;}=[];
+-    public NativeShaderPass? DesktopWindowShader {get;init;}
+-    public bool CompositeEnabled {get;init;}=true;
+     public NativeCheckerFrame? Checker {get;init;}
+     public NativeInterludeFrame? Interlude {get;init;}
+     public NativeSkinFrame Skin {get;init;}=new("normal",false);
+     public NativeSkinBlendFrame PartialSkinBlend {get;init;}=new(0,false,false);
+     public IReadOnlyList<NativeEffectEvent> Events {get;init;}=[];
+-    public IReadOnlyList<NativeRectCommand> Rectangles {get;init;}=[];
+-    public IReadOnlyList<NativeLineCommand> Lines {get;init;}=[];
+-    public IReadOnlyList<NativeCustomImage> CustomImages {get;init;}=[];
+-    public IReadOnlyList<NativeTextCommand> Text {get;init;}=[];
+     public IReadOnlyList<NativeSceneAction> SceneActions {get;init;}=[];
+     public IReadOnlyList<NativeAudioCue> AudioCues {get;init;}=[];
+     public IReadOnlyList<NativeMusicFade> MusicFades {get;init;}=[];
+     public IReadOnlyList<NativeSongSeek> SongSeeks {get;init;}=[];
+     public IReadOnlyList<NativeParticleBurst> ParticleBursts {get;init;}=[];
+-    public IReadOnlyList<NativeSurfaceCommand> Surfaces {get;init;}=[];
+     public double Value(string name,double fallback=0)=>Globals.GetValueOrDefault(name,fallback);
+     public float HallOfMirrors=>(float)Value("hom");
+     public float UiAlpha=>(float)Value("uialpha",1);
+@@ -142,8 +124,10 @@ internal sealed class NativeSignal
+ {public string Signal {get;set;}="";public string Operation {get;set;}="signal";public string? Target {get;set;} public double? MinimumExclusive {get;set;} public double RandomScale {get;set;}=256;public uint SeedMultiplier {get;set;}=17;public uint SeedOffset {get;set;}=9127;}
+ internal sealed class NativeCallbackFade
+ {public string Callback {get;set;}="";public double Duration {get;set;}=1;public double From {get;set;} public double To {get;set;}=1;public string Ease {get;set;}="linear";public bool RequireResourcePack {get;set;} public string? RequireResourceRoom {get;set;} public bool RestartUntilInitialCompletion {get;set;}}
+-internal sealed class NativeSequenceDefinition
++internal sealed class NativeSequenceDefinition : KenomaGMK.Runtime.Sequence.IStorySequence
+ {
++    IReadOnlyList<KenomaGMK.Runtime.Sequence.StoryCue> KenomaGMK.Runtime.Sequence.IStorySequence.Story => Story;
++    IReadOnlyList<KenomaGMK.Runtime.Sequence.StoryWindow> KenomaGMK.Runtime.Sequence.IStorySequence.StoryWindows => StoryWindows;
+     public Dictionary<string,string> Sprites {get;set;}=[];public Dictionary<string,string> Mods {get;set;}=[];
+     public Dictionary<string,string> BackgroundLayers {get;set;}=[];
+     public Dictionary<string,double> AutomaticTriggers {get;set;}=[];
+@@ -159,8 +143,8 @@ internal sealed class NativeSequenceDefinition
+     public double? EndFadeTime {get;set;} public double EndFadeDuration {get;set;}=8;public string? EndFadeTrigger {get;set;}
+ }
+ internal sealed record NativeSequenceWrite(double Time,string Trigger,string Mod,double Value,string? Condition);
+-internal sealed record NativeSequenceStory(double Time,string Trigger,string Speaker,string Text,double Speed=1,bool FormatPlayerName=false,bool Clear=false);
+-internal sealed record NativeSequenceWindow(string Trigger,double Start,double? Clear=null,double? Destroy=null,double ExitFrom=122,double ExitSeconds=1);
++internal sealed record NativeSequenceStory(double Time,string Trigger,string Speaker,string Text,double Speed=1,bool FormatPlayerName=false,bool Clear=false) : KenomaGMK.Runtime.Sequence.StoryCue(Time, Trigger, Speaker, Text, Speed, FormatPlayerName, Clear);
++internal sealed record NativeSequenceWindow(string Trigger,double Start,double? Clear=null,double? Destroy=null,double ExitFrom=122,double ExitSeconds=1) : KenomaGMK.Runtime.Sequence.StoryWindow(Trigger, Start, Clear, Destroy, ExitFrom, ExitSeconds);
+ internal sealed record NativeSequenceScene(double Time,string Trigger,NativePortraitAction Action);
+ internal sealed record NativeSequenceAudio(string Path,double Time,string Trigger,double Gain=1);
+ internal sealed record NativeSequenceFade(double Time,double Duration,double From,double To,string Trigger);
+@@ -225,29 +209,25 @@ internal sealed class NativeDrawing
+     public NativeRandomPlacement? Random {get;set;}
+ }
+ internal sealed class NativeHsvTint {public NativeScalar Hue {get;set;}=new();public double Saturation {get;set;}=1;public double Brightness {get;set;}=1;}
+-internal sealed class NativeTween
+-{public string Property {get;set;}="";public double Delay {get;set;} public double Duration {get;set;} public double From {get;set;} public double To {get;set;} public string Ease {get;set;}="linear";}
++internal sealed class NativeTween : KenomaGMK.Runtime.Definitions.DrawingTween
++{
++    public NativeTween() { Property = ""; }
++}
+ internal sealed class NativeRange {public double Start {get;set;} public double End {get;set;}}
+ internal sealed class NativeRandomPlacement {public uint SeedMultiplier {get;set;}=47;public uint SeedOffset {get;set;} public double Width {get;set;} public double Height {get;set;} public bool RandomHue {get;set;}}
+ /// <summary>Fixed, bounded game drawing bindings (constant + time/beat/mod, optional sin/cos and products).
+ /// There are no instructions, user functions, reflection, loops, scripts or arbitrary code in this data type.</summary>
+-internal sealed class NativeScalar
++internal sealed class NativeScalar : KenomaGMK.Runtime.Definitions.ScalarExpression
+ {
+-    public double Constant {get;set;} public double TimeScale {get;set;} public double TimeOffset {get;set;} public double BeatScale {get;set;}
+-    public string[] Mods {get;set;}=[];public string? Wave {get;set;} public string? MultiplyMod {get;set;}
+-    public string[] MultiplyMods {get;set;}=[];public bool MultiplyTime {get;set;} public bool Floor {get;set;}
+-    public double Scale {get;set;}=1;public double? Minimum {get;set;} public double? Maximum {get;set;} public double? Wrap {get;set;}
+-    public string? Parameter {get;set;} public Dictionary<string,double>? DifficultyScale {get;set;}
++    readonly record struct FrameInputs(Func<string,double> Read) : IInputs
++    {
++        public double Mod(string name) => Read(name);
++        public double Resource(string name,int component) => throw new InvalidOperationException("已由资源控制器处理");
++    }
+     public double Evaluate(double seconds,double beat,Func<string,double> mod,string difficulty)
+     {
+-        if(Parameter!=null)return double.NaN; // Resource-pack-dependent inputs must be resolved explicitly by its native controller.
+-        double value=Constant+TimeScale*(seconds+TimeOffset)+BeatScale*beat;
+-        foreach(var name in Mods)value+=mod(name);
+-        value=Wave switch{"sin"=>Math.Sin(value),"cos"=>Math.Cos(value),_=>value};
+-        value*=Scale*(DifficultyScale?.GetValueOrDefault(difficulty,1)??1);
+-        if(MultiplyMod!=null)value*=mod(MultiplyMod);foreach(var name in MultiplyMods)value*=mod(name);
+-        if(MultiplyTime)value*=seconds+TimeOffset;if(Floor)value=Math.Floor(value);
+-        if(Minimum is {} min)value=Math.Max(min,value);if(Maximum is {} max)value=Math.Min(max,value);
+-        return Wrap is {} period?value%period:value;
++        if (Parameter != null) return double.NaN;
++        double factor = Scale * (DifficultyScale?.GetValueOrDefault(difficulty, 1) ?? 1);
++        return Sample(seconds + TimeOffset, beat, new FrameInputs(mod), factor, 1);
+     }
+ }
+diff --git a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Behaviors.cs b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Behaviors.cs
+index 47c3d168390eee118c954fab792bb1763e979e84..799b3f69df80d72842305f4b7969ddfb51fc5d8b 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Behaviors.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Behaviors.cs
+@@ -33,7 +33,7 @@ public sealed partial class NativeEffectTimeline
+     public int[] NativeInputIcons {get;set;}=[0,1,2,3];
+     public double NativeParticleDivisor {get;set;}=1;
+     public float NativeFontLineHeight {get;set;}=10;
+-    int NativeParticleCount(int count)=>NativeParticleDivisor<=0?0:(int)Math.Floor(count/NativeParticleDivisor)+1;
++    int NativeParticleCount(int count)=>KenomaGMK.Runtime.Particles.ParticleMotion.Count(count, NativeParticleDivisor);
+     NativeCheckerFrame? NativeChecker()=>HasBehavior("checker-tint")
+         ?new("sp_angelstar_checker",angelCheckerGeneration,(float)Value("angelstar_checker_alpha"),Hsv(Value("curcolor")/255),Detail("checkerMode").ValueKind==JsonValueKind.Number?Detail("checkerMode").GetInt32():0):null;
+     bool HasBehavior(string type)=>definition?.Behaviors.Any(b=>String(b,"type")==type)??false;
+@@ -46,7 +46,7 @@ public sealed partial class NativeEffectTimeline
+     static double Clamp01(double value)=>Math.Clamp(value,0,1);
+     static double Expo(double value)=>value<=0?0:value>=1?1:1-Math.Pow(2,-10*value);
+     static double HashUnit(ref uint seed)=>Hash(seed++);
+-    double MaskRandom(){maskRandom^=maskRandom<<13;maskRandom^=maskRandom>>17;maskRandom^=maskRandom<<5;return maskRandom/4294967296d;}
++    double MaskRandom() => KenomaGMK.Runtime.Particles.ParticleMotion.Next(ref maskRandom);
+     int MaskInt(int low,int high)=>low+(int)(MaskRandom()*(high-low+1));
+     static uint Hsv(double hue,double saturation=1)
+     {
+@@ -115,7 +115,12 @@ public sealed partial class NativeEffectTimeline
+                 case "chorus_satalli_alli_particles":case "chorus_satalli_sat_particles":
+                     bool fromLeft=e.Name=="chorus_satalli_alli_particles";
+                     for(int n=0;n<Math.Clamp(Math.Round(e.Value,MidpointRounding.ToEven),0,2500);n++)
+-                    {double y=MaskInt(5,75);for(int child=0;child<NativeParticleCount(1);child++)behaviorParticles.Add(new(){Kind="inverse-dust",Birth=birth,X=fromLeft?-10:330,Y=y,Vx=MaskRandom()*4*(fromLeft?1:-1),Frame=MaskInt(0,4)%4,Life=double.PositiveInfinity});}break;
++                    {double y=KenomaGMK.Runtime.Particles.ParticleMotion.DirectionalY(ref maskRandom);
++                        for(int child=0;child<NativeParticleCount(1);child++)
++                        {
++                            var dust=KenomaGMK.Runtime.Particles.ParticleMotion.DirectionalChild(fromLeft,ref maskRandom);
++                            behaviorParticles.Add(new(){Kind="inverse-dust",Birth=birth,X=dust.X,Y=y,Vx=dust.Velocity,Frame=dust.Frame,Life=double.PositiveInfinity});
++                        }}break;
+             }
+         }
+         if(HasBehavior("instruction-panel"))
+@@ -155,7 +160,7 @@ public sealed partial class NativeEffectTimeline
+                 case "plaudite-dust":p.X+=(p.Vx+Value("particlexpower"))*dt*60;p.Y+=(p.Vy+Value("particleypower"))*dt*60;p.Alpha=1-p.Age/p.Life;if(Value("plaudite_red_particle")>=.5){p.Red=true;p.Front=Value("plaudite_sect7bg")>.5;}break;
+                 case "inverse-dust":p.X+=(p.Vx+Value("particlexpower"))*dt*60;p.Y+=Value("particleypower")*dt*60;break;
+             }
+-            if(p.Age>=p.Life||p.Kind=="inverse-dust"&&p.X>=120&&p.X<=200||p.Y>=185&&p.Kind.Contains("star")||p.Kind=="plaudite-dust"&&(p.X< -50||p.X>370||p.Y< -50||p.Y>230))behaviorParticles.RemoveAt(i);
++            if(p.Age>=p.Life||p.Kind=="inverse-dust"&&KenomaGMK.Runtime.Particles.ParticleMotion.InInverseMask(p.X)||p.Y>=185&&p.Kind.Contains("star")||p.Kind=="plaudite-dust"&&KenomaGMK.Runtime.Particles.ParticleMotion.OutsideField(p.X,p.Y))behaviorParticles.RemoveAt(i);
+         }
+         if(dt>0&&seconds>=0)
+         {
+diff --git a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Callbacks.cs b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Callbacks.cs
+index d4e17bdae73d233a38baf9eb0fe9d643f0c2080f..5ef11f8b03df7ae04e41203f154adb707d8002d4 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Callbacks.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Callbacks.cs
+@@ -9,13 +9,17 @@ public sealed partial class NativeEffectTimeline
+         {
+             var fade=item.Value;
+             if(fade.RequireResourcePack||fade.RequireResourceRoom is {} room&&resolvedRoom!=room)continue;
+-            var callbacks=events.Where(e=>e.Name==fade.Callback).ToArray();
+-            if(callbacks.Length==0){Set(item.Key,fade.From);continue;}
+-            double start=callbacks[0].TimeMs,end=start+fade.Duration*1000;
+-            if(fade.RestartUntilInitialCompletion)start=callbacks.Where(c=>c.TimeMs<end&&c.TimeMs<=now).Last().TimeMs;
+-            if(now<end)Set(item.Key,fade.From+(fade.To-fade.From)*NamedEase(fade.Ease,(now-start)/(fade.Duration*1000)));
+-            else if(!scheduled.Any(t=>t.Name==item.Key&&t.Start<=now&&(t.Start>=end||t.Start+t.Duration>end)))
+-                Set(item.Key,fade.RestartUntilInitialCompletion&&fade.Duration>0?fade.From+(fade.To-fade.From)*NamedEase(fade.Ease,(end-start)/(fade.Duration*1000)):fade.To);
++            double first = double.PositiveInfinity, latest = double.PositiveInfinity;
++            foreach (var ev in events)
++            {
++                if (ev.Name != fade.Callback) continue;
++                double time = ev.TimeMs / 1000d;
++                if (double.IsPositiveInfinity(first)) first = latest = time;
++                if (time <= now / 1000d && time < first + fade.Duration) latest = time;
++            }
++            var sample = KenomaGMK.Runtime.Events.CallbackFade.Evaluate(now / 1000d, first, latest, fade.Duration, fade.RestartUntilInitialCompletion);
++            if (!sample.Completed || !scheduled.Any(t => t.Name == item.Key && sample.YieldsTo(now / 1000d, t.Start / 1000d, t.Duration / 1000d)))
++                Set(item.Key, fade.From + (fade.To - fade.From) * NamedEase(fade.Ease, sample.Progress));
+         }
+     }
+     static double NamedEase(string name,double t)
+@@ -35,6 +39,11 @@ public sealed partial class NativeEffectTimeline
+     void AppendCallbackSprites(List<NativeSpriteCommand> sprites,double timeMs,double beat)
+     {
+         if(definition==null)return;
++        var cancelled = new KenomaGMK.Runtime.Events.CallbackCancellation();
++        if (definition.CallbackCancels.Count != 0)
++            foreach (var signal in events)
++                if (signal.TimeMs <= timeMs)
++                    cancelled.Record(signal.Name,signal.TimeMs,signal.SourceOrder,definition.CallbackCancels);
+         foreach(var channel in definition.Callbacks)
+         foreach(var drawing in channel.Value)
+         {
+@@ -43,13 +52,11 @@ public sealed partial class NativeEffectTimeline
+             foreach(var e in candidates)
+             {
+                 double age=(timeMs-e.TimeMs)/1000;if(age<0||age>=drawing.Lifetime)continue;
+-                if(definition.CallbackCancels.TryGetValue(e.Name,out var cancelNames)&&events.Any(next=>next.TimeMs>=e.TimeMs&&next.TimeMs<=timeMs&&cancelNames.Contains(next.Name)))continue;
+-                if(drawing.SuppressRanges.Any(r=>timeMs/1000>=r.Start&&timeMs/1000<=r.End))continue;
++                if(cancelled.IsCancelled(e.Name,e.TimeMs,e.SourceOrder))continue;
++                if(drawing.SuppressRanges.Any(r=>e.TimeMs/1000>=r.Start&&e.TimeMs/1000<=r.End))continue;
+                 double V(string name,double initial)
+                 {
+-                    double value=initial;
+-                    foreach(var tween in drawing.Tweens)
+-                        if(tween.Property==name&&age>=tween.Delay)value=tween.Duration<=0?tween.To:tween.From+(tween.To-tween.From)*NamedEase(tween.Ease,(age-tween.Delay)/tween.Duration);
++                    double value=KenomaGMK.Runtime.Definitions.DrawingTween.Value(drawing.Tweens,name,age,initial,NamedEase);
+                     return drawing.Bindings.TryGetValue(name,out var scalar)?Scalar(scalar,timeMs,beat):value;
+                 }
+                 double x=V("x",drawing.X+drawing.VelocityX*age),y=V("y",drawing.Y+drawing.VelocityY*age);
+diff --git a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Interlude.cs b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Interlude.cs
+index ae2aed92b1433c73bbe8045bf1e5f934574cc1d5..6b923fd882a195b34f338b248db9bdb305ea3e07 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Interlude.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Interlude.cs
+@@ -85,8 +85,7 @@ public sealed partial class NativeEffectTimeline
+             if(step.Text!=null&&step.Duration==null)
+             {
+                 if(!confirm)break;
+-                int length=Regex.Replace(step.Text,"`[a-z]+\\{[^}]*\\}","").Length;
+-                bool complete=p.RevealAll||(p.Time-p.StepStart)*.1>=length;
++                bool complete=KenomaGMK.Runtime.Interludes.InterludeTiming.FullyRevealed(step.Text,p.Time-p.StepStart,p.RevealAll);
+                 confirm=false;
+                 if(!complete){p.RevealAll=true;break;}
+                 EnterInterludeStep();continue;
+@@ -106,7 +105,7 @@ public sealed partial class NativeEffectTimeline
+         if(p.Definition.BackgroundSprite is {} background)sprites.Add(new(background,Vector2.Zero,Vector2.One,0,1,0,0xFFFFFF,"before-rails",900,0,false){StretchToScreen=true});
+         AppendScenePortraits(sequence,sprites,rects,p.Time);
+         AppendStory(sequence,sprites,text,p.Time,p.RevealAll);
+-        if(p.Current?.Text!=null&&(p.RevealAll||(p.Time-p.StepStart)*.1>=Regex.Replace(p.Current.Text,"`[a-z]+\\{[^}]*\\}","").Length))
++        if(p.Current?.Text is {} dialogue && KenomaGMK.Runtime.Interludes.InterludeTiming.FullyRevealed(dialogue,p.Time-p.StepStart,p.RevealAll))
+             sprites.Add(new("sp_dialoguearrows",new(307,172),Vector2.One,0,1,(int)(p.Time/500)%2,0xFFFFFF,"gui",-3001,0,false){DrawOrder=940000});
+     }
+ }
+diff --git a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Kernels.cs b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Kernels.cs
+index 848c97f39d57d268bcaf60825241125a869a34a7..ea2ab79d242d0395f97ba6d326dd6cb8f1f156a3 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Kernels.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Kernels.cs
+@@ -62,6 +62,6 @@ public sealed partial class NativeEffectTimeline
+         }
+     }
+     // Kuroaki's deterministic visual random sequence. GameMaker PRNG identity is unverified.
+-    static double Hash(uint x){unchecked{x=(x^x>>16)*0x45d9f3b;x=(x^x>>16)*0x45d9f3b;return (x^x>>16)/4294967296f;}}
++    static double Hash(uint x) => KenomaGMK.Runtime.Particles.ParticleMotion.Hash(x);
+     internal static float VisualHash(uint seed)=>(float)Hash(seed);
+ }
+diff --git a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.RoomEffects.cs b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.RoomEffects.cs
+index 4215c6d8f72299b94ac042d0425356c3a821d266..c9be62c6d0b65d122a07f8b64e6987e95d8b662c 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.RoomEffects.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.RoomEffects.cs
+@@ -30,13 +30,8 @@ public sealed partial class NativeEffectTimeline
+         {
+             if(!includeSequenceEffects&&definition?.Sequence is {} sequence&&sequence.BackgroundLayers.Any(p=>p.Value==layer.Name&&sequence.Sprites.ContainsKey(p.Key)))continue;
+             if(!layer.Enabled||output.Any(l=>l.Name==layer.Name)||layer.Depth<0&&definition?.UseCommonPostProcessing==false)continue;
+-            bool active=layer.VisibilityMod is {} vm?Value(vm)>=.5:layer.Name switch
+-            {
+-                "FX_film"=>Value("fx_film")>=.5,
+-                "FX_red"=>nativeColors?Value("fx_red")>=.5:layer.Visible,
+-                "FX_posterize"=>Value("fx_posterize_vis")!=0,
+-                _=>layer.Visible
+-            };
++            bool active = KenomaGMK.Runtime.Effects.RoomVisibility.Active(layer.Name, layer.Enabled, layer.Visible,
++                layer.Depth, layer.VisibilityMod, false, true, nativeColors, false, key => Value(key), tolerance: 0);
+             if(!active)continue;
+             var uniforms=new Dictionary<string,double[]>(StringComparer.Ordinal)
+             {
+diff --git a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Sequence.cs b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Sequence.cs
+index 8df415443e39edfb928cde012608bb9b684c6ada..85687314c5abcd32e8f1235550c043a0a1ec62de 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Sequence.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Sequence.cs
+@@ -67,42 +67,18 @@ public sealed partial class NativeEffectTimeline
+         if(sequence.EndFadeTime is {} fade&&timeMs>=fade*1000&&TriggerTime(sequence.EndFadeTrigger)<=timeMs)
+             rectangles.Add(new(new(-1,-1,322,182),0xFFFFFF,(float)Math.Clamp((timeMs/1000-fade)/sequence.EndFadeDuration,0,1),"after-effects"));
+     }
+-    sealed record PoseTween(double From,double To,double Start,double Duration,string Ease)
+-    {public double At(double ms)=>Duration<=0?To:From+(To-From)*NamedEase(Ease,(ms-Start)/Duration);}
+-    sealed class PortraitPose(string sprite,double x,double y,double scale,bool mirror,int frame)
+-    {
+-        public string Sprite=sprite;public double Scale=scale;public bool Mirror=mirror;public int Frame=frame;
+-        public double DestX=x,DestY=y;
+-        public PoseTween X=new(x,x,0,0,"linear"),Y=new(y,y,0,0,"linear"),Alpha=new(1,1,0,0,"linear");
+-    }
+     void AppendScenePortraits(NativeSequenceDefinition sequence,List<NativeSpriteCommand> sprites,List<NativeRectCommand> rects,double now)
+     {
+-        var portraits=new Dictionary<string,PortraitPose>();string? background=null;uint tintColor=0xFFFFFF;var tint=new PoseTween(0,0,0,0,"linear");
+-        foreach(var item in sequence.SceneActions.Select(a=>(Time:CueTime(a.Time,a.Trigger),a.Action)).Where(a=>a.Time<=now).OrderBy(a=>a.Time))
+-        {
+-            var a=item.Action;double at=item.Time;portraits.TryGetValue(a.Id??"",out var p);
+-            void Bounce(){if(p!=null){p.X=new(p.X.At(at),p.DestX,at,2000d/3,"outExpo");p.Y=new(p.Y.At(at)+10,p.DestY,at,2000d/3,"outExpo");}}
+-            switch(a.Kind)
+-            {
+-                case "background":background=a.Sprite;break;
+-                case "background-destroy":background=null;break;
+-                case "portrait-create":if(a.Id!=null&&a.Sprite!=null)portraits[a.Id]=new(a.Sprite,a.X??0,a.Y??0,a.Scale,a.Mirror,a.Frame);break;
+-                case "portrait-frame" when p!=null:p.Frame=a.Frame;break;
+-                case "portrait-flip" when p!=null:p.Mirror=!p.Mirror;if(a.Bounce)Bounce();break;
+-                case "portrait-change" when p!=null:if(a.Sprite!=null)p.Sprite=a.Sprite;if(a.Bounce)Bounce();break;
+-                case "portrait-move" when p!=null:
+-                    double x=a.X??p.X.At(at),y=a.Y is null or 0?p.Y.At(at):a.Y.Value;
+-                    p.X=new(p.X.At(at),x,at,a.Duration*1000,"outQuint");p.Y=new(p.Y.At(at),y,at,a.Duration*1000,"outQuint");p.DestX=x;p.DestY=y;
+-                    if(a.Mirror){p.Mirror=!p.Mirror;Bounce();}break;
+-                case "portrait-alpha" when p!=null:p.Alpha=new(a.From??p.Alpha.At(at),a.To,at,a.Duration*1000,"linear");break;
+-                case "portrait-destroy":if(a.Id==null)portraits.Clear();else portraits.Remove(a.Id);break;
+-                case "tint-color":tintColor=a.ColorBgr;break;
+-                case "tint":tint=new(a.From??tint.At(at),a.To,at,a.Duration*1000,"linear");break;
+-            }
+-        }
+-        if(background!=null)sprites.Add(new(background,Vector2.Zero,Vector2.One,0,1,0,0xFFFFFF,"before-rails",850,0,false){StretchToScreen=true});
+-        foreach(var p in portraits.Values)sprites.Add(new(p.Sprite,new((float)p.X.At(now),(float)p.Y.At(now)),new((float)p.Scale*(p.Mirror?-1:1),(float)p.Scale),0,(float)p.Alpha.At(now),p.Frame,0xFFFFFF,"gui",-2000,0,false){DrawOrder=900000});
+-        if(tint.At(now)>0)rects.Add(new(new(0,0,320,180),tintColor,(float)tint.At(now),"gui"){DrawOrder=910000});
++        var scene = new KenomaGMK.Runtime.Sequence.PortraitScene();
++        foreach (var item in sequence.SceneActions.Select(a => (Time: CueTime(a.Time, a.Trigger), a.Action))
++            .Where(a => a.Time <= now).OrderBy(a => a.Time))
++            scene.Apply(item.Action, item.Time / 1000);
++        if (scene.Background is {} background)
++            sprites.Add(new(background,Vector2.Zero,Vector2.One,0,1,0,0xFFFFFF,"before-rails",850,0,false){StretchToScreen=true});
++        foreach (var p in scene.At(now / 1000))
++            sprites.Add(new(p.Sprite,new((float)p.X,(float)p.Y),new((float)p.Scale*(p.Mirror?-1:1),(float)p.Scale),0,(float)p.Alpha,p.Frame,0xFFFFFF,"gui",-2000,0,false){DrawOrder=900000});
++        double tint = scene.TintAt(now / 1000);
++        if (tint > 0) rects.Add(new(new(0,0,320,180),scene.TintColor,(float)tint,"gui"){DrawOrder=910000});
+     }
+     public NativeStoryContext? StoryContext {get;set;}
+     void AppendStory(NativeSequenceDefinition sequence,List<NativeSpriteCommand> sprites,List<NativeTextCommand> texts,double now,bool revealAll=false)
+diff --git a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
+index ea081083511d406637c22f367ed726fed86a4503..4d41be60b856c5bca1aeccf8b74e0bf31d768bdc 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
+@@ -8,8 +8,11 @@ namespace NullifiedVS.RhythmRendering;
+ /// extra-mod IDs; per-frame names dispatch only to fixed C# kernels. No GML/MPF runtime is present.</summary>
+ public sealed partial class NativeEffectTimeline
+ {
+-    public static readonly string[] GlobalModNames="unknown prx prxb prxc pry pryb pryc prsx pra przm przmb przx przy prrx prry prrz prrzb shxs shxp shxa shys shyp shya scrollspeed noterot velocity spinradius spiny spinx driven beat wave hom boost_distance boost_time yoffset notealp przmc prxd pryd prct prcb prcl prcr prvib shct shft shcb shfb shcl shfl shcr shfr scrollind0 scrollind1 scrollind2 scrollind3 scrollind4 scrollind5 scrollind6 drawdist pburstleft pburstright particlexpower particleypower uialpha fx_contrast fx_chroma_distort fx_film fx_glow fx_particleglow pburstspeed freeze drawuntil".Split(' ');
++    public static readonly string[] GlobalModNames=KenomaGMK.Core.ModCatalog.GlobalNames.ToArray();
+     static readonly Dictionary<string,NativeObjectDefinition> Catalog=JsonSerializer.Deserialize<NativeObjectDefinition[]>(NativeEffectCatalogData.Json,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!.ToDictionary(d=>d.ObjectName);
++    // 编译进宿主的有序表与 KG 的 29 个对象清单逐项比对一致。
++    internal static IReadOnlyList<string> ExtraModsFor(string name) =>
++        Catalog.TryGetValue(name,out var definition) ? definition.ExtraMods : [];
+     sealed class Tween(VsbMod source,string name,double start,double duration)
+     {public VsbMod Source=source;public string Name=name;public double Start=start,Duration=duration,From;public bool Began;}
+     readonly RhythmSession session;readonly string difficulty;readonly double noteSpeed;
+@@ -69,7 +72,7 @@ public sealed partial class NativeEffectTimeline
+         // A VSC1 parser defaults proxyCount to one. That count is storage capacity,
+         // not evidence that the game writes a proxy track. Callback/no-op records
+         // retain their source proxy byte but never make a proxy tween.
+-        hasProxyTracks=custom?.Timeline.HasMpfProxyWrites==true||custom?.Timeline.Tracks.Keys.Any(k=>k.Proxy>=0)==true||scheduled.Any(t=>t.Source.Proxy>=0
++        hasProxyTracks=custom?.Timeline.Tracks.Keys.Any(k=>k.Proxy>=0)==true||scheduled.Any(t=>t.Source.Proxy>=0
+             &&definition?.CallbackMods.Contains(t.Name)!=true
+             &&definition?.Signals.ContainsKey(t.Name)!=true
+             &&definition?.SourceNoOps.ContainsKey(t.Name)!=true);
+@@ -102,17 +105,8 @@ public sealed partial class NativeEffectTimeline
+     public double Value(string name,int proxy=-1,double fallback=0)=>(proxy>=0&&proxy<proxies.Length?proxies[proxy]:global).GetValueOrDefault(name,fallback);
+     void Set(string name,double value,int proxy=-1)
+     {if(double.IsFinite(value)||(name=="drawuntil"&&double.IsPositiveInfinity(value)))(proxy>=0&&proxy<proxies.Length?proxies[proxy]:global)[name]=value;}
+-    (double Time,double Bpm) TimeAtBeat(double beat)
+-    {
+-        BpmSegment? selected=null;foreach(var segment in effectBpm){if(selected!=null&&segment.StartBeat>beat)break;selected=segment;}
+-        return selected is {} s?(s.StartTimeMs+(beat-s.StartBeat)*60000/s.Bpm+effectOffset,s.Bpm):(beat*2000,30);
+-    }
+-    public double BeatAt(double ms)
+-    {
+-        if(effectBpm.Count==0)return ms/2000;
+-        double time=ms-effectOffset;var s=effectBpm[0];foreach(var part in effectBpm){if(part.StartTimeMs>time)break;s=part;}
+-        return s.StartBeat+(time-s.StartTimeMs)*s.Bpm/60000;
+-    }
++    (double Time,double Bpm) TimeAtBeat(double beat) => KenomaGMK.Core.SegmentTiming.SourceTimeMs(effectBpm,beat,effectOffset);
++    public double BeatAt(double ms) => KenomaGMK.Core.SegmentTiming.SourceBeatMs(effectBpm,ms,effectOffset);
+     public double TimeAt(double beat)=>TimeAtBeat(beat).Time;
+     public NativeEffectFrame Evaluate(double timeMs,bool seek=false,double? frameDeltaMs=null)
+     {
+@@ -129,7 +123,7 @@ public sealed partial class NativeEffectTimeline
+         if(custom!=null)
+         {
+             custom.Mpf.DeviceInput=MpfDeviceInput;
+-            custom.Mpf.Advance(customTime);
++            custom.Mpf.Advance(customTime,seek);
+             foreach(var key in custom.Timeline.Tracks.Keys.Concat(custom.Mpf.Keys).Distinct())
+                 Set(key.Name,custom.Mpf.Get(key.Name,customTime,key.Proxy),key.Proxy);
+             events.Clear();
+@@ -162,7 +156,7 @@ public sealed partial class NativeEffectTimeline
+         }
+         AppendCallbackSprites(sprites,timeMs,beat);
+         List<NativeRectCommand> rectangles=[];List<NativeLineCommand> lines=[];List<NativeTextCommand> text=[];List<NativeSurfaceCommand> surfaces=[];
+-        if(custom!=null){var skin=KuroakiGimmick.Core.PartialSkinBlendState.At(custom.Timeline,customTime);partialSkinBlend=new(skin.Alpha,skin.Active,skin.Direct);}
++        if(custom!=null){var skin=custom.SkinAt(customTime);partialSkinBlend=new(skin.Alpha,skin.Active,skin.Direct);}
+         foreach(var overlay in definition?.TextOverlays??[])
+         {
+             int index=(int)(overlay.IndexMod==null?0:Value(overlay.IndexMod));
+@@ -264,8 +258,8 @@ public sealed partial class NativeEffectTimeline
+         {
+             var t=active[i];bool ended=timeMs>=t.Start+t.Duration;
+             if(!t.Began){t.Began=true;t.From=t.Source.From==573613?Value(t.Name,t.Source.Proxy):t.Source.From;}
+-            if(t.Name=="freeze")Set("freeze",(ended?t.Source.To:t.Source.From)==0?0:t.Start);
+-            else Set(t.Name,ended?t.Source.To:t.From+(t.Source.To-t.From)*NoteMotionTimeline.Ease(t.Source.EaseId,(timeMs-t.Start)/t.Duration),t.Source.Proxy);
++            if(t.Name=="freeze")Set("freeze",KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(t.Start,ended?t.Source.To:t.Source.From));
++            else Set(t.Name,KenomaGMK.Runtime.Timeline.ModSegment.SampleBinary(timeMs,t.Start,t.Duration,t.From,t.Source.To,t.Source.EaseId),t.Source.Proxy);
+             if(ended)active.RemoveAt(i);else i++;
+         }
+         if(definition!=null)
+@@ -300,14 +294,11 @@ public sealed partial class NativeEffectTimeline
+         float scale=(float)(V("przm")*V("przmb")*V("przmc")),sx=scale*(float)(V("przx")*Math.Cos(V("prrx")*Math.PI/180)),sy=scale*(float)(V("przy")*Math.Cos(V("prry")*Math.PI/180));
+         float x=160+(float)(V("prx")+V("prxb")+V("prxc")+V("prxd")),y=82+(float)(V("pry")+V("pryb")+V("pryc")+V("pryd"));
+         float skew=(float)V("prsx"),angle=(float)((V("prrz")+V("prrzb"))*Math.PI/180);
+-        float left=113-(float)V("shxa"),right=208+(float)V("shxa"),top=0,bottom=165,originalLeft=left;
++        double waveAmplitude=V("shxa");
++        float originalLeft=113-(float)waveAmplitude;
+         bool oldMode=definition?.ProxyMode00??false;
+-        bool Default(double v,double sentinel)=>v==sentinel||v==(double)(float)sentinel;
+-        if(!oldMode)
+-        {
+-            if(!Default(V("prct"),.08)||V("prcb")!=0){top=(float)(180*V("prcb")-1);bottom=(float)(180-Math.Ceiling(180*V("prct")));}
+-            if(!Default(V("prcl"),.35)||!Default(V("prcr"),.35)){left=(float)V("prcl");right=(float)V("prcr");}
+-        }
++        var crop=KenomaGMK.Graphics.ProxyCrop.Sample(oldMode,waveAmplitude,V("prct"),V("prcb"),V("prcl"),V("prcr"));
++        float left=crop.Left,right=crop.Right,top=crop.Top,bottom=crop.Bottom;
+         Matrix3x2 matrix;
+         if(oldMode)
+             matrix=Matrix3x2.CreateTranslation(-(left+right)/2,-82.5f)*Matrix3x2.CreateScale(sx,sy)*Matrix3x2.CreateRotation(-angle)*Matrix3x2.CreateTranslation(x,y)*new Matrix3x2(1,0,skew,1,0,0);
+diff --git a/src/NullifiedVS/RhythmRendering/NativeShaderPass.cs b/src/NullifiedVS/RhythmRendering/NativeShaderPass.cs
+index 12c3a6eef77da48555659b9f97c944ff7ff484d8..91ef5ac7dc77130a1440888a913e78a7b6905d8a 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeShaderPass.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeShaderPass.cs
+@@ -1,3 +1 @@
+-namespace NullifiedVS.RhythmRendering;
+-public sealed record NativeShaderPass(string Shader,IReadOnlyDictionary<string,double[]> Uniforms,
+-    IReadOnlyDictionary<string,string> Samplers,IReadOnlyList<string> LinearSamplers,IReadOnlyList<string> ClampSamplers);
++global using KenomaGMK.Graphics.Scene;
+diff --git a/src/NullifiedVS/RhythmRendering/NativeStoryState.cs b/src/NullifiedVS/RhythmRendering/NativeStoryState.cs
+index 53f11cfd5e24627be734dc497f3ae7060b73f1b1..31ec7359763071c10ac8484d71210711b275c885 100644
+--- a/src/NullifiedVS/RhythmRendering/NativeStoryState.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeStoryState.cs
+@@ -1,137 +1 @@
+-// Adapted from KuroakiGimmick native presentation state (WTFPL v2). No script execution.
+-namespace NullifiedVS.RhythmRendering;
+-
+-/// <summary>可任意 seek 的 o_textbox 与 TextDrawer 重放；不接受游戏输入，也不驱动歌曲跳转。</summary>
+-internal sealed record NativeStoryState(string Speaker, IReadOnlyList<string> Lines, double Y, int VisibleCharacters, bool Thinking, bool Cleared,
+-    IReadOnlySet<int>? JitterCharacters = null, double EffectTime = 0, bool SpeakerLeftAligned = false,
+-    IReadOnlySet<int>? RColorCharacters = null)
+-{
+-    /// <summary>
+-    /// 按绝对时间还原文本框状态，不依赖上一帧，因此倒拖和导出得到同一结果。
+-    /// time 单位秒；Y 与换行宽度都在 320×180 逻辑空间里。
+-    /// </summary>
+-    public static NativeStoryState? Sample(NativeSequenceDefinition sequence, double time, Func<string, bool> triggered, Func<string, float> width,
+-        NativeStoryContext? context = null)
+-    {
+-        var window = sequence.StoryWindows.LastOrDefault(w => w.Start <= time && (w.Destroy == null || time < w.Destroy) && triggered(w.Trigger));
+-        if (window == null) return null;
+-        // 原版的入场 tween：1 秒内从 y=180 缓动到 132，行数变化时再以当前位置为新起点重新起 tween。
+-        double tweenTime = window.Start, from = 180, to = 132, span = 1;
+-        int lineCount = 4;
+-        double Y(double at)
+-        {
+-            double t = span <= 0 ? 1 : Math.Clamp((at - tweenTime) / span, 0, 1);
+-            double eased = t >= 1 ? 1 : 1 - Math.Pow(2, -10 * t);
+-            return from + (to - from) * eased;
+-        }
+-        NativeSequenceStory? current = null;
+-        IReadOnlyList<string> lines = [];
+-        bool thinking = false;
+-        var jitterCharacters = new HashSet<int>();
+-        var rcolorCharacters = new HashSet<int>();
+-        foreach (var cue in sequence.Story.Where(c => c.Trigger == window.Trigger && c.Time >= window.Start && c.Time <= time).OrderBy(c => c.Time))
+-        {
+-            current = cue;
+-            if(cue.Clear)continue;
+-            thinking = cue.Text.StartsWith("`c{think}", StringComparison.Ordinal);
+-            string text = thinking ? cue.Text[9..] : cue.Text;
+-            if (cue.FormatPlayerName)
+-            {
+-                if (string.IsNullOrWhiteSpace(context?.PlayerName)) { current = null; lines = []; continue; }
+-                text = text.Replace("{0}", context.PlayerName, StringComparison.Ordinal);
+-            }
+-            var marked = Markup(text);
+-            lines = Wrap(marked.Text, width);
+-            jitterCharacters.Clear();
+-            rcolorCharacters.Clear();
+-            int sourceOffset = 0, displayOffset = 0;
+-            foreach (string line in lines)
+-            {
+-                int sourceStart = marked.Text.IndexOf(line, sourceOffset, StringComparison.Ordinal);
+-                if (sourceStart < 0) sourceStart = sourceOffset;
+-                for (int i = 0; i < line.Length; i++)
+-                {
+-                    if (marked.Jitter.Contains(sourceStart + i)) jitterCharacters.Add(displayOffset + i);
+-                    if (marked.RColor.Contains(sourceStart + i)) rcolorCharacters.Add(displayOffset + i);
+-                }
+-                sourceOffset = sourceStart + line.Length;
+-                displayOffset += line.Length;
+-            }
+-            if (lines.Count != lineCount)
+-            {
+-                from = Y(cue.Time); to = 162 - Math.Clamp(lines.Count, 2, 10) * 10;
+-                tweenTime = cue.Time; lineCount = lines.Count; span = 1;
+-            }
+-        }
+-        if (current == null) return new("", [], Y(time), 0, false, false);
+-        bool cleared = window.Clear is double clear && time >= clear;
+-        if (cleared)
+-        {
+-            // 原版剧情房间明确从 122 开始退场，短文本也一样，不按实际行数重新取起点；
+-            // 谱面内剧情改为从停稳位置退场、用更短的时长，由窗口自己带着这两个值。
+-            from = window.ExitFrom; to = 180; tweenTime = window.Clear!.Value; span = window.ExitSeconds;
+-        }
+-        int count = lines.Sum(s => s.Length);
+-        // 打字速度是每秒 100×Speed 个字；1e-8 只用来抵消浮点误差，避免整秒边界少显示一个字。
+-        int visible = cleared || current.Clear ? 0 : (int)Math.Clamp(Math.Floor((time - current.Time) * 100 * current.Speed + 1e-8), 0, count);
+-        bool leftAligned = current.Speaker == "DO_ST" && context?.StoryProgress >= 27;
+-        return new(ResolveSpeaker(current.Speaker, context, time), lines, Y(time), visible, thinking, cleared,
+-            jitterCharacters, time - current.Time, leftAligned, rcolorCharacters);
+-    }
+-
+-    public static string ResolveSpeaker(string name, NativeStoryContext? context, double time)
+-    {
+-        if (name != "DO_ST") return name;
+-        if (context == null) return "";
+-        if (context.StoryProgress >= 27)
+-            return Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(context.SelectedTitle == "Sacrificial"
+-                ? "FIND ME IN THE VOID" : "THE TITLE BETRAYS YOU"));
+-        uint seed = unchecked((uint)(long)Math.Floor(time * 60));
+-        int number = 1_000_000 + Math.Min(8_999_999, (int)(NativeEffectTimeline.VisualHash(seed) * 9_000_000));
+-        string encoded = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(number.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+-        return encoded[..^2];
+-    }
+-
+-    static readonly uint[] rcolorPalette = [16777215, 16724071, 11960319, 15564799];
+-    public static uint RColorAt(double time, int character) => rcolorPalette[Math.Min(3,
+-        (int)(NativeEffectTimeline.VisualHash(unchecked((uint)(long)Math.Floor(time * 4.5) * 65537 + (uint)character + 1)) * 4))];
+-
+-    static (string Text, HashSet<int> Jitter, HashSet<int> RColor) Markup(string text)
+-    {
+-        var plain = new System.Text.StringBuilder();
+-        var jitter = new HashSet<int>();
+-        var rcolor = new HashSet<int>();
+-        string active = "normal";
+-        for (int i = 0; i < text.Length; i++)
+-        {
+-            if (text.AsSpan(i).StartsWith("`e{jitter}", StringComparison.Ordinal)) { active = "jitter"; i += 9; continue; }
+-            if (text.AsSpan(i).StartsWith("`e{rcolor}", StringComparison.Ordinal)) { active = "rcolor"; i += 9; continue; }
+-            if (text.AsSpan(i).StartsWith("`e{normal}", StringComparison.Ordinal)) { active = "normal"; i += 9; continue; }
+-            if (active == "jitter") jitter.Add(plain.Length);
+-            if (active == "rcolor") rcolor.Add(plain.Length);
+-            plain.Append(text[i]);
+-        }
+-        return (plain.ToString(), jitter, rcolor);
+-    }
+-
+-    /// <summary>复刻 TextDrawer 的换行：在空格处向前看整个单词，宽度超过 <paramref name="limit"/> 逻辑像素才断行。</summary>
+-    public static IReadOnlyList<string> Wrap(string text, Func<string, float> width, double limit = 308)
+-    {
+-        var lines = new List<string>(); string row = "";
+-        for (int i = 0; i < text.Length; i++)
+-        {
+-            char ch = text[i];
+-            if (ch == '\n') { lines.Add(row); row = ""; continue; }
+-            if (ch == ' ')
+-            {
+-                int end = i + 1;
+-                while (end < text.Length && text[end] != ' ' && text[end] != '\n') end++;
+-                // TextDrawer 的单词预读不包含字符串的最后一个字符，这里照搬该偏差以对齐原版断行位置。
+-                int lookEnd = end == text.Length ? Math.Max(i + 1, end - 1) : end;
+-                if (width(row + text[i..lookEnd]) > limit) { lines.Add(row); row = ""; continue; }
+-            }
+-            row += ch;
+-        }
+-        lines.Add(row); return lines;
+-    }
+-}
++global using NativeStoryState = KenomaGMK.Runtime.Sequence.NativeStoryState;
+diff --git a/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs b/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs
+index 00c2f3fabf9068a3526a0bacbad099d45eb328c9..d8babcdbe4c51a371b7bab982c3c86c6086001df 100644
+--- a/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs
+@@ -41,10 +41,8 @@ public sealed class NoteMotionTimeline
+     void Reset(){Array.Clear(values);values[23]=noteSpeed/5+1;values[25]=values[36]=values[65]=1;values[34]=300;values[73]=double.PositiveInfinity;for(int i=53;i<=59;i++)values[i]=1;cursor=0;active.Clear();freeze=0;foreach(var t in tweens)t.Began=false;}
+     (double Time,double Bpm) TimeAtBeat(double beat)
+     {
+-        var segments=session.BpmSegments;BpmSegment? chosen=null;
+-        foreach(var segment in segments){if(segment.StartBeat>beat&&chosen!=null)break;chosen=segment;}
+         double offset=session.Options.TimingOffsetMs+session.Options.VisualOffsetMs+session.Options.GimmickOffsetMs;
+-        return chosen is {} s?(s.StartTimeMs+(beat-s.StartBeat)*60000/s.Bpm+offset,s.Bpm):(beat*2000,30);
++        return KenomaGMK.Core.SegmentTiming.SourceTimeMs(session.BpmSegments,beat,offset);
+     }
+     public void Update(double milliseconds)
+     {
+@@ -54,10 +52,10 @@ public sealed class NoteMotionTimeline
+         for(int i=0;i<active.Count;)
+         {
+             var t=active[i];int id=t.Source.ModId;
+-            if(!t.Began){t.Began=true;t.From=t.Source.From==573613?values[id]:t.Source.From;if(id==72)freeze=t.Source.From==0?0:t.Start;}
++            if(!t.Began){t.Began=true;t.From=t.Source.From==573613?values[id]:t.Source.From;if(id==72)freeze=KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(t.Start,t.Source.From);}
+             bool ended=milliseconds>=t.Start+t.Duration;
+-            if(id==72){if(ended)freeze=t.Source.To==0?0:t.Start;}
+-            else values[id]=ended?t.Source.To:t.From+(t.Source.To-t.From)*Ease(t.Source.EaseId,(milliseconds-t.Start)/t.Duration);
++            if(id==72){if(ended)freeze=KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(t.Start,t.Source.To);}
++            else values[id]=KenomaGMK.Runtime.Timeline.ModSegment.SampleBinary(milliseconds,t.Start,t.Duration,t.From,t.Source.To,t.Source.EaseId);
+             if(ended)active.RemoveAt(i);else i++;
+         }
+     }
+@@ -66,31 +64,13 @@ public sealed class NoteMotionTimeline
+         double distance=noteMs+session.Options.TimingOffsetMs+session.Options.VisualOffsetMs-(freeze==0?session.CurrentTimeMs:freeze);
+         if(sourceFrame!=null)distance-=sourceFrame.Value("yoffsetb")+sourceFrame.Value("yoffsetind"+lane)+sourceFrame.Value("yoffsetindb"+lane);
+         double scroll=values[23]*values[53+lane],velocity=values[25];
+-        double y=144-((distance-values[35])/10)*scroll*velocity-values[29]*SourceBps*scroll*velocity*22;
+-        y-=values[31]/100*20*Math.Sin(distance/152);
+-        if(values[33]!=0){double amount=-values[33];if(distance<values[34]&&values[34]>0)amount+=values[33]*Math.Pow((values[34]-distance)/values[34],3);y+=amount;}
++        double y=KenomaGMK.Core.NoteMovement.YFromScroll(distance,values[35],values[29],SourceBps,scroll*velocity,values[31])
++            + KenomaGMK.Core.NoteMovement.CustomBoost(distance,values[34],values[33]);
+         double x=session.Lanes[lane].Position;
+         if(sourceFrame!=null)x+=sourceFrame.Value("xoffset")+sourceFrame.Value("xoffsetb")+sourceFrame.Value("xoffsetind"+lane)+sourceFrame.Value("xoffsetindb"+lane);
+-        if(values[30]!=0)
+-        {
+-            double beat=(sourceFrame?.Beat??session.CurrentBeat)+.3,phase=beat%1;
+-            if(phase<.7){double a=phase<.3?Math.Pow(phase/.3,2):1-Math.Pow((phase-.3)/.4,2);a*=beat%2<1?1:-1;x+=values[30]/100*11*a*Math.Sin(distance/60+Math.PI/2);}
+-        }
++        if (values[30] != 0)
++            x=KenomaGMK.Core.NoteMovement.XFromValues(sourceFrame?.Beat??session.CurrentBeat,distance,x,values[30]);
+         return new((float)x,(float)y);
+     }
+-    public static double Ease(int id,double t)
+-    {
+-        return id switch
+-        {
+-            1=>t,2=>t==0||t==1?t:Math.Pow(2,-10*t)*Math.Sin((t-.075)*2*Math.PI/.3)+1,
+-            3=>t==0?0:Math.Pow(2,10*t-10),4=>t==1?1:1-Math.Pow(2,-10*t),
+-            5=>t==0||t==1?t:t<.5?Math.Pow(2,20*t-10)/2:(2-Math.Pow(2,-20*t+10))/2,
+-            6=>t*t,7=>1-(1-t)*(1-t),8=>t<.5?2*t*t:1-Math.Pow(-2*t+2,2)/2,
+-            9=>t*t*t,10=>1-Math.Pow(1-t,3),11=>t<.5?4*t*t*t:1-Math.Pow(-2*t+2,3)/2,
+-            12=>1+2.70158*Math.Pow(t-1,3)+1.70158*Math.Pow(t-1,2),
+-            13=>1-Math.Cos(t*Math.PI/2),14=>Math.Sin(t*Math.PI/2),15=>(1-Math.Cos(Math.PI*t))/2,
+-            16=>1-Math.Pow(1-t,4),17=>t<.5?(1-Math.Sqrt(1-4*t*t))/2:(Math.Sqrt(1-Math.Pow(-2*t+2,2))+1)/2,
+-            18=>1-Math.Sqrt(1-t*t),19=>Math.Sqrt(1-(t-1)*(t-1)),_=>t
+-        };
+-    }
++    public static double Ease(int id,double t) => KenomaGMK.Core.Easings.EvalBinary(id,t);
+ }
+diff --git a/src/NullifiedVS/UI/NativeEffectScreen.cs b/src/NullifiedVS/UI/NativeEffectScreen.cs
+index 310ca860b614898e3690f14034442f8fd7bcdbc4..de7a5ec92dfe0b8c628c6c4b322b86c5656621ca 100644
+--- a/src/NullifiedVS/UI/NativeEffectScreen.cs
++++ b/src/NullifiedVS/UI/NativeEffectScreen.cs
+@@ -162,20 +162,15 @@ public sealed partial class UiApp
+     void DrawCustomImages(Canvas c,double low,double high)
+     {
+         if(nativeFrame==null)return;
++        var priorities=new KenomaGMK.Graphics.Scene.LayerRange(low,high);
+         foreach(var image in nativeFrame.CustomImages)
+         {
+-            if(image.Priority<low||image.Priority>=high)continue;
++            if(!priorities.Includes(image.Priority))continue;
+             int width=image.Width/image.Frames;
+             string key=image.File+"#cgmk:"+image.Frame;
+             if(!content.CustomSongs.Jackets.ContainsKey(key))
+                 content.CustomSongs.Jackets.Add(key,new(image.File,width*image.Frame,width));
+-            var previous=c.TransformPoint;
+-            try
+-            {
+-                c.TransformPoint=point=>Vector2.Transform(point,image.Matrix);
+-                c.AtlasImage(key,-.5f,-.5f,1,1,Color(image.Rgb,image.Alpha));
+-            }
+-            finally{c.TransformPoint=previous;}
++            c.DrawCustomImageQuad(key,KenomaGMK.Graphics.Scene.ImageQuad.Transform(image.Matrix),Color(image.Rgb,image.Alpha));
+         }
+     }
+     void DrawNativeChecker(Canvas c,int mode)
+@@ -196,8 +191,10 @@ public sealed partial class UiApp
+     void DrawNativeRoomLayers(Canvas c,int aboveExclusive,int belowInclusive)
+     {
+         if(nativeFrame is not {} f)return;
+-        foreach(var layer in f.RoomLayers.Where(l=>l.Depth<aboveExclusive&&l.Depth>=belowInclusive))
++        var depths=new KenomaGMK.Graphics.Scene.LayerRange(belowInclusive,aboveExclusive);
++        foreach(var layer in f.RoomLayers)
+         {
++            if(!depths.Includes(layer.Depth))continue;
+             if(layer.Name=="glow"&&store.Value("gameplay_glow_effect",1)==0)continue;
+             int start=LayerVertexCount(c);var tint=NativeColor(layer.ColorBgr,layer.Alpha);
+             if(!layer.FilterOnly)
+diff --git a/src/NullifiedVS/UI/RhythmParticles.cs b/src/NullifiedVS/UI/RhythmParticles.cs
+index 2672d075872dba242b7e923f3324a8465d3139bd..7e9ad70dd87093e55051926478b4dfd8e8731991 100644
+--- a/src/NullifiedVS/UI/RhythmParticles.cs
++++ b/src/NullifiedVS/UI/RhythmParticles.cs
+@@ -17,7 +17,7 @@ public sealed partial class UiApp
+     readonly HashSet<long> consumedBursts=[];
+     static readonly uint[] JudgeRgb=[0xFFFF00,0xFFFF00,0x00FF00,0x00FFFF,0xFF0000];
+     float RandomFloat(float min,float max)=>(float)(min+particleRandom.NextDouble()*(max-min));
+-    int ParticleCount(int count){double divisor=store.Value("background_particles",1);return divisor<=0?0:(int)Math.Floor(count/divisor)+1;}
++    int ParticleCount(int count){double divisor=store.Value("background_particles",1);return KenomaGMK.Runtime.Particles.ParticleMotion.Count(count,divisor);}
+     void ResetParticles(){rhythmParticles.Clear();ambientTicks=0;consumedBursts.Clear();}
+     void ConsumeNativeBursts()
+     {
+@@ -47,7 +47,7 @@ public sealed partial class UiApp
+             p.X+=p.Vx*speed*dt*tick;p.Y+=p.Vy*speed*dt*tick;
+             if(p.Kind==ParticleKind.Ambient){p.X+=(float)(nativeFrame?.Value("particlexpower")??0)*dt*60;p.Y+=(float)(nativeFrame?.Value("particleypower")??0)*dt*60;}
+             p.Alpha-=dt*tick/p.Life;
+-            if(p.Alpha<=0||p.X< -50||p.X>370||p.Y< -50||p.Y>230)rhythmParticles.RemoveAt(i);
++            if(p.Alpha<=0||KenomaGMK.Runtime.Particles.ParticleMotion.OutsideField(p.X,p.Y))rhythmParticles.RemoveAt(i);
+         }
+         ambientTicks+=dt*60;
+         while(ambientTicks>=2)
+diff --git a/src/NullifiedVS/UI/RhythmScreen.cs b/src/NullifiedVS/UI/RhythmScreen.cs
+index 425f8ae8b962eaff8c3fc80a2f3dfd8351c79cdb..5866931f81d5135bcb017a07fc0a75cb4190ec1d 100644
+--- a/src/NullifiedVS/UI/RhythmScreen.cs
++++ b/src/NullifiedVS/UI/RhythmScreen.cs
+@@ -108,26 +108,32 @@ public sealed partial class UiApp
+         foreach(var hold in session.ActiveHolds)
+         {
+             if(hold.Note.TimeMs>(motion?.DrawUntil??double.PositiveInfinity))continue;
+-            float x=motion?.Position(hold.Note.TimeMs,hold.Lane).X??(float)session.Lanes[hold.Lane].Position,y=Y(hold.Note.TimeMs,hold.Lane),end=Y(hold.Note.HoldEndMs,hold.Lane)+6;
+-            if(end>y)(y,end)=(end,y);y=Math.Min(y,140);end=Math.Min(end,140);
++            float x=motion?.Position(hold.Note.TimeMs,hold.Lane).X??(float)session.Lanes[hold.Lane].Position;
++            var shape=new KenomaGMK.Graphics.Notes.HoldGeometry(Y(hold.Note.TimeMs,hold.Lane),Y(hold.Note.HoldEndMs,hold.Lane),true);
+             var tint=Color(0xFFFFFF,hold.TailPending?1:.5f);int frame=hold.Lane>=2?1:0;
+-            DrawNoteSprite(c,NoteSkinSprite("hold",hold.Note.TimeMs,hold.Lane),x,end+4,frame,1,Math.Abs(y-end),tint);
+-            DrawNoteSprite(c,NoteSkinSprite("hold_end",hold.Note.TimeMs,hold.Lane),x,end,frame,tint:tint);
++            DrawNoteSprite(c,NoteSkinSprite("hold",hold.Note.TimeMs,hold.Lane),x,shape.BodyTop,frame,1,shape.BodyLength,tint);
++            DrawNoteSprite(c,NoteSkinSprite("hold_end",hold.Note.TimeMs,hold.Lane),x,shape.Upper,frame,tint:tint);
+         }
+         foreach(var lane in session.Lanes)
+         {
+             for(int n=lane.NextNote;n<lane.Notes.Count;n++)
+             {
+                 var note=lane.Notes[n];if(note.TimeMs>(motion?.DrawUntil??double.PositiveInfinity))break;
+-                float x=motion?.Position(note.TimeMs,lane.Index).X??(float)lane.Position,y=Y(note.TimeMs,lane.Index),end=note.Kind==NoteKind.Hold?Y(note.HoldEndMs,lane.Index)+6:y;
+-                if(end>y)(y,end)=(end,y);
++                float x=motion?.Position(note.TimeMs,lane.Index).X??(float)lane.Position,y=Y(note.TimeMs,lane.Index);
++                KenomaGMK.Graphics.Notes.HoldGeometry shape=default;
++                float end=y;
++                if(note.Kind==NoteKind.Hold)
++                {
++                    shape=new(y,Y(note.HoldEndMs,lane.Index),false);
++                    y=shape.Lower;end=shape.Upper;
++                }
+                 bool down=motion?.Downscroll(lane.Index)??true;
+                 if(down?y< -50:end>230)break;if(down?end>230:y< -50)continue;
+                 c.Alpha=alpha;
+                 int color=lane.Index>=2?1:0;
+                 if(note.Kind==NoteKind.Hold)
+                 {
+-                    DrawNoteSprite(c,NoteSkinSprite("hold",note.TimeMs,lane.Index),x,end+4,color,1,Math.Max(0,Math.Abs(y-end)-7));
++                    DrawNoteSprite(c,NoteSkinSprite("hold",note.TimeMs,lane.Index),x,shape.BodyTop,color,1,shape.BodyLength);
+                     DrawNoteSprite(c,NoteSkinSprite("hold_start",note.TimeMs,lane.Index),x,y,color);DrawNoteSprite(c,NoteSkinSprite("hold_end",note.TimeMs,lane.Index),x,end,color);
+                 }
+                 else
+@@ -136,9 +142,8 @@ public sealed partial class UiApp
+                     {NoteKind.Tap=>"sp_note_chip_normal",NoteKind.Bumper=>"sp_note_bumper_normal",NoteKind.Mine=>"sp_note_chip_mine_normal",NoteKind.BumperMine=>"sp_note_bumper_mine_normal",NoteKind.TimingBumper=>"sp_note_bumper_timing_normal",_=>"sp_empty"};
+                     sprite=NoteSkinSprite(sprite[8..^7],note.TimeMs,lane.Index);
+                     double angle=motion?.Rotation??0;
+-                    y+=((angle%360+360)%360)>=180?1:0;
+-                    if(lane.Index>=4)x+=((angle%360+450)%360)>=180?1:0;
+-                    DrawNoteSprite(c,sprite,x,y,lane.Index<4?color:lane.Index-4,rotation:(float)(motion?.Rotation??0));
++                    var anchor=KenomaGMK.Graphics.Notes.NoteGeometry.SpriteAnchor(x,y,angle,lane.Index>=4);
++                    DrawNoteSprite(c,sprite,anchor.X,anchor.Y,lane.Index<4?color:lane.Index-4,rotation:(float)angle);
+                 }
+             }
+         }
+diff --git a/tests/EffectChecks/Program.cs b/tests/EffectChecks/Program.cs
+index 73da22f7604783055163582e2166b7afc224772b..28f6b87124606439aad7f119c98ffb3ace0c359c 100644
+--- a/tests/EffectChecks/Program.cs
++++ b/tests/EffectChecks/Program.cs
+@@ -25,6 +25,24 @@ byte Extra(string owner,string name)
+  var o=doc.RootElement.EnumerateArray().Single(e=>e.GetProperty("objectName").GetString()==owner);
+  return (byte)(129+o.GetProperty("extraMods").EnumerateArray().Select(e=>e.GetString()).ToList().IndexOf(name));
+ }
++// 原 Create 回调销毁已生成的 endblip；同拍稍后重新创建的实例继续绘制。
++const string supernova = "obj_supernova_gimmick";
++var spawn = Extra(supernova,"sg_endblip");
++var destroy = Extra(supernova,"sg_endblip_destroy");
++var blips = new NativeEffectTimeline(new RhythmSession(Fixture(supernova,0,[
++    Mod(spawn,0,1) with { SourceIndex=0 }, Mod(destroy,0,1) with { SourceIndex=1 },
++    Mod(spawn,0,1) with { SourceIndex=2 }
++]),120));
++Near(blips.Evaluate(100).Sprites.Count(s=>s.Sprite=="sp_sg_endblip"),1);
++// 原版 Create 在触发时刻判断区间，粒子出生之后不会因当前时钟跨过 100 秒而消失。
++const string astellion = "obj_astellion_gimmick";
++var sides = Extra(astellion,"sides");
++var sparks = new NativeEffectTimeline(new RhythmSession(Fixture(astellion,0,[
++    Mod(sides,0,1,beat:(float)(99.9*174/60)),
++    Mod(sides,0,1,beat:(float)(132.35*174/60)) with {SourceIndex=1}
++]),120));
++Near(sparks.Evaluate(100050).Sprites.Count(s=>s.Sprite=="sp_ast_particle"),2);
++Near(sparks.Evaluate(132450).Sprites.Count(s=>s.Sprite=="sp_ast_particle"),0);
+ var interludeChart=Fixture("obj_self_gimmick",0,[Mod(Extra("obj_self_gimmick","storycheck2"),0,1)]);
+ var presentation=new NativeEffectTimeline(new RhythmSession(interludeChart,120));presentation.Evaluate(0);
+ Near(presentation.HoldRequested?1:0,1);int first=presentation.Interlude!.Step;
+diff --git a/tests/GameplayChecks/Program.cs b/tests/GameplayChecks/Program.cs
+index caae9b2ea50a603a719b0bf46e87abc365012707..1be04da2378fc3008c532be47486cfc5f1d2a443 100644
+--- a/tests/GameplayChecks/Program.cs
++++ b/tests/GameplayChecks/Program.cs
+@@ -17,6 +17,48 @@ RhythmSession Session(RhythmOptions? options=null,params (float time,byte type,b
+ LaneInput Press(int lane)=>new(1<<lane,1<<lane,0);
+ void Throws(Action call){try{call();}catch(InvalidDataException){return;}throw new Exception("Expected InvalidDataException");}
+ 
++// 空谱的原版回退忽略偏移；零速段保持拍数，反向换算沿用 IEEE 除法。
++Check("Shared BPM handles missing changes, frozen segments and calibration",()=>
++{
++    var options=new RhythmOptions{TimingOffsetMs=10,VisualOffsetMs=20,GimmickOffsetMs=30};
++    var empty=Session(options);
++    Near(empty.BeatAtTimeMs(2000),1);
++    var emptyEffects=new NullifiedVS.RhythmRendering.NativeEffectTimeline(empty);
++    Near(emptyEffects.BeatAt(2000),1);
++    Near(emptyEffects.TimeAt(1),2000);
++
++    var freeze=Session(options,(1000,3,0,0),(2000,3,0,120));
++    var effects=new NullifiedVS.RhythmRendering.NativeEffectTimeline(freeze);
++    Near(freeze.BeatAtTimeMs(1560),4);
++    Near(effects.BeatAt(1560),4);
++    Near(effects.TimeAt(4),2060);
++    Near(effects.BeatAt(2560),5);
++    Is(double.IsNegativeInfinity(effects.TimeAt(3)));
++
++    var onlyZero=new NullifiedVS.RhythmRendering.NativeEffectTimeline(Session(options,(1000,3,0,0)));
++    Is(double.IsNaN(onlyZero.TimeAt(4)));
++});
++Check("Text VSC comments, byte snapshot, float32 fields and raw failure boundaries",()=>
++{
++    var root=Directory.CreateTempSubdirectory();
++    try
++    {
++        string path=Path.Combine(root.FullName,"ENCORE.vsc");
++        byte[] bytes=Encoding.UTF8.GetBytes("\uFEFF // time_ms,type,lane\r\n# ignored,even,with,commas\n"+
++            "200,2,8,100\n-0,3,0,b:120|v:1\n-0,6,3\nonly,two");
++        File.WriteAllBytes(path,bytes);
++        var chart=TextChartReader.Load(path);
++        Is(chart.OriginalBytes.Span.SequenceEqual(bytes)&&chart.PayloadLength==bytes.Length&&chart.Notes.Count==3);
++        Is(chart.Notes.Select(n=>n.SourceIndex).SequenceEqual(new[]{1,2,0})&&chart.Notes.All(n=>n.ByteOffset==0));
++        Is(chart.Notes[0].TimeBits==int.MinValue&&chart.Notes[0].TryGetExtra(1,out var bpm)&&bpm.Value is float f&&f==120);
++        Is(chart.Notes[2].Lane==8&&chart.Notes[2].TryGetExtra(1,out var end)&&end.AsNumber()==100);
++        File.WriteAllText(path,"not-a-number,0,1");
++        try { TextChartReader.Load(path); throw new Exception("Invalid time accepted"); } catch(FormatException) { }
++        File.WriteAllText(path,"0,256,0");
++        try { TextChartReader.Load(path); throw new Exception("Type overflow accepted"); } catch(OverflowException) { }
++    }
++    finally {root.Delete(true);}
++});
+ Check("Custom Songs v3.4.1 text notes, fallback GLOBAL.vsm, repeated mods and MPF",()=>
+ {
+     string dir=Directory.CreateTempSubdirectory("nullified-custom-chart-").FullName;
+@@ -34,6 +76,38 @@ Check("Custom Songs v3.4.1 text notes, fallback GLOBAL.vsm, repeated mods and MP
+     }
+     finally {Directory.Delete(dir,true);}
+ });
++Check("MPF seek rebuilds chart values without replaying player judgments",()=>
++{
++    string root=Directory.CreateTempSubdirectory("kenoma-live-").FullName;
++    try
++    {
++        string path=Path.Combine(root,"ENCORE.vsc");
++        File.WriteAllText(path,"3000,0,0\n");
++        File.WriteAllText(Path.Combine(root,"ENCORE.vsm"),"!obj:obj_custom_gimmick\nmpf\n0,4,effect\n");
++        Directory.CreateDirectory(Path.Combine(root,"cmpf"));
++        File.WriteAllText(Path.Combine(root,"cmpf","GLOBAL.effect.vsmpf"),
++            "#RISK_LEVEL=HIGH_RISK\n::Main::\nadd_judge_cnt(0,1); set_mod_val(\"cover1\",beat); if (beat > 0.5) set_judge_timing(0,27);");
++        var session=new RhythmSession(TextChartReader.Load(path),120);
++        session.SetMpfTiming(0,23);
++        var effects=new NullifiedVS.RhythmRendering.NativeEffectTimeline(session);
++        effects.Evaluate(100);
++        Near(session.TimingWindowsMs[0],23);
++        int count=session.Counts.Acrit;
++        Is(count>0,"live frames must apply MPF judgments");
++        effects.Evaluate(500,seek:true);
++        Near(effects.Value("cover1"),1);
++        Near(session.TimingWindowsMs[0],27);
++        Is(session.Counts.Acrit==count,"forward seek commits judgments");
++        effects.Evaluate(100,seek:true);
++        Near(effects.Value("cover1"),.2);
++        Near(session.TimingWindowsMs[0],23);
++        effects.Evaluate(500);
++        Is(session.Counts.Acrit==count,"replaying consumed ticks commits judgments");
++        effects.Evaluate(550);
++        Is(session.Counts.Acrit>count,"playback never resumed judgment dispatch");
++    }
++    finally { Directory.Delete(root,true); }
++});
+ Check("VSC1 raw order, signed proxy, mods, callbacks and signature",()=>
+ {
+     var chart=VsbChartReader.Read(Encode([(2000,0,0,null),(1000,3,0,240),(1000,2,1,900)],true,384));
+diff --git a/tools/build_native_effect_catalog.py b/tools/build_native_effect_catalog.py
+index 359ada6a8d0a6f0f692f6c1002592c7b9e691070..f4d0acb9846af9daced2a424c995b9f59dbe6819 100644
+--- a/tools/build_native_effect_catalog.py
++++ b/tools/build_native_effect_catalog.py
+@@ -5,7 +5,12 @@ No executable GML or MPF text enters the native application.
+ from pathlib import Path
+ import json,re,hashlib
+ ROOT=Path(__file__).resolve().parents[1]
+-SOURCE=Path('/Users/bennett/KuroakiGimmick-v0.1.1/Assets/Gimmicks')
++import os
++# 维护工具读取本地声明包；普通宿主构建使用已生成的目录和 shader。
++declaration_assets = Path(os.environ.get("KENOMA_DECLARATION_ASSETS", ROOT/"Assets")).resolve()
++if not (declaration_assets / "Gimmicks").is_dir():
++    raise FileNotFoundError("KENOMA_DECLARATION_ASSETS 缺少 Gimmicks 目录")
++SOURCE=(declaration_assets/'Gimmicks')
+ GML=ROOT/'analysis/vividstasis/gml/CodeEntries'
+ objects={x['value']['Name']:x['value'] for x in json.loads((ROOT/'analysis/vividstasis/inventory/GameObjects.json').read_text())}
+ def extras(name):
+@@ -58,7 +63,7 @@ for file in sorted(SOURCE.glob('*/manifest.json')):
+     if actual!=raw['extraMods']:
+         raise ValueError(f'{name}: extra mod order differs from game.ios: source={actual}, reference={raw["extraMods"]}')
+     item={k:raw[k] for k in keep if k in raw};item['sprites']={name:dict({k:v for k,v in spec.items() if k in ['width','height','originX','originY']},frameCount=len(spec.get('frames',[]))) for name,spec in raw.get('sprites',{}).items()};item['requiredSprites']=sorted(raw.get('sprites',{}));item['callbackMods']=callbacks(name);catalog.append(item)
+-    audit.append(dict(objectName=name,source=str(file),sha256=hashlib.sha256(file.read_bytes()).hexdigest(),extraModCount=len(actual),requiredSprites=item['requiredSprites']))
++    audit.append(dict(objectName=name,source=str(file.relative_to(declaration_assets)),sha256=hashlib.sha256(file.read_bytes()).hexdigest(),extraModCount=len(actual),requiredSprites=item['requiredSprites']))
+ # This is a distinct source object, not an alias of the lyric-bearing credits object.
+ # Its Draw GUI override is empty; inherited Create only sets aftsprite=-1.
+ encore=GML/'gml_Object_obj_credits_gimmick_encore_Create_0.gml'
+diff --git a/tools/build_room_effect_catalog.py b/tools/build_room_effect_catalog.py
+index 9c6f1e0c6b695533c0b2a74b1c3a38e0c39c4e03..750d4d6a6a6034d9461935caf26f833e76c37c1d 100644
+--- a/tools/build_room_effect_catalog.py
++++ b/tools/build_room_effect_catalog.py
+@@ -2,7 +2,12 @@
+ from pathlib import Path
+ import json
+ root=Path(__file__).resolve().parents[1]
+-source=Path('/Users/bennett/KuroakiGimmick-v0.1.1/Assets/RoomFX')
++import os
++# 维护工具读取本地声明包；普通宿主构建使用已生成的目录和 shader。
++declaration_assets = Path(os.environ.get("KENOMA_DECLARATION_ASSETS", root/"Assets")).resolve()
++if not (declaration_assets / "RoomFX").is_dir():
++    raise FileNotFoundError("KENOMA_DECLARATION_ASSETS 缺少 RoomFX 目录")
++source=(declaration_assets/'RoomFX')
+ catalog=[json.loads(p.read_text()) for p in sorted(source.glob('*.fx.json'))]
+ rooms={r['value']['Name']:r['value'] for r in json.loads((root/'analysis/vividstasis/inventory/Rooms.json').read_text())}
+ # The reference's ordinary profile predates the current source's glow layers.
+diff --git a/tools/compile_native_shaders.py b/tools/compile_native_shaders.py
+index f44a50d886bcaebc19fe4449deeccb26e2886ded..3df96736356a6b1d86096d550e4e0e71216e9f9d 100644
+--- a/tools/compile_native_shaders.py
++++ b/tools/compile_native_shaders.py
+@@ -4,7 +4,12 @@ from pathlib import Path
+ import hashlib,json,re,subprocess,sys
+ ROOT=Path(__file__).resolve().parents[1]
+ SOURCE=ROOT/'analysis/vividstasis/resources/shaders'
+-KROOT=Path('/Users/bennett/KuroakiGimmick-v0.1.1/Assets/Gimmicks')
++import os
++# 维护工具读取本地声明包；普通宿主构建使用已生成的目录和 shader。
++declaration_assets = Path(os.environ.get("KENOMA_DECLARATION_ASSETS", ROOT/"Assets")).resolve()
++if not (declaration_assets / "Gimmicks").is_dir():
++    raise FileNotFoundError("KENOMA_DECLARATION_ASSETS 缺少 Gimmicks 目录")
++KROOT=(declaration_assets/'Gimmicks')
+ OUTPUT=ROOT/'Assets/Shaders/Native';OUTPUT.mkdir(parents=True,exist_ok=True)
+ CROSS=ROOT/'analysis/tools/SPIRV-Cross/build/spirv-cross'
+ sources={p.parent.name:p for p in SOURCE.glob('*/GLSL_ES_Fragment.glsl') if not p.parent.name.startswith('__yy')}
+diff --git a/tools/register_native_effect_aliases.py b/tools/register_native_effect_aliases.py
+index 26fb0550e831edd679f7d407f3410a8355c308d4..530fd688edc4a6558ef056fbc932c86b4c0d33cc 100644
+--- a/tools/register_native_effect_aliases.py
++++ b/tools/register_native_effect_aliases.py
+@@ -6,7 +6,12 @@ from pathlib import Path
+ import json,hashlib
+ root=Path(__file__).resolve().parents[1];assets=root/'Assets';path=assets/'Data/sprites.json'
+ sprites=json.loads(path.read_text());by_name={s['name']:s for s in sprites}
+-manifest=json.loads(Path('/Users/bennett/KuroakiGimmick-v0.1.1/Assets/Gimmicks/obj_stopmotion_gimmick/manifest.json').read_text())
++import os
++# 维护工具读取本地声明包；普通宿主构建使用已生成的目录和 shader。
++declaration_assets = Path(os.environ.get("KENOMA_DECLARATION_ASSETS", root/"Assets")).resolve()
++if not (declaration_assets / "Gimmicks").is_dir():
++    raise FileNotFoundError("KENOMA_DECLARATION_ASSETS 缺少 Gimmicks 目录")
++manifest=json.loads((declaration_assets/'Gimmicks/obj_stopmotion_gimmick/manifest.json').read_text())
+ provenance=[]
+ for name in ['area_bank_0','area_bank_1']:
+     declaration=manifest['sprites'][name];w,h=declaration['width'],declaration['height'];frames=[]

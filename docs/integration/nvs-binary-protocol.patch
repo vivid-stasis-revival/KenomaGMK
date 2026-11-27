@@ -1,0 +1,11 @@
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
+@@ -8,7 +8,7 @@
+ /// extra-mod IDs; per-frame names dispatch only to fixed C# kernels. No GML/MPF runtime is present.</summary>
+ public sealed partial class NativeEffectTimeline
+ {
+-    public static readonly string[] GlobalModNames="unknown prx prxb prxc pry pryb pryc prsx pra przm przmb przx przy prrx prry prrz prrzb shxs shxp shxa shys shyp shya scrollspeed noterot velocity spinradius spiny spinx driven beat wave hom boost_distance boost_time yoffset notealp przmc prxd pryd prct prcb prcl prcr prvib shct shft shcb shfb shcl shfl shcr shfr scrollind0 scrollind1 scrollind2 scrollind3 scrollind4 scrollind5 scrollind6 drawdist pburstleft pburstright particlexpower particleypower uialpha fx_contrast fx_chroma_distort fx_film fx_glow fx_particleglow pburstspeed freeze drawuntil".Split(' ');
++    public static readonly string[] GlobalModNames=KenomaGMK.Core.ModCatalog.GlobalNames.ToArray();
+     static readonly Dictionary<string,NativeObjectDefinition> Catalog=JsonSerializer.Deserialize<NativeObjectDefinition[]>(NativeEffectCatalogData.Json,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!.ToDictionary(d=>d.ObjectName);
+     // 编译进宿主的有序表与 KG 的 29 个对象清单逐项比对一致。
+     internal static IReadOnlyList<string> ExtraModsFor(string name) =>

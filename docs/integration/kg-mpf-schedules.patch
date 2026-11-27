@@ -1,0 +1,107 @@
+--- a/src/Core/Timing/MpfScriptTimeline.cs
++++ b/src/Core/Timing/MpfScriptTimeline.cs
+@@ -9,9 +9,6 @@
+ internal sealed class MpfScriptTimeline : IMpfHost
+ {
+     sealed record Write(double Time, double Value, double? TweenRegistered = null);
+-    sealed record DeferredSet(double Beat, string Name, int Proxy, double Value, int Order);
+-    sealed record DeferredTween(double Start, double End, string Ease, string Name, int Proxy, double From, double To, double Registered, int Order);
+-
+     sealed class Script(string name, string path, MpfScriptLanguage language)
+     {
+         internal string Name = name;
+@@ -27,19 +24,18 @@
+     bool inputNotice;
+     readonly Dictionary<string, Script> scripts = new(StringComparer.Ordinal);
+     readonly Dictionary<(string Name, int Proxy), List<Write>> writes = [];
+-    readonly PriorityQueue<DeferredSet, (double Beat, int Order)> pendingSets = new();
+-    readonly PriorityQueue<DeferredTween, (double Time, int Order)> pendingTweens = new();
+-    readonly SortedDictionary<int, DeferredTween> activeTweens = [];
++    readonly MpfSchedule schedule;
+     internal double End { get; private set; }
+     bool durationNotice;
+     double currentTime, currentBeat;
+     string phase = "main";
+-    int writeCount, scheduledCount, currentTick;
++    int writeCount, currentTick;
+ 
+     MpfScriptTimeline(Timeline timeline, Chart chart)
+     {
+         this.timeline = timeline;
+         this.chart = chart;
++        schedule = new(MpfWriteOrder.Registration, 1e-8, true, Easings.Eval, WriteMod);
+         game = new(new ScoreState(chart, timeline.Bpm).NoteValue);
+     }
+ 
+@@ -103,8 +99,7 @@
+     void ScheduleSet(string name, int proxy, double beat, double value)
+     {
+         if (!double.IsFinite(beat) || !double.IsFinite(value)) throw new InvalidDataException("ValueError: invalid scheduled MPF value.");
+-        if (++scheduledCount > 100_000) throw new InvalidDataException("MaxLoopReached: too many scheduled MPF actions.");
+-        pendingSets.Enqueue(new(beat, name, proxy, value, scheduledCount), (beat, scheduledCount));
++        schedule.SetAtBeat(name, proxy, beat, value);
+         ExtendEnd(timeline.Bpm.Time(beat));
+     }
+     void ScheduleTween(string name, int proxy, double startBeat, double durationBeats, string ease, double from, double to)
+@@ -112,10 +107,9 @@
+         if (!double.IsFinite(startBeat) || !double.IsFinite(durationBeats) || !double.IsFinite(from) || !double.IsFinite(to))
+             throw new InvalidDataException("ValueError: invalid MPF tween.");
+         if (!Easings.IsKnown(ease)) throw new InvalidDataException("NameError: unknown easing '" + ease + "'.");
+-        if (++scheduledCount > 100_000) throw new InvalidDataException("MaxLoopReached: too many MPF tweens.");
+         double start = timeline.Bpm.Time(startBeat);
+         double end = start + Math.Max(0, durationBeats) * 60 / timeline.Bpm.BpmAtBeat(startBeat);
+-        pendingTweens.Enqueue(new(start, end, ease, name, proxy, from, to, currentTime, scheduledCount), (start, scheduledCount));
++        schedule.Tween(name, proxy, start, end, ease, from, to, currentTime);
+         ExtendEnd(Math.Max(start, end));
+     }
+     void ExtendEnd(double time)
+@@ -126,29 +120,6 @@
+             durationNotice = true;
+         }
+         End = Math.Max(End, Math.Min(time, 3600));
+-    }
+-    void ApplySchedules()
+-    {
+-        var due = new List<DeferredSet>();
+-        while (pendingSets.TryPeek(out var set, out var priority) && priority.Beat <= currentBeat + 1e-8)
+-        {
+-            pendingSets.Dequeue();
+-            due.Add(set);
+-        }
+-        foreach (var set in due.OrderBy(set => set.Order)) WriteMod(set.Name, set.Proxy, set.Value);
+-        while (pendingTweens.TryPeek(out var tween, out var priority) && priority.Time <= currentTime + 1e-8)
+-        {
+-            pendingTweens.Dequeue();
+-            activeTweens.Add(tween.Order, tween);
+-        }
+-        List<int>? completed = null;
+-        foreach (var tween in activeTweens.Values)
+-        {
+-            double progress = tween.End <= tween.Start ? 1 : Math.Clamp((currentTime - tween.Start) / (tween.End - tween.Start), 0, 1);
+-            WriteMod(tween.Name, tween.Proxy, tween.From + (tween.To - tween.From) * Easings.Eval(tween.Ease, progress), tween.Registered);
+-            if (progress >= 1) (completed ??= []).Add(tween.Order);
+-        }
+-        if (completed != null) foreach (int order in completed) activeTweens.Remove(order);
+     }
+     void WarnOfflineState(Script script)
+     {
+@@ -350,8 +321,9 @@
+     void IMpfHost.ResetSimulation()
+     {
+         // 本宿主仅在加载时创建一次驱动程序；拖动预览时直接读取采样后的轨道。
+-        if (writeCount != 0 || scheduledCount != 0)
++        if (currentTick >= 0 && writeCount != 0)
+             throw new InvalidOperationException("Build a new MPF timeline to resample.");
++        schedule.Reset();
+         currentTick = -1;
+     }
+     object? IMpfHost.Invoke(string name, MpfFrame frame, MpfScriptLanguage.Context context, string function, object?[] arguments)
+@@ -369,7 +341,7 @@
+         currentTick = frame.Tick;
+         currentTime = frame.Seconds;
+         currentBeat = frame.Beat;
+-        ApplySchedules();
++        schedule.Advance(currentTime,currentBeat);
+     }
+     void IMpfHost.ReportError(string name, MpfFrame frame, Exception error) =>
+         chart.Diagnostics.Add(new(scripts[name].Path, 0, "MPF " + name + " / " + frame.Phase + ": " + error.Message, true));

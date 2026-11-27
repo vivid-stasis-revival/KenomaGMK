@@ -1,0 +1,94 @@
+--- a/src/NullifiedVS/Gameplay/RhythmModels.cs
++++ b/src/NullifiedVS/Gameplay/RhythmModels.cs
+@@ -30,7 +30,11 @@
+     public bool GaugeChecksBeforeJudgments {get;init;}=true;
+     public bool CaptureHistory {get;init;}=true;
+ }
+-public sealed record BpmSegment(double StartTimeMs,double StartBeat,double Bpm,int SourceIndex);
++public sealed record BpmSegment(double StartTimeMs,double StartBeat,double Bpm,int SourceIndex) : KenomaGMK.Core.ITempoSegment
++{
++    double KenomaGMK.Core.ITempoSegment.Time => StartTimeMs;
++    double KenomaGMK.Core.ITempoSegment.Beat => StartBeat;
++}
+ 
+ public sealed class RhythmNote
+ {
+--- a/src/NullifiedVS/Gameplay/RhythmSession.cs
++++ b/src/NullifiedVS/Gameplay/RhythmSession.cs
+@@ -279,8 +279,7 @@
+         // Literal cc fallback: cpos / bps with bps initially 120/60. Normal charts carry BPM records.
+         if(bpmSegments.Count==0)return songTimeMs/1000/2;
+         double time=songTimeMs-Options.TimingOffsetMs-Options.VisualOffsetMs-Options.GimmickOffsetMs;
+-        int left=0,right=bpmSegments.Count-1;
+-        while(left<right){int mid=(left+right+1)/2;if(time<bpmSegments[mid].StartTimeMs)right=mid-1;else left=mid;}
+-        var bpm=bpmSegments[left];return bpm.StartBeat+(time-bpm.StartTimeMs)*bpm.Bpm/60000;
++        var segment=KenomaGMK.Core.SegmentTiming.ByTime(bpmSegments,time);
++        return KenomaGMK.Core.SegmentTiming.Beat(segment,time,60000);
+     }
+ }
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
+@@ -102,17 +102,8 @@
+     public double Value(string name,int proxy=-1,double fallback=0)=>(proxy>=0&&proxy<proxies.Length?proxies[proxy]:global).GetValueOrDefault(name,fallback);
+     void Set(string name,double value,int proxy=-1)
+     {if(double.IsFinite(value)||(name=="drawuntil"&&double.IsPositiveInfinity(value)))(proxy>=0&&proxy<proxies.Length?proxies[proxy]:global)[name]=value;}
+-    (double Time,double Bpm) TimeAtBeat(double beat)
+-    {
+-        BpmSegment? selected=null;foreach(var segment in effectBpm){if(selected!=null&&segment.StartBeat>beat)break;selected=segment;}
+-        return selected is {} s?(s.StartTimeMs+(beat-s.StartBeat)*60000/s.Bpm+effectOffset,s.Bpm):(beat*2000,30);
+-    }
+-    public double BeatAt(double ms)
+-    {
+-        if(effectBpm.Count==0)return ms/2000;
+-        double time=ms-effectOffset;var s=effectBpm[0];foreach(var part in effectBpm){if(part.StartTimeMs>time)break;s=part;}
+-        return s.StartBeat+(time-s.StartTimeMs)*s.Bpm/60000;
+-    }
++    (double Time,double Bpm) TimeAtBeat(double beat) => KenomaGMK.Core.SegmentTiming.SourceTimeMs(effectBpm,beat,effectOffset);
++    public double BeatAt(double ms) => KenomaGMK.Core.SegmentTiming.SourceBeatMs(effectBpm,ms,effectOffset);
+     public double TimeAt(double beat)=>TimeAtBeat(beat).Time;
+     public NativeEffectFrame Evaluate(double timeMs,bool seek=false,double? frameDeltaMs=null)
+     {
+--- a/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs
+@@ -41,10 +41,8 @@
+     void Reset(){Array.Clear(values);values[23]=noteSpeed/5+1;values[25]=values[36]=values[65]=1;values[34]=300;values[73]=double.PositiveInfinity;for(int i=53;i<=59;i++)values[i]=1;cursor=0;active.Clear();freeze=0;foreach(var t in tweens)t.Began=false;}
+     (double Time,double Bpm) TimeAtBeat(double beat)
+     {
+-        var segments=session.BpmSegments;BpmSegment? chosen=null;
+-        foreach(var segment in segments){if(segment.StartBeat>beat&&chosen!=null)break;chosen=segment;}
+         double offset=session.Options.TimingOffsetMs+session.Options.VisualOffsetMs+session.Options.GimmickOffsetMs;
+-        return chosen is {} s?(s.StartTimeMs+(beat-s.StartBeat)*60000/s.Bpm+offset,s.Bpm):(beat*2000,30);
++        return KenomaGMK.Core.SegmentTiming.SourceTimeMs(session.BpmSegments,beat,offset);
+     }
+     public void Update(double milliseconds)
+     {
+--- a/tests/GameplayChecks/Program.cs
++++ b/tests/GameplayChecks/Program.cs
+@@ -17,6 +17,27 @@
+ LaneInput Press(int lane)=>new(1<<lane,1<<lane,0);
+ void Throws(Action call){try{call();}catch(InvalidDataException){return;}throw new Exception("Expected InvalidDataException");}
+ 
++// 空谱的原版回退忽略偏移；零速段保持拍数，反向换算沿用 IEEE 除法。
++Check("Shared BPM handles missing changes, frozen segments and calibration",()=>
++{
++    var options=new RhythmOptions{TimingOffsetMs=10,VisualOffsetMs=20,GimmickOffsetMs=30};
++    var empty=Session(options);
++    Near(empty.BeatAtTimeMs(2000),1);
++    var emptyEffects=new NullifiedVS.RhythmRendering.NativeEffectTimeline(empty);
++    Near(emptyEffects.BeatAt(2000),1);
++    Near(emptyEffects.TimeAt(1),2000);
++
++    var freeze=Session(options,(1000,3,0,0),(2000,3,0,120));
++    var effects=new NullifiedVS.RhythmRendering.NativeEffectTimeline(freeze);
++    Near(freeze.BeatAtTimeMs(1560),4);
++    Near(effects.BeatAt(1560),4);
++    Near(effects.TimeAt(4),2060);
++    Near(effects.BeatAt(2560),5);
++    Is(double.IsNegativeInfinity(effects.TimeAt(3)));
++
++    var onlyZero=new NullifiedVS.RhythmRendering.NativeEffectTimeline(Session(options,(1000,3,0,0)));
++    Is(double.IsNaN(onlyZero.TimeAt(4)));
++});
+ Check("Custom Songs v3.4.1 text notes, fallback GLOBAL.vsm, repeated mods and MPF",()=>
+ {
+     string dir=Directory.CreateTempSubdirectory("nullified-custom-chart-").FullName;

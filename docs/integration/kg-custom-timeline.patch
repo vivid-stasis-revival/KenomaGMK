@@ -1,0 +1,673 @@
+--- a/src/Core/Timing/BpmMap.cs
++++ b/src/Core/Timing/BpmMap.cs
+@@ -5,7 +5,7 @@
+ /// <summary>
+ /// 拍数与秒之间的分段线性映射。OffsetMs 只在时间域应用一次；FixedBpm 显式忽略谱内变速，否则保留原始变速点。
+ /// </summary>
+-public sealed class BpmMap
++public sealed class BpmMap : KenomaGMK.Core.IBeatClock
+ {
+     /// <summary>分段起点：Time 秒、Beat 拍、Bpm 为该段之后生效的速度；两个数组按 Time 与 Beat 同时升序。</summary>
+     /// <param name="Time">分段起始秒数。</param>
+--- a/src/Core/Timing/Timeline.cs
++++ b/src/Core/Timing/Timeline.cs
+@@ -151,258 +151,277 @@
+         if (native?.Data?.Sequence is { AutomaticTriggers.Count: > 0 } automaticSequence)
+             foreach (var window in automaticSequence.StoryWindows.Where(w => automaticSequence.AutomaticTriggers.ContainsKey(w.Trigger)))
+                 End = Math.Max(End, window.Destroy ?? (window.Clear is { } clear ? clear + window.ExitSeconds : window.Start));
+-        // freeze 的两个回调点分别落在事件起点和终点，后者可能排在后续事件之后，所以先攒起来最后统一排序。
+-        List<(double Time, double Value, ModEvent Event)> freezeLatches = [];
+-        int callbackSequence = 0;
+-        double loreleiColor = Native?.Data?.HasBehavior("palette-slash") == true ? NativeLorelei.Palette[0] : 16777215;
+-        // 事件先按拍、再按声明顺序展开，这是整条链路的稳定顺序来源。
+-        foreach (var e in c.Mods.OrderBy(x => x.Beat).ThenBy(x => x.Order))
+-        {
+-            if (Native?.Data?.SourceNoOps.TryGetValue(e.Name, out string? sourceReason) == true)
+-            {
+-                SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat, sourceReason));
+-                continue;
+-            }
+-            if (Native?.Data?.UnavailableCallbacks.TryGetValue(e.Name, out string? unavailable) == true)
+-            {
+-                Native.Fail("callback/" + e.Name, unavailable);
+-                continue;
+-            }
+-            if (CustomCompatibility.NoOpReason(e.Name, c, project) is { } reason)
+-            {
+-                SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat, reason));
+-                continue;
+-            }
+-            // 拍 → 秒：起点查 BPM map，时长按事件起点所在分段的 BPM 折算。
+-            // 与原版一致，跨变速点的 tween 不重新积分，整段沿用起点的 BPM。
+-            double start = Bpm.Time(e.Beat), span = e.Duration * 60 / Bpm.BpmAtBeat(e.Beat);
+-            if (RegisterCustom1141(e, start)) continue;
+-            if (Native?.Data?.Signals.TryGetValue(e.Name, out var route) == true)
+-            {
+-                if (route.MinimumExclusive is { } minimum && e.To <= minimum) continue;
+-                if (route.Operation == "random-write")
+-                {
+-                    string target = route.Target!;
+-                    if (!Tracks.TryGetValue((target, -1), out var writes)) Tracks[(target, -1)] = writes = [];
+-                    double value = Math.Floor(Hash(unchecked((uint)e.Order * route.SeedMultiplier + route.SeedOffset)) * route.RandomScale);
+-                    writes.Add(new(start, 0, value, value, "linear", e));
+-                }
+-                else Callbacks.Add(new(start, route.Signal, e.To, callbackSequence++, e.Order));
+-                End = Math.Max(End, route.AbsoluteEnd ?? start + route.Lifetime);
+-                continue;
+-            }
+-            if (c.ObjectName == "obj_custom_gimmick" && e.Name is "sg_endblip" or "sg_endblip_destroy")
+-            {
+-                Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
+-                End = Math.Max(End, start + 1);
+-                continue;
+-            }
+-            bool storyCallback = Native?.Data?.Sequence is { } sourceSequence &&
+-                (sourceSequence.Story.Any(cue => cue.Trigger == e.Name) || sourceSequence.AudioCues.Any(cue => cue.Trigger == e.Name)
+-                    || sourceSequence.MusicFades.Any(fade => fade.Trigger == e.Name) || sourceSequence.SongSeeks.Any(seek => seek.Trigger == e.Name)
+-                    || sourceSequence.SceneActions.Any(action => action.Trigger == e.Name));
+-            if (Native?.Data?.Interludes.Any(i => i.Trigger == e.Name) == true || storyCallback)
+-            {
+-                Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
+-                End = Math.Max(End, start + (e.Name == "self_gravefg" ? 8 : 0));
+-                if (storyCallback)
+-                {
+-                    var story = Native!.Data!.Sequence!;
+-                    End = Math.Max(End, story.StoryWindows.Where(w => w.Trigger == e.Name)
+-                        .Select(w => w.Destroy ?? (w.Clear is { } clear ? clear + w.ExitSeconds :
+-                            story.Story.Where(cue => cue.Trigger == e.Name).Select(cue => cue.Time + cue.Text.Length / (100 * cue.Speed)).DefaultIfEmpty(start).Max()))
+-                        .DefaultIfEmpty(start).Max());
+-                }
+-                continue;
+-            }
+-            if (Native?.Data?.CallbackCancels.ContainsKey(e.Name) == true)
+-            {
+-                Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
+-                End = Math.Max(End, start);
+-                continue;
+-            }
+-            if (Native?.Data?.Callbacks.TryGetValue(e.Name, out var nativeDrawings) == true)
+-            {
+-                if (Native.Data.CallbackConstraints.TryGetValue(e.Name, out var constraint) && !constraint.Accepts(e.To))
+-                {
+-                    c.Diagnostics.Add(new("native-gimmick/" + e.Name, e.SourceLine,
+-                        $"Callback value must be {(constraint.Integer ? "an integer " : "")}{constraint.Minimum}..{constraint.Maximum}; event skipped.", true));
+-                    continue;
+-                }
+-                double lifetime = Native.Data.CallbackLifetimes.GetValueOrDefault(e.Name, nativeDrawings.Max(d => d.Lifetime));
+-                End = Math.Max(End, start + lifetime);
+-                Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
+-                continue;
+-            }
+-            if (c.ObjectName == "obj_custom_gimmick" && e.Name == "df_sideline2")
+-            {
+-                Callbacks.Add(new(start, e.Name, e.To, callbackSequence++, e.Order));
+-                End = Math.Max(End, start + .75);
+-                continue;
+-            }
+-            if (Native?.Data?.SideCallbacks.ContainsKey(e.Name) == true)
+-            {
+-                // 多数原版回调忽略参数。Unraveling 显式检查 arg3，即缓动终值。
+-                if (Native.Data.PositiveSideCallbacks.Contains(e.Name) && e.To <= 0) continue;
+-                Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
+-                End = Math.Max(End, start + 1);
+-                continue;
+-            }
+-            if (LoreleiSides.IsCallback(e.Name) && Native?.Data?.Callbacks.ContainsKey(e.Name) != true)
+-            {
+-                if (c.ObjectName != "obj_custom_gimmick" && Native?.Data?.HasBehavior("grid-sides") != true)
+-                    SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat, "Lorelei sides require a Custom, Distorted Fate or First Breath gimmick object."));
+-                else
+-                {
+-                    // 实例回调忽略缓动端点、时长、缓动名称和 proxy。
+-                    Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
+-                    End = Math.Max(End, start + LoreleiSides.Lifetime);
+-                }
+-                continue;
+-            }
+-            if (e.Name is "fx_underwater" or "fx_chroma_distort")
+-            {
+-                bool lowFrom = e.From != 573613 && e.From < .01, lowTo = e.To != 573613 && e.To < .01;
+-                if (lowFrom || lowTo)
+-                    c.Diagnostics.Add(new("fx", e.SourceLine,
+-                        $"{e.Name}: values below 0.01 black out the original game; preview and saved/exported VSM clamp them to 0.01."));
+-            }
+-            if (e.Name is "lr_slash" or "lr_slash_color")
+-            {
+-                if (AddNativeLorelei(e, start, span, ref loreleiColor)) continue;
+-                if (c.ObjectName != "obj_custom_gimmick")
+-                {
+-                    SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat,
+-                        "LR Extra Gimmicks requires obj_custom_gimmick."));
+-                    continue;
+-                }
+-                if (e.Name == "lr_slash_color")
+-                {
+-                    if (e.To != 573613)
+-                    {
+-                        loreleiColor = e.To;
+-                        var colorKey = (e.Name, -1);
+-                        if (!Tracks.TryGetValue(colorKey, out var colors)) Tracks[colorKey] = colors = [];
+-                        colors.Add(new(start, 0, loreleiColor, loreleiColor, "linear", e));
+-                    }
+-                    End = Math.Max(End, start);
+-                }
+-                else
+-                {
+-                    int count = e.From == 573613 ? 1 : (int)Math.Clamp(Math.Floor(e.From), 1, 64);
+-                    LoreleiSlashes.Add(new(start, count, e.To == 573613 ? loreleiColor : e.To, e.Order));
+-                    End = Math.Max(End, start + 1);
+-                }
+-                continue;
+-            }
+-            if (Native?.Data?.Sequence is { } sequence && (e.Name == sequence.Mod("slash") || e.Name == sequence.Mod("gun")))
+-            {
+-                // slash 的实例数来自原版：1 + 时长毫秒数，取偶数舍入；gun 恒为 1 次。
+-                double count = e.Name == sequence.Mod("slash") ? Math.Max(0, Math.Round(1 + span * 1000, MidpointRounding.ToEven)) : 1;
+-                if (count > 4096) c.Diagnostics.Add(new("native-sequence", e.SourceLine, "Slash callback exceeds 4096 instances; skipped.", true));
+-                else
+-                {
+-                    Callbacks.Add(new(start, e.Name, count, callbackSequence++));
+-                    End = Math.Max(End, start + 1);
+-                }
+-                continue;
+-            }
+-            if (c.ObjectName == "obj_custom_gimmick" && CustomCompatibility.IsSideCallback(e.Name))
+-            {
+-                Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
+-                End = Math.Max(End, start + 1);
+-                continue;
+-            }
+-            End = Math.Max(End, start + span);
+-            // v1.12.7 的 updateMods 会跳过未注册的 ID。只有这一个经过核实的
+-            // 旧拼写被归类为 no-op，其余未知 mod 仍然进诊断。
+-            // 实际的着色由带后缀的那几个 mod 驱动。
+-            if (c.ObjectName == "obj_custom_gimmick" && e.Name == "fx_colorise")
+-            {
+-                SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat,
+-                    "Custom Gimmicks v1.12.7: unregistered ID is skipped by updateMods; the three suffixed colorise controls remain active."));
+-                continue;
+-            }
+-            // 侧边/底部粒子爆发的可见寿命固定 4 秒和 2 秒（plaudite 再加上倒计时毫秒），
+-            // 这些是原版数值，时间轴尾部必须留够，否则最后一次爆发会被裁掉。
+-            if (e.Name is "pburstleft" or "pburstright")
+-            {
+-                End = Math.Max(End, start + 4);
+-            }
+-            else if (e.Name == "plaudite_pburst")
+-            {
+-                End = Math.Max(End, start + 2 + (e.From > 0 ? Math.Max(0, e.To) / 1000 : 0));
+-            }
+-            // freeze 注册了 start/end 回调，于是 updateMods 走 CreateChartCallback 而不是 CreateChartTween：
+-            // 它根本不插值，缓动和 proxy 也一并不看，所以这一段放在那两项校验之前，和 slash/sides 一样。
+-            // 起点回调在 v1 为 0 时清零、否则把 cc.mod_freeze 写成事件起点的毫秒数；终点回调对 v2 做同样判断，
+-            // 写入的同样是事件起点而不是终点。因此 from/to 只当开关用，冻结到的时刻永远是这条事件自己的起点。
+-            // 573613 这个 "_" 哨兵也不解析：原版把它原样交给回调，非 0 即视为开启。
+-            if (e.Name == "freeze")
+-            {
+-                freezeLatches.Add((start, KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(start * 1000,e.From), e));
+-                freezeLatches.Add((start + span, KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(start * 1000,e.To), e));
+-                continue;
+-            }
+-            if (!Easings.IsKnown(e.Ease))
+-            {
+-                c.Diagnostics.Add(new("timeline", e.Order + 1, $"Unsupported easing {e.Ease}; event not rendered.", true));
+-                continue;
+-            }
+-            if (e.Proxy >= c.Proxies)
+-            {
+-                c.Diagnostics.Add(new("timeline", e.Order + 1, $"Proxy {e.Proxy} is outside !proxies:{c.Proxies}.", true));
+-                continue;
+-            }
+-            if (e.Name == "slash_anycol" && e.To > 0)
+-            {
+-                if (span <= 0)
+-                {
+-                    // 零时长仍是一次性 callback，保持旧谱面与既有随机种子行为。
++        if (IsCustomGimmick && Native?.Data == null)
++        {
++            var compiled = new KenomaGMK.Runtime.Timeline.CustomTimeline(
++                c.Mods.Select(e=>new KenomaGMK.Core.ModEvent(e.Beat,e.Duration,e.Ease,e.From,e.To,e.Name,e.Proxy,e.Order,e.SourceLine)),
++                Bpm,c.Proxies,Scroll,End,(name,fallback)=>SongFiles.Config(project,name,fallback),
++                d=>c.Diagnostics.Add(new(d.Source,d.Line,d.Message,d.Error)));
++            End = compiled.End;
++            foreach(var (key,segments) in compiled.Tracks)
++                Tracks[key] = segments.Select(s=>new Segment(s.Time,s.Duration,s.Data.From,s.Data.To,s.Data.Ease,c.Mods[s.SourceIndex])).ToList();
++            foreach(var e in compiled.Callbacks) Callbacks.Add(new(e.Time,e.Name,e.Value,e.Index,e.SourceOrder));
++            foreach(var e in compiled.SlashSpans) SlashSpans.Add(new(e.Start,e.End,e.TickCount,e.Index));
++            foreach(var e in compiled.Slashes) LoreleiSlashes.Add(new(e.Time,e.Count,e.Color,e.Index));
++            foreach(var e in compiled.Fireworks) CustomFireworks.Add(new(e.Launch,e.FlightEnd,e.Burst,e.X,e.Y,e.Seed));
++            foreach(var e in compiled.NoOps) SourceNoOps.Add(new(e.Name,e.Line,e.Beat,e.Reason));
++            customResolutions.AddRange(compiled.Resolutions);
++        }
++        else
++        {
++            // freeze 的两个回调点分别落在事件起点和终点，后者可能排在后续事件之后，所以先攒起来最后统一排序。
++            List<(double Time, double Value, ModEvent Event)> freezeLatches = [];
++            int callbackSequence = 0;
++            double loreleiColor = Native?.Data?.HasBehavior("palette-slash") == true ? NativeLorelei.Palette[0] : 16777215;
++            // 事件先按拍、再按声明顺序展开，这是整条链路的稳定顺序来源。
++            foreach (var e in c.Mods.OrderBy(x => x.Beat).ThenBy(x => x.Order))
++            {
++                if (Native?.Data?.SourceNoOps.TryGetValue(e.Name, out string? sourceReason) == true)
++                {
++                    SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat, sourceReason));
++                    continue;
++                }
++                if (Native?.Data?.UnavailableCallbacks.TryGetValue(e.Name, out string? unavailable) == true)
++                {
++                    Native.Fail("callback/" + e.Name, unavailable);
++                    continue;
++                }
++                if (CustomCompatibility.NoOpReason(e.Name, c, project) is { } reason)
++                {
++                    SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat, reason));
++                    continue;
++                }
++                // 拍 → 秒：起点查 BPM map，时长按事件起点所在分段的 BPM 折算。
++                // 与原版一致，跨变速点的 tween 不重新积分，整段沿用起点的 BPM。
++                double start = Bpm.Time(e.Beat), span = e.Duration * 60 / Bpm.BpmAtBeat(e.Beat);
++                if (RegisterCustom1141(e, start)) continue;
++                if (Native?.Data?.Signals.TryGetValue(e.Name, out var route) == true)
++                {
++                    if (route.MinimumExclusive is { } minimum && e.To <= minimum) continue;
++                    if (route.Operation == "random-write")
++                    {
++                        string target = route.Target!;
++                        if (!Tracks.TryGetValue((target, -1), out var writes)) Tracks[(target, -1)] = writes = [];
++                        double value = Math.Floor(Hash(unchecked((uint)e.Order * route.SeedMultiplier + route.SeedOffset)) * route.RandomScale);
++                        writes.Add(new(start, 0, value, value, "linear", e));
++                    }
++                    else Callbacks.Add(new(start, route.Signal, e.To, callbackSequence++, e.Order));
++                    End = Math.Max(End, route.AbsoluteEnd ?? start + route.Lifetime);
++                    continue;
++                }
++                if (c.ObjectName == "obj_custom_gimmick" && e.Name is "sg_endblip" or "sg_endblip_destroy")
++                {
+                     Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
+                     End = Math.Max(End, start + 1);
+-                }
+-                else
+-                {
+-                    // 本体不是把一条 slash 拉长，而是在区间内每个 60 Hz 逻辑 tick 生成一条新 slash。
+-                    // 这里只保存区间；绘制时仅枚举最近 1 秒仍存活的实例，避免长 duration 预分配海量 Callback（#33）。
+-                    double rawTicks = Math.Ceiling(span * 60);
+-                    int tickCount = rawTicks >= int.MaxValue ? int.MaxValue : Math.Max(1, (int)rawTicks);
+-                    SlashSpans.Add(new(start, start + span, tickCount, callbackSequence++));
+-                    End = Math.Max(End, start + span + 1);
+-                }
+-                continue;
+-            }
+-            if (e.Name == "recolor")
+-            {
+-                var hueKey = ("curcolor", -1);
+-                if (!Tracks.TryGetValue(hueKey, out var hues))
+-                {
+-                    Tracks[hueKey] = hues = [];
+-                }
+-                // 色相由事件序号确定性地导出，因此同一份谱面每次加载得到同样的配色。
+-                double hue = Math.Floor(Hash(unchecked((uint)e.Order * 17 + 9127)) * 256);
+-                hues.Add(new(start, 0, hue, hue, "linear", e));
+-                continue;
+-            }
+-            var key = (e.Name, e.Proxy);
+-            if (!Tracks.TryGetValue(key, out var list))
+-            {
+-                Tracks[key] = list = [];
+-            }
+-            // 573613 是 VSM 里 "_" 的原版哨兵：取该时刻轨道上的当前值作为端点。
+-            // checker_set 的起点固定按 0 算，而不是沿用已有轨道值。
+-            var atStart = e.Name == "angelstar_checker_set" || Native?.Data?.HasBehavior("instruction-panel") == true &&
+-                e.Name is "sg_endblip" or "sg_endblip_destroy" ? 0 : Evaluate(list, start, Initial(e.Name, e.Proxy));
+-            var segment = KenomaGMK.Runtime.Timeline.ModSegment.Resolve(e.Name,start,span,e.From,e.To,e.Ease,atStart);
+-            list.Add(new(segment.Time,segment.Duration,segment.From,segment.To,segment.Ease,e));
+-        }
+-        if (freezeLatches.Count > 0)
+-        {
+-            // Evaluate 是二分查找，轨道必须升序；OrderBy 稳定，同一时刻仍按声明顺序，后声明的覆盖先声明的。
+-            // 每个点都是时长为 0 的瞬时写入，取值单位是毫秒，和原版的 cc.mod_freeze 一致。
+-            Tracks[("freeze", -1)] = freezeLatches.OrderBy(p => p.Time)
+-                .Select(p => new Segment(p.Time, 0, p.Value, p.Value, "linear", p.Event)).ToList();
++                    continue;
++                }
++                bool storyCallback = Native?.Data?.Sequence is { } sourceSequence &&
++                    (sourceSequence.Story.Any(cue => cue.Trigger == e.Name) || sourceSequence.AudioCues.Any(cue => cue.Trigger == e.Name)
++                        || sourceSequence.MusicFades.Any(fade => fade.Trigger == e.Name) || sourceSequence.SongSeeks.Any(seek => seek.Trigger == e.Name)
++                        || sourceSequence.SceneActions.Any(action => action.Trigger == e.Name));
++                if (Native?.Data?.Interludes.Any(i => i.Trigger == e.Name) == true || storyCallback)
++                {
++                    Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
++                    End = Math.Max(End, start + (e.Name == "self_gravefg" ? 8 : 0));
++                    if (storyCallback)
++                    {
++                        var story = Native!.Data!.Sequence!;
++                        End = Math.Max(End, story.StoryWindows.Where(w => w.Trigger == e.Name)
++                            .Select(w => w.Destroy ?? (w.Clear is { } clear ? clear + w.ExitSeconds :
++                                story.Story.Where(cue => cue.Trigger == e.Name).Select(cue => cue.Time + cue.Text.Length / (100 * cue.Speed)).DefaultIfEmpty(start).Max()))
++                            .DefaultIfEmpty(start).Max());
++                    }
++                    continue;
++                }
++                if (Native?.Data?.CallbackCancels.ContainsKey(e.Name) == true)
++                {
++                    Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
++                    End = Math.Max(End, start);
++                    continue;
++                }
++                if (Native?.Data?.Callbacks.TryGetValue(e.Name, out var nativeDrawings) == true)
++                {
++                    if (Native.Data.CallbackConstraints.TryGetValue(e.Name, out var constraint) && !constraint.Accepts(e.To))
++                    {
++                        c.Diagnostics.Add(new("native-gimmick/" + e.Name, e.SourceLine,
++                            $"Callback value must be {(constraint.Integer ? "an integer " : "")}{constraint.Minimum}..{constraint.Maximum}; event skipped.", true));
++                        continue;
++                    }
++                    double lifetime = Native.Data.CallbackLifetimes.GetValueOrDefault(e.Name, nativeDrawings.Max(d => d.Lifetime));
++                    End = Math.Max(End, start + lifetime);
++                    Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
++                    continue;
++                }
++                if (c.ObjectName == "obj_custom_gimmick" && e.Name == "df_sideline2")
++                {
++                    Callbacks.Add(new(start, e.Name, e.To, callbackSequence++, e.Order));
++                    End = Math.Max(End, start + .75);
++                    continue;
++                }
++                if (Native?.Data?.SideCallbacks.ContainsKey(e.Name) == true)
++                {
++                    // 多数原版回调忽略参数。Unraveling 显式检查 arg3，即缓动终值。
++                    if (Native.Data.PositiveSideCallbacks.Contains(e.Name) && e.To <= 0) continue;
++                    Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
++                    End = Math.Max(End, start + 1);
++                    continue;
++                }
++                if (LoreleiSides.IsCallback(e.Name) && Native?.Data?.Callbacks.ContainsKey(e.Name) != true)
++                {
++                    if (c.ObjectName != "obj_custom_gimmick" && Native?.Data?.HasBehavior("grid-sides") != true)
++                        SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat, "Lorelei sides require a Custom, Distorted Fate or First Breath gimmick object."));
++                    else
++                    {
++                        // 实例回调忽略缓动端点、时长、缓动名称和 proxy。
++                        Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
++                        End = Math.Max(End, start + LoreleiSides.Lifetime);
++                    }
++                    continue;
++                }
++                if (e.Name is "fx_underwater" or "fx_chroma_distort")
++                {
++                    bool lowFrom = e.From != 573613 && e.From < .01, lowTo = e.To != 573613 && e.To < .01;
++                    if (lowFrom || lowTo)
++                        c.Diagnostics.Add(new("fx", e.SourceLine,
++                            $"{e.Name}: values below 0.01 black out the original game; preview and saved/exported VSM clamp them to 0.01."));
++                }
++                if (e.Name is "lr_slash" or "lr_slash_color")
++                {
++                    if (AddNativeLorelei(e, start, span, ref loreleiColor)) continue;
++                    if (c.ObjectName != "obj_custom_gimmick")
++                    {
++                        SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat,
++                            "LR Extra Gimmicks requires obj_custom_gimmick."));
++                        continue;
++                    }
++                    if (e.Name == "lr_slash_color")
++                    {
++                        if (e.To != 573613)
++                        {
++                            loreleiColor = e.To;
++                            var colorKey = (e.Name, -1);
++                            if (!Tracks.TryGetValue(colorKey, out var colors)) Tracks[colorKey] = colors = [];
++                            colors.Add(new(start, 0, loreleiColor, loreleiColor, "linear", e));
++                        }
++                        End = Math.Max(End, start);
++                    }
++                    else
++                    {
++                        int count = e.From == 573613 ? 1 : (int)Math.Clamp(Math.Floor(e.From), 1, 64);
++                        LoreleiSlashes.Add(new(start, count, e.To == 573613 ? loreleiColor : e.To, e.Order));
++                        End = Math.Max(End, start + 1);
++                    }
++                    continue;
++                }
++                if (Native?.Data?.Sequence is { } sequence && (e.Name == sequence.Mod("slash") || e.Name == sequence.Mod("gun")))
++                {
++                    // slash 的实例数来自原版：1 + 时长毫秒数，取偶数舍入；gun 恒为 1 次。
++                    double count = e.Name == sequence.Mod("slash") ? Math.Max(0, Math.Round(1 + span * 1000, MidpointRounding.ToEven)) : 1;
++                    if (count > 4096) c.Diagnostics.Add(new("native-sequence", e.SourceLine, "Slash callback exceeds 4096 instances; skipped.", true));
++                    else
++                    {
++                        Callbacks.Add(new(start, e.Name, count, callbackSequence++));
++                        End = Math.Max(End, start + 1);
++                    }
++                    continue;
++                }
++                if (c.ObjectName == "obj_custom_gimmick" && CustomCompatibility.IsSideCallback(e.Name))
++                {
++                    Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
++                    End = Math.Max(End, start + 1);
++                    continue;
++                }
++                End = Math.Max(End, start + span);
++                // v1.12.7 的 updateMods 会跳过未注册的 ID。只有这一个经过核实的
++                // 旧拼写被归类为 no-op，其余未知 mod 仍然进诊断。
++                // 实际的着色由带后缀的那几个 mod 驱动。
++                if (c.ObjectName == "obj_custom_gimmick" && e.Name == "fx_colorise")
++                {
++                    SourceNoOps.Add(new(e.Name, e.SourceLine, e.Beat,
++                        "Custom Gimmicks v1.12.7: unregistered ID is skipped by updateMods; the three suffixed colorise controls remain active."));
++                    continue;
++                }
++                // 侧边/底部粒子爆发的可见寿命固定 4 秒和 2 秒（plaudite 再加上倒计时毫秒），
++                // 这些是原版数值，时间轴尾部必须留够，否则最后一次爆发会被裁掉。
++                if (e.Name is "pburstleft" or "pburstright")
++                {
++                    End = Math.Max(End, start + 4);
++                }
++                else if (e.Name == "plaudite_pburst")
++                {
++                    End = Math.Max(End, start + 2 + (e.From > 0 ? Math.Max(0, e.To) / 1000 : 0));
++                }
++                // freeze 注册了 start/end 回调，于是 updateMods 走 CreateChartCallback 而不是 CreateChartTween：
++                // 它根本不插值，缓动和 proxy 也一并不看，所以这一段放在那两项校验之前，和 slash/sides 一样。
++                // 起点回调在 v1 为 0 时清零、否则把 cc.mod_freeze 写成事件起点的毫秒数；终点回调对 v2 做同样判断，
++                // 写入的同样是事件起点而不是终点。因此 from/to 只当开关用，冻结到的时刻永远是这条事件自己的起点。
++                // 573613 这个 "_" 哨兵也不解析：原版把它原样交给回调，非 0 即视为开启。
++                if (e.Name == "freeze")
++                {
++                    freezeLatches.Add((start, KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(start * 1000,e.From), e));
++                    freezeLatches.Add((start + span, KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(start * 1000,e.To), e));
++                    continue;
++                }
++                if (!Easings.IsKnown(e.Ease))
++                {
++                    c.Diagnostics.Add(new("timeline", e.Order + 1, $"Unsupported easing {e.Ease}; event not rendered.", true));
++                    continue;
++                }
++                if (e.Proxy >= c.Proxies)
++                {
++                    c.Diagnostics.Add(new("timeline", e.Order + 1, $"Proxy {e.Proxy} is outside !proxies:{c.Proxies}.", true));
++                    continue;
++                }
++                if (e.Name == "slash_anycol" && e.To > 0)
++                {
++                    if (span <= 0)
++                    {
++                        // 零时长仍是一次性 callback，保持旧谱面与既有随机种子行为。
++                        Callbacks.Add(new(start, e.Name, e.To, callbackSequence++));
++                        End = Math.Max(End, start + 1);
++                    }
++                    else
++                    {
++                        // 本体不是把一条 slash 拉长，而是在区间内每个 60 Hz 逻辑 tick 生成一条新 slash。
++                        // 这里只保存区间；绘制时仅枚举最近 1 秒仍存活的实例，避免长 duration 预分配海量 Callback（#33）。
++                        double rawTicks = Math.Ceiling(span * 60);
++                        int tickCount = rawTicks >= int.MaxValue ? int.MaxValue : Math.Max(1, (int)rawTicks);
++                        SlashSpans.Add(new(start, start + span, tickCount, callbackSequence++));
++                        End = Math.Max(End, start + span + 1);
++                    }
++                    continue;
++                }
++                if (e.Name == "recolor")
++                {
++                    var hueKey = ("curcolor", -1);
++                    if (!Tracks.TryGetValue(hueKey, out var hues))
++                    {
++                        Tracks[hueKey] = hues = [];
++                    }
++                    // 色相由事件序号确定性地导出，因此同一份谱面每次加载得到同样的配色。
++                    double hue = Math.Floor(Hash(unchecked((uint)e.Order * 17 + 9127)) * 256);
++                    hues.Add(new(start, 0, hue, hue, "linear", e));
++                    continue;
++                }
++                var key = (e.Name, e.Proxy);
++                if (!Tracks.TryGetValue(key, out var list))
++                {
++                    Tracks[key] = list = [];
++                }
++                // 573613 是 VSM 里 "_" 的原版哨兵：取该时刻轨道上的当前值作为端点。
++                // checker_set 的起点固定按 0 算，而不是沿用已有轨道值。
++                var atStart = e.Name == "angelstar_checker_set" || Native?.Data?.HasBehavior("instruction-panel") == true &&
++                    e.Name is "sg_endblip" or "sg_endblip_destroy" ? 0 : Evaluate(list, start, Initial(e.Name, e.Proxy));
++                var segment = KenomaGMK.Runtime.Timeline.ModSegment.Resolve(e.Name,start,span,e.From,e.To,e.Ease,atStart);
++                list.Add(new(segment.Time,segment.Duration,segment.From,segment.To,segment.Ease,e));
++            }
++            if (freezeLatches.Count > 0)
++            {
++                // Evaluate 是二分查找，轨道必须升序；OrderBy 稳定，同一时刻仍按声明顺序，后声明的覆盖先声明的。
++                // 每个点都是时长为 0 的瞬时写入，取值单位是毫秒，和原版的 cc.mod_freeze 一致。
++                Tracks[("freeze", -1)] = freezeLatches.OrderBy(p => p.Time)
++                    .Select(p => new Segment(p.Time, 0, p.Value, p.Value, "linear", p.Event)).ToList();
++            }
+         }
+         // drawdist 在原版里也会被 tween 进 cc.mod_drawdist，但实时绘制的 obj_note_rendering 不读它，
+         // 读它的只有没有调用方的 obj_noteNormal 实例池；cc 的 Create 里甚至没初始化这个变量。
+--- a/src/Core/Parsing/ModCatalog.cs
++++ b/src/Core/Parsing/ModCatalog.cs
+@@ -9,86 +9,12 @@
+ /// </summary>
+ public static class ModCatalog
+ {
+-    static ModCatalog()
+-    {
+-        Supported.Add("lr_slash");
+-        Supported.Add("lr_slash_color");
+-        foreach (string name in "lr_sides_blue lr_sides_red lr_sides_rev_blue lr_sides_rev_red df_countdown sc_firework sc_firework_color chorus_greenleft_overlay set_resolution".Split(' ')) Supported.Add(name);
+-        Supported.Add("fx_film");
+-        foreach (string name in new[] { "fx_twirl", "sg_endblip", "sg_endblip_destroy", "df_sideline2" }) Supported.Add(name);
+-        Supported.Add("playspeed");
+-        Supported.Add("!playspeed");
+-        Supported.Add("!jumpto_beat");
+-        Supported.Add("prtrX");
+-        Supported.Add("prtrY");
+-        // 谱面侧 HUD 读数开关；隐藏 combo、判定信息及 combo 命中钻尘。
+-        Supported.Add("hide_combo");
+-        // Custom Episodes 模组注册的全局 mod：到点在谱面上浮出一段对白（story.json），
+-        // 不影响判定也不改任何演出参数。value1/value2 用不到，作者写 _ 即可。
+-        Supported.Add("custom_episode");
+-        // obj_custom_gimmick 的 InitSkinChange 用 addExtraMod 注册的，默认 0（正常皮肤），
+-        // 取值 0-3 是 lane_sprites 那两张表的下标，越界由 NoteSkinProfile 折回 0。
+-        Supported.Add("changeskin");
+-        // freeze 是全局 mod，带 start/end 回调，把音符滚动用的时钟钉在事件起点上；默认 0 = 不冻结
+-        // （gml_Object_cc_Create_0.gml:153）。展开成闭锁轨道的逻辑在 Timeline 构造函数里。
+-        Supported.Add("freeze");
+-        // drawdist 同样是全局 mod，也照常 tween 进 cc.mod_drawdist，但 6767 里只有早已停用的
+-        // obj_noteNormal 实例池会读它（doVisualYCheck / OptimizedNotePoolingPlaudite，两者都没有调用方）；
+-        // 实时绘制走 obj_note_rendering，它用的是 drawuntil。cc 的 Create 里连 mod_drawdist 都没初始化，
+-        // 可见原版自己也读不到。这里登记名字让它别报成未知 mod，效果则如实为零，详见 Timeline 的诊断。
+-        Supported.Add("drawdist");
+-        Supported.Add("apocalypse_sidething");
+-        Supported.Add("astellion_sidething");
+-        foreach (string name in "fx_edge static df_sideline df_sideline_alpha df_grid_alpha df_grid_top df_grid_bottom unraveling_sidething sides jumpto_beat jumpto_s".Split(' ')) Supported.Add(name);
+-        foreach (string name in CustomCompatibility.Stars) Supported.Add(name);
+-        foreach (string name in new[]
+-        {
+-            "angelstar_checker_alpha",
+-            "angelstar_checker_mode",
+-            "angelstar_checker_set"
+-        })
+-        {
+-            Supported.Add(name);
+-        }
+-        foreach (var name in "pburstleft pburstright prsy rotdir ditortedBG_alp ditortedBG_col_rgb BG_ditortScale BG_ditortAmount BG_blurRadius fx_chroma_distort fx_contrast fx_red fx_red_intensity recolor fx_hue_hue fx_hue_saturation fx_colorise_col_rgb fx_colorise_col_alpha fx_colorise_intensity sina sinp sino cosa coso tana tanp tano".Split(' '))
+-        {
+-            Supported.Add(name);
+-        }
+-        for (int i = 1; i <= 4; i++)
+-        {
+-            foreach (string name in new[]
+-            {
+-                "twx",
+-                "twy",
+-                "twa",
+-                "twr"
+-            })
+-            {
+-                Supported.Add(name + i);
+-            }
+-        }
+-        for (int i = 0; i < 7; i++)
+-        {
+-            foreach (string name in new[]
+-            {
+-                "xoffsetind",
+-                "yoffsetind",
+-                "boost_timeind",
+-                "boost_distanceind",
+-                "notealpind"
+-            })
+-            {
+-                Supported.Add(name + i);
+-            }
+-        }
+-    }
+-
+     /// <summary>基础协议的 mod 名表：下标就是二进制 ID（0..127），插入或排序都会让旧 VSB 整体错位。</summary>
+     public static readonly string[] Globals = ("unknown prx prxb prxc pry pryb pryc prsx pra przm przmb przx przy prrx prry prrz prrzb shxs shxp shxa shys shyp shya scrollspeed noterot velocity spinradius spiny spinx driven beat wave hom boost_distance boost_time yoffset notealp przmc prxd pryd prct prcb prcl prcr prvib shct shft shcb shfb shcl shfl shcr shfr scrollind0 scrollind1 scrollind2 scrollind3 scrollind4 scrollind5 scrollind6 drawdist pburstleft pburstright particlexpower particleypower uialpha fx_contrast fx_chroma_distort fx_film fx_glow fx_particleglow pburstspeed freeze drawuntil").Split(' ');
+     /// <summary>二进制缓动表：下标就是 VSB 里的缓动编号，同样不能排序或去重。</summary>
+     public static readonly string[] BinaryEases = "unknown linear outElastic inExpo outExpo inOutExpo inQuad outQuad inOutQuad inCubic outCubic inOutCubic outBack inSine outSine inOutSine outQuart inOutCirc inCirc outCirc".Split(' ');
+     /// <summary>当前基础协议已登记的 mod 名称。</summary>
+-    public static readonly HashSet<string> Supported = new(("df_whitebg custom_jacket plaudite_jacket pburstspeed plaudite_pburst prx prxb prxc prxd pry pryb pryc pryd prsx pra przm przmb przmc przx przy prrx prry prrz prrzb prct prcb prcl prcr shxs shxp shxa shys shyp shya shct shft shcb shfb shcl shfl shcr shfr scrollspeed noterot velocity spinradius spiny spinx driven beat wave hom boost_distance boost_time yoffset xoffset notealp scrollind0 scrollind1 scrollind2 scrollind3 scrollind4 scrollind5 scrollind6 uialpha drawuntil holdoverlayalpha particle_alpha particlexpower particleypower slash_anycol set_slash_col col_convertion uhnoise vdistort bloom glitchamp glitchoffset barrelabx barrelaby posx posy fx_glow fx_particleglow fx_underwater fx_posterize fx_posterize_vis " + "gray barrel barrel2 hdistort fish vig abx aby aberamp cover1 cover2 cover3 wflash rainbow noteoverlayalp bgalph fxdist1 fxdist2 parttimer").Split(' '));
++    public static readonly HashSet<string> Supported = KenomaGMK.Runtime.Timeline.ChartModNames.Supported;
+     // 音乐控制别名仅用于执行；编辑与导出保留源名，不从无关或未知 mod 名中去掉感叹号。
+     internal static string MusicControlName(string name) => KenomaGMK.Core.ChartPlaybackMap.MusicControlName(name);
+     /// <summary>
+--- a/src/Core/Assets/CustomCompatibility.cs
++++ b/src/Core/Assets/CustomCompatibility.cs
+@@ -9,12 +9,11 @@
+     /// <summary>判断名称是否属于已知侧边实例回调。</summary>
+     /// <param name="name">候选回调名。</param>
+     /// <returns>属于已登记侧边回调时为 true。</returns>
+-    public static bool IsSideCallback(string name) => name is "unraveling_sidething" or "sides"
+-        or "apocalypse_sidething" or "astellion_sidething";
++    public static bool IsSideCallback(string name) => KenomaGMK.Runtime.Timeline.CustomScope.IsSideCallback(name);
+     /// <summary>受 ENABLE_STARPARTICLE 开关约束的星体控制名。</summary>
+-    public static readonly HashSet<string> Stars = new("starspawner_timer starspd_multiplier starspd_low starspd_high startrans_alpha starchgcol_alpha active_startrans active_starchgcol starchgcol_up_rgb starchgcol_down_rgb".Split(' '));
++    public static readonly HashSet<string> Stars = KenomaGMK.Runtime.Timeline.CustomScope.Stars;
+     /// <summary>原版对象专用而自定义对象未注册的控制名。</summary>
+-    public static readonly HashSet<string> NativeOnly = new("track_alpha en_whiteoverlay eo_endsat1 eo_endsat2 eo_endsat3 eo_endsat4 eo_endcg sekaisen_arrow_point sekaisen_target_point sekaisen_jacket".Split(' '));
++    public static readonly HashSet<string> NativeOnly = KenomaGMK.Runtime.Timeline.CustomScope.NativeOnly;
+     /// <summary>给出当前对象和配置使控制无效的已知原因，无匹配时为 null。</summary>
+     /// <param name="name">演出控制名。</param>
+     /// <param name="chart">提供音符、演出事件及诊断的谱面。</param>
+@@ -22,20 +21,8 @@
+     /// <returns>无效原因；未匹配已知情况时为 null。</returns>
+     public static string? NoOpReason(string name, Chart chart, ViewerProject project)
+     {
+-        if (chart.ObjectName != "obj_custom_gimmick") return null;
+-        if (name == "changeskin" && !SongFiles.Config(project, "ENABLE_SKIN_CHANGE", false))
+-            return "ENABLE_SKIN_CHANGE is false; enable skin change in the event inspector to preview and export this callback.";
+-        if (name == "scorealph") return "Source InitMisc registers and initializes scorealph, but no active score or HUD draw reads it.";
+-        if (name == "ditortedBG_col") return "Source InitDistortBackground registers ditortedBG_col, but the background handler reads the separate ditortedBG_col_rgb value.";
+-        if (name == "fx_zoom") return "Source Step writes the misspelled FX parameter 'g_ZoomBlurIntensity ' (trailing space); the exported filter only declares 'g_ZoomBlurIntensity'.";
+-        if (name == "fx_twirl" && !SongFiles.Config(project, "ENABLE_NON_BASE_FX")) return "ENABLE_NON_BASE_FX is false; the original object does not register this twirl control.";
+-        if (name == "imgalp") return "Original Custom Gimmick registers imgalp_<image ID> only; bare imgalp is unregistered and updateMods skips it.";
+-        if (NativeOnly.Contains(name)) return "Original Custom Gimmick does not register this native-object parameter; updateMods skips it. Source: obj_base_gimmick / obj_custom_gimmick / native-object Create.";
+-        if (name == "fx_edge" && !SongFiles.Config(project, "ENABLE_NON_BASE_FX")) return "ENABLE_NON_BASE_FX is false; the original object does not register this filter control.";
+-        if (name is "df_sideline" or "df_sideline2" or "df_sideline_alpha" or "df_whitebg" or "df_grid_alpha" or "df_grid_top" or "df_grid_bottom"
+-            && !SongFiles.Config(project, "ENABLE_DF_GRID_AND_SIDELINE")) return "ENABLE_DF_GRID_AND_SIDELINE is false; these drawing controls are not registered.";
+-        if (Stars.Contains(name) && !SongFiles.Config(project, "ENABLE_STARPARTICLE", false)) return "ENABLE_STARPARTICLE is false; original Custom Gimmick does not register star controls.";
+-        if (ModCatalog.MusicControlName(name) is "playspeed" or "jumpto_beat" or "jumpto_s" && !SongFiles.Config(project, "ENABLE_MUSIC_CONTROL")) return "ENABLE_MUSIC_CONTROL is false; original music-control callback does nothing.";
+-        return null;
++        return chart.ObjectName == "obj_custom_gimmick"
++            ? KenomaGMK.Runtime.Timeline.CustomScope.NoOpReason(name,(key,fallback)=>SongFiles.Config(project,key,fallback))
++            : null;
+     }
+ }

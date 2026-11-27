@@ -1,0 +1,48 @@
+name: Engine
+on: [push, pull_request]
+jobs:
+  managed-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Build and test native library
+        run: |
+          cargo test --locked --manifest-path rust/kenoma-native/Cargo.toml
+          cargo build --locked --manifest-path rust/kenoma-native/Cargo.toml --release
+      - name: Build and exercise public APIs
+        shell: pwsh
+        run: |
+          $motionName = if ($IsWindows) { "kenoma_native.dll" } elseif ($IsMacOS) { "libkenoma_native.dylib" } else { "libkenoma_native.so" }
+          $motionPath = (Resolve-Path "rust/kenoma-native/target/release/$motionName").Path
+          dotnet build KenomaGMK.sln -c Release "-p:KenomaMotionLibrary=$motionPath"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($suite in "Core","Runtime","Graphics") {
+            dotnet run --project "tests/$suite" -c Release --no-build
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          dotnet run --project tests/Native -c Release --no-build -- --require-native
+      - name: Verify packaged platform shader hashes
+        run: |
+          python tools/build_proxy_shaders.py --check
+          python tools/build_proxy_platform.py windows --binary --check
+          python tools/build_proxy_platform.py macos --check
+          python tools/build_proxy_platform.py ios --check
+  compile-vulkan-shaders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install offline GLSL compiler
+        run: sudo apt-get update && sudo apt-get install -y glslc
+      - name: Compile stages and validate their bindings
+        run: |
+          python3 tools/build_proxy_shaders.py
+          python3 tools/build_proxy_shaders.py --check

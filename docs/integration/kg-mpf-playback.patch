@@ -1,0 +1,348 @@
+--- a/src/Core/Timing/MpfScriptTimeline.cs
++++ b/src/Core/Timing/MpfScriptTimeline.cs
+@@ -1,11 +1,12 @@
+ // 在有界离线环境执行 MPF 生命周期，将输出采样为可重放的轨道。
+ 
++using KenomaGMK.Runtime.Mpf;
+ using System.Globalization;
+ 
+ namespace KuroakiGimmick.Core;
+ 
+ /// <summary>在固定 60 Hz 时钟上有界执行 Custom Gimmicks 1.14.2 MPF 并保存只读轨道。跳转、快照、并行导出与 Rust 基础轨道求值只读取采样结果。计分与输入使用显式离线基准，脚本间共享判定更改。</summary>
+-internal sealed class MpfScriptTimeline
++internal sealed class MpfScriptTimeline : IMpfHost
+ {
+     sealed record Write(double Time, double Value, double? TweenRegistered = null);
+     sealed record DeferredSet(double Beat, string Name, int Proxy, double Value, int Order);
+@@ -17,18 +18,9 @@
+         internal string Path = path;
+         internal MpfScriptLanguage Language = language;
+         internal MpfScriptLanguage.Context Context = new();
+-        internal bool Initialized;
+-        internal bool Dead;
+         internal int DebugMessages;
+         internal bool OfflineStateNotice;
+     }
+-    sealed class ActiveRange(FrameEvent range, Script script)
+-    {
+-        internal FrameEvent Range = range;
+-        internal Script Script = script;
+-        internal bool Active;
+-    }
+-
+     Timeline timeline;
+     readonly Chart chart;
+     readonly MpfPreviewGameState game;
+@@ -169,132 +161,10 @@
+ 
+     object? Invoke(Script script, string function, object?[] a)
+     {
+-        static List<object?> ArrayArg(object?[] a, int i) =>
+-            a[i] as List<object?> ?? throw new InvalidDataException("TypeError: array argument required.");
+-        static Dictionary<string, object?> StructArg(object? value) =>
+-            value as Dictionary<string, object?> ?? throw new InvalidDataException("TypeError: struct argument required.");
+-        static string FieldName(object? value) =>
+-            value as string ?? throw new InvalidDataException("TypeError: struct field name must be a string.");
+         static string Format(object? arg) =>
+             arg is double number ? number.ToString("G", CultureInfo.InvariantCulture) : arg?.ToString() ?? "undefined";
+         switch (function)
+         {
+-            case "sin":
+-                Count(function, a, 1, 1);
+-                return Math.Sin(Num(a[0]));
+-            case "cos":
+-                Count(function, a, 1, 1);
+-                return Math.Cos(Num(a[0]));
+-            case "tan":
+-                Count(function, a, 1, 1);
+-                return Math.Tan(Num(a[0]));
+-            case "abs":
+-                Count(function, a, 1, 1);
+-                return Math.Abs(Num(a[0]));
+-            case "floor":
+-                Count(function, a, 1, 1);
+-                return Math.Floor(Num(a[0]));
+-            case "ceil":
+-                Count(function, a, 1, 1);
+-                return Math.Ceiling(Num(a[0]));
+-            case "min":
+-                Count(function, a, 2, 2);
+-                return Math.Min(Num(a[0]), Num(a[1]));
+-            case "max":
+-                Count(function, a, 2, 2);
+-                return Math.Max(Num(a[0]), Num(a[1]));
+-            case "clamp":
+-                Count(function, a, 3, 3);
+-                return Math.Clamp(Num(a[0]), Num(a[1]), Num(a[2]));
+-            case "to_str":
+-                Count(function, a, 1, 1);
+-                return Format(a[0]);
+-            case "str_cat":
+-                {
+-                    Count(function, a, 2, 2);
+-                    string left = Format(a[0]), right = Format(a[1]);
+-                    script.Context.Allocate(checked(left.Length + right.Length));
+-                    return left + right;
+-                }
+-            case "array_create":
+-                {
+-                    Count(function, a, 1, 1);
+-                    double count = Num(a[0]);
+-                    if (count < 0 || count > 100_000 || Math.Truncate(count) != count) throw new InvalidDataException("IndexError: array size is out of range.");
+-                    script.Context.Allocate((int)count);
+-                    return Enumerable.Repeat<object?>(0d, (int)count).ToList();
+-                }
+-            case "array_length":
+-                Count(function, a, 1, 1);
+-                return (double)ArrayArg(a, 0).Count;
+-            case "array_contains":
+-                Count(function, a, 2, 2);
+-                return ArrayArg(a, 0).Contains(a[1]) ? 1d : 0d;
+-            case "array_push":
+-                {
+-                    Count(function, a, 2, 2);
+-                    var array = ArrayArg(a, 0);
+-                    if (array.Count >= 100_000) throw new InvalidDataException("IndexError: array exceeds 100000 elements.");
+-                    script.Context.Allocate(1);
+-                    array.Add(a[1]);
+-                    return null; // 1.14.2 原地修改数组并返回 undefined。
+-                }
+-            case "array_insert":
+-                {
+-                    Count(function, a, 3, 3);
+-                    var array = ArrayArg(a, 0);
+-                    double raw = Num(a[2]);
+-                    if (raw < 0 || raw > array.Count || Math.Truncate(raw) != raw || array.Count >= 100_000)
+-                        throw new InvalidDataException("IndexError: cannot insert into array.");
+-                    script.Context.Allocate(1);
+-                    array.Insert((int)raw, a[1]);
+-                    return array;
+-                }
+-            case "array_pop":
+-                {
+-                    Count(function, a, 1, 1);
+-                    var array = ArrayArg(a, 0);
+-                    if (array.Count == 0) throw new InvalidDataException("IndexError: array is empty.");
+-                    object? result = array[^1];
+-                    array.RemoveAt(array.Count - 1);
+-                    return result;
+-                }
+-            case "array_sort":
+-                {
+-                    Count(function, a, 2, 2);
+-                    var array = ArrayArg(a, 0);
+-                    bool ascending = Num(a[1]) > 0;
+-                    array.Sort((x, y) => x is double n1 && y is double n2
+-                        ? n1.CompareTo(n2) * (ascending ? 1 : -1)
+-                        : string.Compare(Format(x), Format(y), StringComparison.Ordinal) * (ascending ? 1 : -1));
+-                    return array;
+-                }
+-            case "struct_create":
+-                Count(function, a, 0, 0);
+-                script.Context.Allocate(1);
+-                return new Dictionary<string, object?>(StringComparer.Ordinal);
+-            case "struct_get":
+-                Count(function, a, 2, 2);
+-                return StructArg(a[0]).GetValueOrDefault(FieldName(a[1]));
+-            case "struct_exists":
+-                Count(function, a, 2, 2);
+-                return StructArg(a[0]).ContainsKey(FieldName(a[1])) ? 1d : 0d;
+-            case "struct_set":
+-                {
+-                    Count(function, a, 3, 3);
+-                    var fields = StructArg(a[0]);
+-                    string key = FieldName(a[1]);
+-                    if (!fields.ContainsKey(key)) script.Context.Allocate(checked(key.Length + 1));
+-                    fields[key] = a[2];
+-                    return null;
+-                }
+-            case "struct_get_names":
+-                {
+-                    Count(function, a, 1, 1);
+-                    var fields = StructArg(a[0]);
+-                    script.Context.Allocate(fields.Count);
+-                    return fields.Keys.Cast<object?>().ToList();
+-                }
+             case "random":
+                 Count(function, a, 1, 1);
+                 WarnRandom();
+@@ -475,21 +345,34 @@
+         return game.Timings.Select(x => (object?)x).ToList();
+     }
+ 
+-    void Execute(Script script, string section)
+-    {
+-        if (script.Dead) return;
+-        phase = section;
+-        try
+-        {
+-            script.Context.AdvanceTick(currentTick);
+-            script.Language.Run(script.Context, section);
+-        }
+-        catch (Exception ex) when (ex is InvalidDataException or DivideByZeroException or NotSupportedException or ArgumentException or OverflowException)
+-        {
+-            chart.Diagnostics.Add(new(script.Path, 0, "MPF " + script.Name + " / " + section + ": " + ex.Message, true));
+-            script.Dead = true;
+-        }
+-    }
++    double IMpfHost.BeatAt(double seconds) => timeline.Bpm.Beat(seconds);
++
++    void IMpfHost.ResetSimulation()
++    {
++        // 本宿主仅在加载时创建一次驱动程序；拖动预览时直接读取采样后的轨道。
++        if (writeCount != 0 || scheduledCount != 0)
++            throw new InvalidOperationException("Build a new MPF timeline to resample.");
++        currentTick = -1;
++    }
++    object? IMpfHost.Invoke(string name, MpfFrame frame, MpfScriptLanguage.Context context, string function, object?[] arguments)
++    {
++        currentTick = frame.Tick;
++        currentTime = frame.Seconds;
++        currentBeat = frame.Beat;
++        phase = frame.Phase;
++        var script = scripts[name];
++        script.Context = context;
++        return Invoke(script, function, arguments);
++    }
++    void IMpfHost.EndTick(MpfFrame frame)
++    {
++        currentTick = frame.Tick;
++        currentTime = frame.Seconds;
++        currentBeat = frame.Beat;
++        ApplySchedules();
++    }
++    void IMpfHost.ReportError(string name, MpfFrame frame, Exception error) =>
++        chart.Diagnostics.Add(new(scripts[name].Path, 0, "MPF " + name + " / " + frame.Phase + ": " + error.Message, true));
+ 
+     internal bool HasProxyWrites => writes.Keys.Any(key => key.Proxy >= 0);
+ 
+@@ -518,7 +401,7 @@
+         if (!chart.PerFrame.Any(frame => files.ContainsKey(frame.Function))) return null;
+         var runtime = new MpfScriptTimeline(timeline, chart);
+         // 2. 解析匹配程序并建立每段 Init、Main、Finish 的生效区间。
+-        var ranges = new List<ActiveRange>();
++        var ranges = new List<MpfRange>();
+         foreach (var source in chart.PerFrame)
+         {
+             // CGMK 1.14.1 在每个对象上安装外部闭包，同时保留原版名称。
+@@ -533,8 +416,6 @@
+                     if (info.Length > 1024 * 1024) throw new InvalidDataException("MPF script exceeds 1 MiB preview safety limit.");
+                     var lang = MpfScriptLanguage.Parse(File.ReadAllText(file));
+                     script = new(source.Function, file, lang);
+-                    script.Context.Reset();
+-                    script.Context.Function = (name, args) => runtime.Invoke(script, name, args);
+                     runtime.scripts.Add(source.Function, script);
+                     if (lang.RiskLevel is "HIGH_RISK" or "CRITICAL_RISK")
+                         chart.Diagnostics.Add(new(file, 0, "MPF declares " + lang.RiskLevel
+@@ -546,57 +427,19 @@
+                     continue;
+                 }
+             }
+-            ranges.Add(new(source, script));
++            ranges.Add(new(source.Function, source.StartBeat, source.EndBeat));
+         }
+         if (ranges.Count == 0) return null;
+-        double last = ranges.Max(x => timeline.Bpm.Time(x.Range.EndBeat));
++        double last = ranges.Max(x => timeline.Bpm.Time(x.EndBeat));
+         runtime.ExtendEnd(Math.Max(timeline.End, last + .1));
+         try
+         {
+             // 3. 按歌曲逻辑时钟推进各区间并记录写入，供之后的随机访问使用。
++            var programs = runtime.scripts.ToDictionary(p => p.Key, p => p.Value.Language, StringComparer.Ordinal);
++            var playback = new MpfPlayback(programs, ranges, runtime, false);
++            // 脚本可能延长 End，每次求值后再次检查采样终点。
+             for (int tick = 0; tick <= Math.Ceiling(runtime.End * 60); tick++)
+-            {
+-                runtime.currentTick = tick;
+-                runtime.currentTime = tick / 60.0;
+-                runtime.currentBeat = timeline.Bpm.Beat(runtime.currentTime);
+-                foreach (var range in ranges)
+-                {
+-                    Script script = range.Script;
+-                    bool inside = runtime.currentBeat > range.Range.StartBeat && runtime.currentBeat < range.Range.EndBeat;
+-                    if (inside && !range.Active)
+-                    {
+-                        range.Active = true;
+-                        // mpfRunEntry 在进入新区间时清除错误标志。预览的累计资源预算跨区间保留。
+-                        script.Dead = false;
+-                        if (script.Language.RefreshOnEachRun)
+-                        {
+-                            script.Context.Reset();
+-                            script.Initialized = false;
+-                        }
+-                    }
+-                    if (inside)
+-                    {
+-                        script.Context.Variables["beat"] = runtime.currentBeat;
+-                        script.Context.Variables["beatStart"] = range.Range.StartBeat;
+-                        script.Context.Variables["beatEnd"] = range.Range.EndBeat;
+-                        if (!script.Initialized)
+-                        {
+-                            script.Initialized = true;
+-                            runtime.Execute(script, "init");
+-                        }
+-                        runtime.Execute(script, "main");
+-                    }
+-                    else if (range.Active)
+-                    {
+-                        range.Active = false;
+-                        script.Context.Variables["beat"] = runtime.currentBeat;
+-                        script.Context.Variables["beatStart"] = range.Range.StartBeat;
+-                        script.Context.Variables["beatEnd"] = range.Range.EndBeat;
+-                        runtime.Execute(script, "finish");
+-                    }
+-                }
+-                runtime.ApplySchedules();
+-            }
++                playback.Update(tick / 60d);
+         }
+         catch (Exception e) when (e is InvalidDataException or DivideByZeroException or OverflowException)
+         {
+--- a/src/Core/Timing/MpfScriptSources.cs
++++ b/src/Core/Timing/MpfScriptSources.cs
+@@ -21,43 +21,7 @@
+ 
+     internal static Result FindFiles(string? root, string difficulty)
+     {
+-        var files = new Dictionary<string, string>(StringComparer.Ordinal);
+-        var errors = new List<string>();
+-        if (root == null) return new(root, difficulty, files, errors);
+-        string dir = Path.Combine(root, "cmpf");
+-        try
+-        {
+-            // 直接枚举目录，使无访问权限的错误能向外传播；Directory.Exists 会隐藏此类错误。
+-            string[] candidates;
+-            try
+-            {
+-                candidates = Directory.EnumerateFiles(dir)
+-                    .Where(path => path.EndsWith(".vsmpf", StringComparison.OrdinalIgnoreCase))
+-                    .Take(257).ToArray();
+-            }
+-            catch (DirectoryNotFoundException) when (!File.Exists(dir))
+-            {
+-                return new(root, difficulty, files, errors);
+-            }
+-            if (candidates.Length > 256)
+-                throw new InvalidDataException("cmpf contains too many MPF files (256 maximum).");
+-            Array.Sort(candidates, StringComparer.Ordinal);
+-            foreach (int pass in new[] { 0, 1 })
+-                foreach (string path in candidates)
+-                {
+-                    string stem = Path.GetFileName(path)[..^6];
+-                    int dot = stem.IndexOf('.');
+-                    if (dot < 1 || dot == stem.Length - 1) continue;
+-                    string selector = stem[..dot], name = stem[(dot + 1)..];
+-                    if (pass == 0 && selector.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) files[name] = path;
+-                    if (pass == 1 && selector.Equals(difficulty, StringComparison.OrdinalIgnoreCase)) files[name] = path;
+-                }
+-        }
+-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+-        {
+-            files.Clear();
+-            errors.Add("Cannot discover MPF scripts in " + dir + ": " + ex.Message);
+-        }
+-        return new(root, difficulty, files, errors);
++        var catalog = KenomaGMK.Runtime.Mpf.MpfSourceCatalog.FindFiles(root, difficulty);
++        return new(catalog.Root, catalog.Difficulty, catalog.Files, catalog.Errors);
+     }
+ }

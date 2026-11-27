@@ -1,0 +1,17 @@
+{
+  "compiler": "shaderc v2026.4 unknown hash, 2026-09-11\nspirv-tools v2026.4 v2022.4-1347-gef96ed76\nglslang 11.1.0-1566-ge1b562a8\n\nTarget: SPIR-V 1.0\n",
+  "flags": [
+    "--target-env=vulkan1.0",
+    "-O"
+  ],
+  "stages": {
+    "vert": {
+      "key": "8bf780e18fb8d875b8eef6b6c8c67f4b02cf1d688c9572e9ebc581b8e5dd893c",
+      "sha256": "d8577f9294020c032687087518a3630009e0e88adeb2456243d01a4e3a495d01"
+    },
+    "frag": {
+      "key": "fb83c7d0ad5a9d9ac6f91282450cee278c55c5cbf1f4e7373a31ae042421c472",
+      "sha256": "96a3371f5879c03c54abb596ae45a78320bce8c651a816da35c45bb4202a8483"
+    }
+  }
+}

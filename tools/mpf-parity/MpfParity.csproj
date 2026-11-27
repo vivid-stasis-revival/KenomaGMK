@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 单独的宿主对照工具。HostRoot 指向待验证的 NVS 工作副本。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DefineConstants Condition="'$(Merged)' == 'true'">$(DefineConstants);MERGED</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(HostRoot)/src/NullifiedVS/Gameplay/**/*.cs" />
+    <Compile Include="$(HostRoot)/src/NullifiedVS/RhythmRendering/**/*.cs" />
+  </ItemGroup>
+  <Import Project="$(HostRoot)/integrations/KuroakiRuntime.props" />
+</Project>

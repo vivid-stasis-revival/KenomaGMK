@@ -1,0 +1,23 @@
+--- a/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs
+@@ -64,16 +64,12 @@
+         double distance=noteMs+session.Options.TimingOffsetMs+session.Options.VisualOffsetMs-(freeze==0?session.CurrentTimeMs:freeze);
+         if(sourceFrame!=null)distance-=sourceFrame.Value("yoffsetb")+sourceFrame.Value("yoffsetind"+lane)+sourceFrame.Value("yoffsetindb"+lane);
+         double scroll=values[23]*values[53+lane],velocity=values[25];
+-        double y=144-((distance-values[35])/10)*scroll*velocity-values[29]*SourceBps*scroll*velocity*22;
+-        y-=values[31]/100*20*Math.Sin(distance/152);
+-        if(values[33]!=0){double amount=-values[33];if(distance<values[34]&&values[34]>0)amount+=values[33]*Math.Pow((values[34]-distance)/values[34],3);y+=amount;}
++        double y=KenomaGMK.Core.NoteMovement.YFromScroll(distance,values[35],values[29],SourceBps,scroll*velocity,values[31])
++            + KenomaGMK.Core.NoteMovement.CustomBoost(distance,values[34],values[33]);
+         double x=session.Lanes[lane].Position;
+         if(sourceFrame!=null)x+=sourceFrame.Value("xoffset")+sourceFrame.Value("xoffsetb")+sourceFrame.Value("xoffsetind"+lane)+sourceFrame.Value("xoffsetindb"+lane);
+-        if(values[30]!=0)
+-        {
+-            double beat=(sourceFrame?.Beat??session.CurrentBeat)+.3,phase=beat%1;
+-            if(phase<.7){double a=phase<.3?Math.Pow(phase/.3,2):1-Math.Pow((phase-.3)/.4,2);a*=beat%2<1?1:-1;x+=values[30]/100*11*a*Math.Sin(distance/60+Math.PI/2);}
+-        }
++        if (values[30] != 0)
++            x=KenomaGMK.Core.NoteMovement.XFromValues(sourceFrame?.Beat??session.CurrentBeat,distance,x,values[30]);
+         return new((float)x,(float)y);
+     }
+     public static double Ease(int id,double t) => KenomaGMK.Core.Easings.EvalBinary(id,t);

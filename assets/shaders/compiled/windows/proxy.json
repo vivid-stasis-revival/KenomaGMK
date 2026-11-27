@@ -1,0 +1,21 @@
+{
+  "cross_sha256": "071c4ef2a38c5fd78ccdda419cb79ec4fded6f85ed3bdeeae5bb09c3401eb093",
+  "stages": {
+    "vert": {
+      "key": "0527c1d45defaca1163406c9cdafeb583ef796a2b8ad4c96827757aaf961aa47",
+      "spirv": "d8577f9294020c032687087518a3630009e0e88adeb2456243d01a4e3a495d01",
+      "text": "9cd2fc57723cda0d0a492ab1cb380391fcc0631f79a680672a343c713fb20b75",
+      "binary": "e2bc3fc75a727f4a3be2d95981e78345954acf630a525c8f5580aa315c86a2c3",
+      "binary_key": "dac4f0692efce3104c5c9474a1b8b794ca2efbcce3e31e24b706fab141e18298",
+      "compiler": "dxcompiler.dll: 1.9(5184-21d28f72)(1.9.2602.17) - 1.9.2602.17 (21d28f727)"
+    },
+    "frag": {
+      "key": "87471f5e99b3a52fcb667a87525cc35e2133cd3330971ca0cc1b344342e0e9d9",
+      "spirv": "96a3371f5879c03c54abb596ae45a78320bce8c651a816da35c45bb4202a8483",
+      "text": "d189f16017c56b02f9a4b3deb580d4b6d0211f4c4e1b678f802e9b60d797bac2",
+      "binary": "dce3276d39cb586fe4148788d2db38a283e58884445c8b6f8c520144387f400c",
+      "binary_key": "b76775cc5679f7e4be1e02324472da4cef57d911e52d0b6676d7db71f7c17a67",
+      "compiler": "dxcompiler.dll: 1.9(5184-21d28f72)(1.9.2602.17) - 1.9.2602.17 (21d28f727)"
+    }
+  }
+}

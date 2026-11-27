@@ -1,0 +1,63 @@
+--- a/src/NullifiedVS/RhythmRendering/LiveMpf.cs
++++ b/src/NullifiedVS/RhythmRendering/LiveMpf.cs
+@@ -50,7 +50,11 @@
+         }
+         if(ranges.Count>0)playback=new(scripts,ranges,this,true);
+     }
+-    public void Advance(double time)=>playback?.Update(time);
++    public void Advance(double time,bool seek)
++    {
++        if(seek)playback?.Seek(time);
++        else playback?.Update(time);
++    }
+ 
+     double IMpfHost.BeatAt(double seconds)=>owner.Timeline.Bpm.Beat(seconds);
+     void IMpfHost.ResetSimulation()
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
+@@ -129,7 +129,7 @@
+         if(custom!=null)
+         {
+             custom.Mpf.DeviceInput=MpfDeviceInput;
+-            custom.Mpf.Advance(customTime);
++            custom.Mpf.Advance(customTime,seek);
+             foreach(var key in custom.Timeline.Tracks.Keys.Concat(custom.Mpf.Keys).Distinct())
+                 Set(key.Name,custom.Mpf.Get(key.Name,customTime,key.Proxy),key.Proxy);
+             events.Clear();
+--- a/tests/GameplayChecks/Program.cs
++++ b/tests/GameplayChecks/Program.cs
+@@ -34,6 +34,34 @@
+     }
+     finally {Directory.Delete(dir,true);}
+ });
++Check("MPF seek rebuilds chart values without replaying player judgments",()=>
++{
++    string root=Directory.CreateTempSubdirectory("kenoma-live-").FullName;
++    try
++    {
++        string path=Path.Combine(root,"ENCORE.vsc");
++        File.WriteAllText(path,"3000,0,0\n");
++        File.WriteAllText(Path.Combine(root,"ENCORE.vsm"),"!obj:obj_custom_gimmick\nmpf\n0,4,effect\n");
++        Directory.CreateDirectory(Path.Combine(root,"cmpf"));
++        File.WriteAllText(Path.Combine(root,"cmpf","GLOBAL.effect.vsmpf"),
++            "#RISK_LEVEL=HIGH_RISK\n::Main::\nadd_judge_cnt(0,1); set_mod_val(\"cover1\",beat);");
++        var session=new RhythmSession(TextChartReader.Load(path),120);
++        var effects=new NullifiedVS.RhythmRendering.NativeEffectTimeline(session);
++        effects.Evaluate(100);
++        int count=session.Counts.Acrit;
++        Is(count>0,"live frames must apply MPF judgments");
++        effects.Evaluate(500,seek:true);
++        Near(effects.Value("cover1"),1);
++        Is(session.Counts.Acrit==count,"forward seek commits judgments");
++        effects.Evaluate(100,seek:true);
++        Near(effects.Value("cover1"),.2);
++        effects.Evaluate(500);
++        Is(session.Counts.Acrit==count,"replaying consumed ticks commits judgments");
++        effects.Evaluate(550);
++        Is(session.Counts.Acrit>count,"playback never resumed judgment dispatch");
++    }
++    finally { Directory.Delete(root,true); }
++});
+ Check("VSC1 raw order, signed proxy, mods, callbacks and signature",()=>
+ {
+     var chart=VsbChartReader.Read(Encode([(2000,0,0,null),(1000,3,0,240),(1000,2,1,900)],true,384));

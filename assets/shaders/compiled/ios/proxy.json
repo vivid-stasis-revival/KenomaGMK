@@ -1,0 +1,15 @@
+{
+  "cross_sha256": "071c4ef2a38c5fd78ccdda419cb79ec4fded6f85ed3bdeeae5bb09c3401eb093",
+  "stages": {
+    "vert": {
+      "key": "644af8bc88fbf9d575f0beaea8c683d7f5b79a3688998e2fa20f057cec48aca0",
+      "spirv": "d8577f9294020c032687087518a3630009e0e88adeb2456243d01a4e3a495d01",
+      "text": "d6bfe8c65d3d2f2edeeeedd9ef6ffd45aa1008a10befccf80db946c19234df3b"
+    },
+    "frag": {
+      "key": "aa92c5a928990ba46328f439878fd6297d35115aaae547a1492452dad66b641d",
+      "spirv": "96a3371f5879c03c54abb596ae45a78320bce8c651a816da35c45bb4202a8483",
+      "text": "d2021dbdbcc0250a69d00c46a655781582a3a3698370f5f7fddba33e0f8a079a"
+    }
+  }
+}

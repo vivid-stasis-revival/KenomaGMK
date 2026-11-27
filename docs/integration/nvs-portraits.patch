@@ -1,0 +1,66 @@
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectCommands.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectCommands.cs
+@@ -3,7 +3,7 @@
+ public sealed record NativeStoryContext(string PlayerName,int StoryProgress=0,string SelectedTitle="") : KenomaGMK.Runtime.Sequence.NativeStoryContext(PlayerName, StoryProgress, SelectedTitle);
+ public sealed record NativeCheckerFrame(string Sprite,int Generation,float Alpha,uint ColorBgr,int Mode);
+ public sealed record NativeSceneAction(double TimeMs,NativePortraitAction Action);
+-public sealed class NativePortraitAction
++public sealed class NativePortraitAction : KenomaGMK.Runtime.Sequence.IPortraitAction
+ {
+     public string Kind {get;init;}="";public string? Id {get;init;} public string? Sprite {get;init;} public string? Path {get;init;}
+     public int Frame {get;init;} public double? X {get;init;} public double? Y {get;init;} public double Scale {get;init;}=1;public bool Mirror {get;init;}
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Sequence.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.Sequence.cs
+@@ -67,42 +67,18 @@
+         if(sequence.EndFadeTime is {} fade&&timeMs>=fade*1000&&TriggerTime(sequence.EndFadeTrigger)<=timeMs)
+             rectangles.Add(new(new(-1,-1,322,182),0xFFFFFF,(float)Math.Clamp((timeMs/1000-fade)/sequence.EndFadeDuration,0,1),"after-effects"));
+     }
+-    sealed record PoseTween(double From,double To,double Start,double Duration,string Ease)
+-    {public double At(double ms)=>Duration<=0?To:From+(To-From)*NamedEase(Ease,(ms-Start)/Duration);}
+-    sealed class PortraitPose(string sprite,double x,double y,double scale,bool mirror,int frame)
+-    {
+-        public string Sprite=sprite;public double Scale=scale;public bool Mirror=mirror;public int Frame=frame;
+-        public double DestX=x,DestY=y;
+-        public PoseTween X=new(x,x,0,0,"linear"),Y=new(y,y,0,0,"linear"),Alpha=new(1,1,0,0,"linear");
+-    }
+     void AppendScenePortraits(NativeSequenceDefinition sequence,List<NativeSpriteCommand> sprites,List<NativeRectCommand> rects,double now)
+     {
+-        var portraits=new Dictionary<string,PortraitPose>();string? background=null;uint tintColor=0xFFFFFF;var tint=new PoseTween(0,0,0,0,"linear");
+-        foreach(var item in sequence.SceneActions.Select(a=>(Time:CueTime(a.Time,a.Trigger),a.Action)).Where(a=>a.Time<=now).OrderBy(a=>a.Time))
+-        {
+-            var a=item.Action;double at=item.Time;portraits.TryGetValue(a.Id??"",out var p);
+-            void Bounce(){if(p!=null){p.X=new(p.X.At(at),p.DestX,at,2000d/3,"outExpo");p.Y=new(p.Y.At(at)+10,p.DestY,at,2000d/3,"outExpo");}}
+-            switch(a.Kind)
+-            {
+-                case "background":background=a.Sprite;break;
+-                case "background-destroy":background=null;break;
+-                case "portrait-create":if(a.Id!=null&&a.Sprite!=null)portraits[a.Id]=new(a.Sprite,a.X??0,a.Y??0,a.Scale,a.Mirror,a.Frame);break;
+-                case "portrait-frame" when p!=null:p.Frame=a.Frame;break;
+-                case "portrait-flip" when p!=null:p.Mirror=!p.Mirror;if(a.Bounce)Bounce();break;
+-                case "portrait-change" when p!=null:if(a.Sprite!=null)p.Sprite=a.Sprite;if(a.Bounce)Bounce();break;
+-                case "portrait-move" when p!=null:
+-                    double x=a.X??p.X.At(at),y=a.Y is null or 0?p.Y.At(at):a.Y.Value;
+-                    p.X=new(p.X.At(at),x,at,a.Duration*1000,"outQuint");p.Y=new(p.Y.At(at),y,at,a.Duration*1000,"outQuint");p.DestX=x;p.DestY=y;
+-                    if(a.Mirror){p.Mirror=!p.Mirror;Bounce();}break;
+-                case "portrait-alpha" when p!=null:p.Alpha=new(a.From??p.Alpha.At(at),a.To,at,a.Duration*1000,"linear");break;
+-                case "portrait-destroy":if(a.Id==null)portraits.Clear();else portraits.Remove(a.Id);break;
+-                case "tint-color":tintColor=a.ColorBgr;break;
+-                case "tint":tint=new(a.From??tint.At(at),a.To,at,a.Duration*1000,"linear");break;
+-            }
+-        }
+-        if(background!=null)sprites.Add(new(background,Vector2.Zero,Vector2.One,0,1,0,0xFFFFFF,"before-rails",850,0,false){StretchToScreen=true});
+-        foreach(var p in portraits.Values)sprites.Add(new(p.Sprite,new((float)p.X.At(now),(float)p.Y.At(now)),new((float)p.Scale*(p.Mirror?-1:1),(float)p.Scale),0,(float)p.Alpha.At(now),p.Frame,0xFFFFFF,"gui",-2000,0,false){DrawOrder=900000});
+-        if(tint.At(now)>0)rects.Add(new(new(0,0,320,180),tintColor,(float)tint.At(now),"gui"){DrawOrder=910000});
++        var scene = new KenomaGMK.Runtime.Sequence.PortraitScene();
++        foreach (var item in sequence.SceneActions.Select(a => (Time: CueTime(a.Time, a.Trigger), a.Action))
++            .Where(a => a.Time <= now).OrderBy(a => a.Time))
++            scene.Apply(item.Action, item.Time / 1000);
++        if (scene.Background is {} background)
++            sprites.Add(new(background,Vector2.Zero,Vector2.One,0,1,0,0xFFFFFF,"before-rails",850,0,false){StretchToScreen=true});
++        foreach (var p in scene.At(now / 1000))
++            sprites.Add(new(p.Sprite,new((float)p.X,(float)p.Y),new((float)p.Scale*(p.Mirror?-1:1),(float)p.Scale),0,(float)p.Alpha,p.Frame,0xFFFFFF,"gui",-2000,0,false){DrawOrder=900000});
++        double tint = scene.TintAt(now / 1000);
++        if (tint > 0) rects.Add(new(new(0,0,320,180),scene.TintColor,(float)tint,"gui"){DrawOrder=910000});
+     }
+     public NativeStoryContext? StoryContext {get;set;}
+     void AppendStory(NativeSequenceDefinition sequence,List<NativeSpriteCommand> sprites,List<NativeTextCommand> texts,double now,bool revealAll=false)

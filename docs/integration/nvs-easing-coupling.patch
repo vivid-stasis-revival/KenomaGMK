@@ -1,0 +1,21 @@
+--- a/src/NullifiedVS/RhythmRendering/LiveMpf.cs
++++ b/src/NullifiedVS/RhythmRendering/LiveMpf.cs
+@@ -2,6 +2,7 @@
+ using KenomaGMK.Runtime.Mpf;
+ using System.Globalization;
+ using KuroakiGimmick.Core;
++using Easings = KenomaGMK.Core.Easings;
+ using NullifiedVS.Gameplay;
+ namespace NullifiedVS.RhythmRendering;
+ 
+--- a/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
++++ b/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
+@@ -114,7 +114,7 @@
+         if(blip?.Name=="sg_endblip")
+         {
+             Rect(0,0,320,180,0,1,"gui");
+-            Sprite("sp_sg_endblip",160,90,10,(float)(10*(1-K.Easings.Eval("outExpo",time-blip.Time))),1,0,"gui");
++            Sprite("sp_sg_endblip",160,90,10,(float)(10*(1-KenomaGMK.Core.Easings.Eval("outExpo",time-blip.Time))),1,0,"gui");
+         }
+     }
+ 

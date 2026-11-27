@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputPath Condition="'$(KenomaStaticSdl)'=='true'">bin/$(Configuration)/static-sdl/</OutputPath>
+    <IntermediateOutputPath Condition="'$(KenomaStaticSdl)'=='true'">obj/$(Configuration)/static-sdl/</IntermediateOutputPath>
+    <DefineConstants Condition="'$(KenomaStaticSdl)'=='true'">$(DefineConstants);KENOMA_STATIC_SDL</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ShaderDirectory>$(MSBuildThisFileDirectory)../../assets/shaders/compiled</ShaderDirectory>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" /></ItemGroup>
+  <Target Name="PrepareProxyShaders" BeforeTargets="PrepareForBuild">
+    <Exec Condition="'$(KenomaCompileShaders)'=='true'"
+          Command="python3 &quot;$(MSBuildThisFileDirectory)../../tools/build_proxy_shaders.py&quot;" />
+    <Exec Condition="'$(KenomaShaderPlatform)'!=''"
+          Command="python3 &quot;$(MSBuildThisFileDirectory)../../tools/build_proxy_platform.py&quot; &quot;$(KenomaShaderPlatform)&quot; --binary" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(ShaderDirectory)/proxy.vert.spv" LogicalName="proxy.vert.spv" />
+      <EmbeddedResource Include="$(ShaderDirectory)/proxy.frag.spv" LogicalName="proxy.frag.spv" />
+      <EmbeddedResource Include="$(ShaderDirectory)/windows/proxy.vert.dxil" LogicalName="windows.proxy.vert.dxil" Condition="Exists('$(ShaderDirectory)/windows/proxy.vert.dxil')" />
+      <EmbeddedResource Include="$(ShaderDirectory)/windows/proxy.frag.dxil" LogicalName="windows.proxy.frag.dxil" Condition="Exists('$(ShaderDirectory)/windows/proxy.frag.dxil')" />
+      <EmbeddedResource Include="$(ShaderDirectory)/ios/proxy.vert.metal" LogicalName="ios.proxy.vert.metal" />
+      <EmbeddedResource Include="$(ShaderDirectory)/ios/proxy.frag.metal" LogicalName="ios.proxy.frag.metal" />
+      <EmbeddedResource Include="$(ShaderDirectory)/macos/proxy.vert.metal" LogicalName="macos.proxy.vert.metal" />
+      <EmbeddedResource Include="$(ShaderDirectory)/macos/proxy.frag.metal" LogicalName="macos.proxy.frag.metal" />
+      <EmbeddedResource Include="$(ShaderDirectory)/ios/proxy.vert.metallib" LogicalName="ios.proxy.vert.metallib" Condition="Exists('$(ShaderDirectory)/ios/proxy.vert.metallib')" />
+      <EmbeddedResource Include="$(ShaderDirectory)/ios/proxy.frag.metallib" LogicalName="ios.proxy.frag.metallib" Condition="Exists('$(ShaderDirectory)/ios/proxy.frag.metallib')" />
+      <EmbeddedResource Include="$(ShaderDirectory)/macos/proxy.vert.metallib" LogicalName="macos.proxy.vert.metallib" Condition="Exists('$(ShaderDirectory)/macos/proxy.vert.metallib')" />
+      <EmbeddedResource Include="$(ShaderDirectory)/macos/proxy.frag.metallib" LogicalName="macos.proxy.frag.metallib" Condition="Exists('$(ShaderDirectory)/macos/proxy.frag.metallib')" />
+    </ItemGroup>
+  </Target>
+</Project>

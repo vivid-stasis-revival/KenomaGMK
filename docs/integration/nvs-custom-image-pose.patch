@@ -1,0 +1,45 @@
+--- a/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
++++ b/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
+@@ -60,8 +60,17 @@
+ 
+     public IEnumerable<NativeCustomImage> ImageFrames(double time)
+     {
+-        foreach(var (item,pose) in Images.At(Timeline,time,Mpf.GlobalOverrides(time)))
+-            yield return new(item.Asset.Path,item.Asset.Width,item.Asset.Height,item.Frames,pose.Frame,pose.Matrix,pose.Rgb,(float)pose.Alpha,item.LayerPriority);
++        var tracks = new ImageTracks(this,time);
++        foreach(var item in Images.Items)
++            if(KenomaGMK.Graphics.Scene.CustomImagePose.TryEvaluate(item.Id,item.Width,item.Height,item.Frames,item.Lane,tracks,out var pose))
++                yield return new(item.Asset.Path,item.Asset.Width,item.Asset.Height,item.Frames,pose.Frame,pose.Matrix,pose.Rgb,(float)pose.Alpha,item.LayerPriority);
++    }
++
++    readonly record struct ImageTracks(CustomGimmickPlayback Owner,double Time) : KenomaGMK.Graphics.Scene.ICustomImageTracks
++    {
++        public double Get(string name) => Owner.Mpf.Get(name,Time);
++        public double NoteX(int lane,double distance) => K.NoteMotion.X(Owner.Timeline,Time,lane,distance);
++        public double NoteY(int lane,double distance) => K.NoteMotion.Y(Owner.Timeline,Time,lane,distance);
+     }
+ 
+     public void Decorations(double time,List<NativeSpriteCommand> sprites,List<NativeRectCommand> rects,List<NativeEffectEvent> events)
+--- a/src/NullifiedVS/RhythmRendering/LiveMpf.cs
++++ b/src/NullifiedVS/RhythmRendering/LiveMpf.cs
+@@ -13,7 +13,6 @@
+     readonly Dictionary<string,int> debugMessages = new(StringComparer.Ordinal);
+     readonly MpfPlayback? playback;
+     readonly Dictionary<(string Name,int Proxy),(double Time,double Value,double Registered)> writes=[];
+-    readonly Dictionary<string,double> imageOverrides=new(StringComparer.Ordinal);
+     readonly MpfSchedule schedule;
+     public readonly List<NativeEffectEvent> Callbacks=[];
+     bool allowEffects;
+@@ -82,12 +81,6 @@
+             if(segment==null||Math.Min(time,segment.Time+segment.Duration)<w.Time||w.Registered>=segment.Time)return w.Value;
+         }
+         return owner.Timeline.Get(name,time,proxy);
+-    }
+-    public IReadOnlyDictionary<string,double> GlobalOverrides(double time)
+-    {
+-        imageOverrides.Clear();
+-        foreach(var k in writes.Keys)if(k.Proxy==-1)imageOverrides[k.Name]=Get(k.Name,time);
+-        return imageOverrides;
+     }
+     void Write(string name,int proxy,double value,double registered=double.NegativeInfinity)
+     {

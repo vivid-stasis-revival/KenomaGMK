@@ -1,0 +1,13 @@
+--- a/integrations/KuroakiRuntime.props
++++ b/integrations/KuroakiRuntime.props
+@@ -7,8 +7,8 @@
+     <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Core/KenomaGMK.Core.csproj" />
+     <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
+     <Reference Include="KuroakiGimmick" HintPath="$(KuroakiRuntimeDir)/KuroakiGimmick.dll" Private="true" />
+-    <Reference Include="StbImageWriteSharp" HintPath="$(KuroakiRuntimeDir)/StbImageWriteSharp.dll" Private="true" />
+-    <Reference Include="StbTrueTypeSharp" HintPath="$(KuroakiRuntimeDir)/StbTrueTypeSharp.dll" Private="true" />
++    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
++    <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
+   </ItemGroup>
+   <Target Name="CheckKuroakiRuntime" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(KuroakiRuntimeDir)/KuroakiGimmick.dll')">
+     <Error Text="Build the KuroakiGimmick managed runtime first or pass -p:KuroakiRuntimeDir=/path/to/its/build." />

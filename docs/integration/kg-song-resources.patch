@@ -1,0 +1,262 @@
+--- a/src/Core/Projects/SongFiles.cs
++++ b/src/Core/Projects/SongFiles.cs
+@@ -14,12 +14,16 @@
+     /// <summary>从文件名取难度标识；前导下划线形式取第一段，例如 _ENCORE_x 得到 ENCORE。</summary>
+     /// <param name="file">谱面文件名。</param>
+     /// <returns>从文件名解析出的难度键。</returns>
+-    public static string Difficulty(string file)
+-    {
+-        string name = Path.GetFileNameWithoutExtension(file);
+-        return name.StartsWith('_') ? name.TrimStart('_').Split('_')[0] : name;
+-    }
++    public static string Difficulty(string file) => KenomaGMK.Core.SongResources.Difficulty(file);
+ 
++    internal static KenomaGMK.Core.SongResources Resources(ViewerProject p) =>
++        new(p.Chart, p.Gimmick, p.Images, p.Jacket)
++        {
++            ImagePathsRelativeToVsp = p.ImagePathsRelativeToVsp,
++            TextFiles = p.TextFiles,
++            WindowMotion = p.WindowMotion,
++            ConfigOverride = p.CgmkConfigOverride
++        };
+     /// <summary>歌曲目录：取谱面、VSM、VSP、jacket 中第一个已知路径的所在目录，同目录关联都以它为基准。</summary>
+     /// <param name="p">当前工程的路径与呈现配置。</param>
+     /// <returns>工程对应的歌曲根目录，无可用路径时为 null。</returns>
+@@ -28,21 +32,8 @@
+     /// <param name="dir">候选文件的父目录。</param>
+     /// <param name="names">按优先级排列的文件名。</param>
+     /// <returns>首个存在的文件路径，无匹配时为 null。</returns>
+-    public static string? Existing(string dir, params string[] names)
+-    {
+-        var exact = names.Select(n => Path.Combine(dir, n)).FirstOrDefault(File.Exists);
+-        if (exact != null)
+-        {
+-            return exact;
+-        }
+-        if (!Directory.Exists(dir))
+-        {
+-            return null;
+-        }
+-        var files = Directory.EnumerateFiles(dir).Order(StringComparer.Ordinal).ToArray();
+-        return names.Select(n => files.FirstOrDefault(f => Path.GetFileName(f).Equals(n,
+-            StringComparison.OrdinalIgnoreCase))).FirstOrDefault(f => f != null);
+-    }
++    public static string? Existing(string dir, params string[] names) =>
++        KenomaGMK.Core.SongResources.Existing(dir, names);
+ 
+     /// <summary>
+     /// 把谱面/VSM/VSP 路径、歌曲信息文件或歌曲目录展开成工程；目录形式按固定难度候选顺序挑选，不依赖文件系统枚举顺序。
+@@ -76,9 +67,10 @@
+         {
+             Title = new DirectoryInfo(dir).Name + " / " + difficulty
+         };
+-        p.Chart = ext is ".vsb" or ".vsc" ? path : Existing(dir, difficulty + ".vsb", difficulty + ".vsc");
+-        p.Gimmick = ext == ".vsm" ? path : Existing(dir, difficulty + ".vsm", "GLOBAL.vsm");
+-        p.Images = ext == ".vsp" ? path : null;
++        var resources = KenomaGMK.Core.SongResources.FromFile(path);
++        p.Chart = resources.Chart;
++        p.Gimmick = resources.Gimmick;
++        p.Images = resources.Images;
+         p.Notes = true;
+         // 即使 VSM 还没有对应的音符，轨道本身也应当可以查看。
+         // BACKSTAGE 的音频与封面由 enc_data 明确指定，必须先于同目录候选顺序生效：
+@@ -183,29 +175,13 @@
+         return matches.Length == 1 ? matches[0] : null;
+     }
+ 
+-    // 未保存的配置与显式附加配置优先于歌曲目录发现结果；独立窗口文档只覆盖自身的键。
+-    static JsonNode? ConfigValue(ViewerProject p, string name)
+-    {
+-        var config = p.CgmkConfigOverride;
+-        if (config == null && p.WindowMotion != null)
+-            config = JsonNode.Parse(File.ReadAllText(p.WindowMotion)) as JsonObject
+-                ?? throw new InvalidDataException("Expected a cgmk config object.");
+-        if (config != null && (config.ContainsKey(name) || config["format"]?.ToString() != "ExtCustomGimmick.WindowMovement"))
+-            return config[name];
+-        string? root = Root(p);
+-        if (root == null) return null;
+-        string? path = Existing(root, Difficulty(p.Chart ?? p.Gimmick ?? p.Images ?? p.Jacket!) + "_cgmk_config.json", "cgmk_config.json");
+-        return path == null ? null : (JsonNode.Parse(File.ReadAllText(path)) as JsonObject
+-            ?? throw new InvalidDataException("Expected a cgmk config object."))[name];
+-    }
+-
+     /// <summary>按编辑快照、显式配置、难度/共用配置的优先级取布尔值；缺失或类型错误时使用默认值。</summary>
+     /// <param name="p">当前工程的路径与呈现配置。</param>
+     /// <param name="name">配置项键。</param>
+     /// <param name="fallback">缺少该配置项时使用的回退值。</param>
+     /// <returns>解析的布尔值或回退值。</returns>
+     public static bool Config(ViewerProject p, string name, bool fallback = true) =>
+-        ConfigValue(p, name) is JsonValue value && value.TryGetValue<bool>(out bool result) ? result : fallback;
++        Resources(p).Config(name, fallback);
+ 
+     /// <summary>同上，取字符串项。</summary>
+     /// <param name="p">当前工程的路径与呈现配置。</param>
+@@ -213,6 +189,6 @@
+     /// <param name="fallback">缺少该配置项时使用的回退值。</param>
+     /// <returns>读取的字符串或回退文本。</returns>
+     public static string ConfigString(ViewerProject p, string name, string fallback) =>
+-        ConfigValue(p, name) is JsonValue value && value.TryGetValue<string>(out string? result) ? result : fallback;
++        Resources(p).ConfigString(name, fallback);
+ }
+ 
+--- a/src/Core/Assets/CustomImages.cs
++++ b/src/Core/Assets/CustomImages.cs
+@@ -49,85 +49,20 @@
+     public static CustomImages Load(ViewerProject p, Chart chart, string? editedText = null, string? resourceRoot = null)
+     {
+         var result = new CustomImages();
+-        if (p.Chart == null && p.Gimmick == null && p.Images == null)
+-        {
+-            return result;
+-        }
+-        string basis = p.Chart ?? p.Gimmick ?? p.Images!;
+-        var root = System.IO.Path.GetDirectoryName(basis)!;
+-        if (p.Images != null)
+-        {
+-            result.Path = p.Images;
+-        }
+-        else
+-        {
+-            var difficulty = System.IO.Path.GetFileNameWithoutExtension(basis);
+-            // gimmick_output 的文件名可能是 _ENCORE_song；真实谱面名始终优先。
+-            if (p.Chart == null && difficulty.StartsWith('_'))
+-            {
+-                difficulty = difficulty.TrimStart('_').Split('_')[0];
+-            }
+-            result.Path = new[]
+-            {
+-                difficulty + ".vsp",
+-                "GLOBAL.vsp"
+-            }.Select(x => System.IO.Path.Combine(root, x)).FirstOrDefault(File.Exists);
+-        }
+-        if (result.Path == null && editedText != null) result.Path = System.IO.Path.Combine(root, System.IO.Path.GetFileNameWithoutExtension(basis) + ".vsp");
+-        if (result.Path == null)
+-        {
+-            return result;
+-        }
+-        result.Path = System.IO.Path.GetFullPath(result.Path);
+-        // 素材路径相对谱面目录解析，即使 .vsp 是单独附加的也一样。
+-        if (p.Chart == null || p.ImagePathsRelativeToVsp)
+-        {
+-            root = System.IO.Path.GetDirectoryName(result.Path)!;
+-        }
+-        if (resourceRoot != null) root = System.IO.Path.GetFullPath(resourceRoot);
+         var parsed = new KenomaGMK.Core.Chart();
+         parsed.ImageNames.UnionWith(chart.ImageNames);
+-        try
+-        {
+-            long bytes = editedText != null ? System.Text.Encoding.UTF8.GetByteCount(editedText) : new FileInfo(result.Path).Length;
+-            if (ChartLoadLimits.Exceeds(bytes, 16 * 1024 * 1024)) throw new InvalidDataException("VSP exceeds 16 MiB.");
+-            IEnumerable<string> lines = editedText == null ? File.ReadLines(result.Path) :
+-                editedText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+-            var declarations = KenomaGMK.Core.VspImages.Read(result.Path, root, lines, parsed, ReadSize,
+-                ChartLoadLimits.CountLimit(4096), ChartLoadLimits.CountLimit(16384),
+-                ChartLoadLimits.Unlimited ? long.MaxValue : 64L * 1024 * 1024);
+-            foreach (var (key, asset) in declarations.Files)
+-                result.Files.Add(key, new(asset.Path, asset.Width, asset.Height));
+-            foreach (var item in declarations.Items)
+-                result.Items.Add(new(item.Id, item.Layer, item.LayerPriority, item.Priority, item.Order,
+-                    result.Files[item.Asset.Path], item.Frames, item.Width, item.Height, item.Lane));
+-            chart.ImageNames.UnionWith(parsed.ImageNames);
+-            foreach (var d in parsed.Diagnostics) chart.Diagnostics.Add(new(d.Source, d.Line, d.Message, d.Error));
+-        }
+-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+-        {
+-            chart.Diagnostics.Add(new(result.Path, 0, ex.Message, true));
+-        }
+-
+-        // 图像格式解码和文件预算由宿主承担；引擎只需要源尺寸来验证帧带与逻辑尺寸。
+-        static (int Width, int Height) ReadSize(string path)
+-        {
+-            if (!File.Exists(path)) throw new FileNotFoundException("Missing image: " + path);
+-            if (ChartLoadLimits.Exceeds(new FileInfo(path).Length, 64 * 1024 * 1024))
+-                throw new InvalidDataException("Image exceeds 64 MiB: " + path);
+-            using var stream = File.OpenRead(path);
+-            var info = ImageInfo.FromStream(stream) ?? throw new InvalidDataException("Unsupported or corrupt image: " + path);
+-            return (info.Width, info.Height);
+-        }
+-
+-        if (new[]
+-        {
+-            "GLOBAL.vsv",
+-            System.IO.Path.GetFileNameWithoutExtension(basis) + ".vsv"
+-        }.Any(x => File.Exists(System.IO.Path.Combine(root, x))))
+-        {
+-            chart.Diagnostics.Add(new("images", 0, "VSV scroll warps are not implemented; image time offsets use unwarped chart time."));
+-        }
++        var declarations = SongFiles.Resources(p).LoadImages(parsed, static stream =>
++            ImageInfo.FromStream(stream) is { } info ? (info.Width, info.Height) : null,
++            ChartLoadLimits.Unlimited, editedText, resourceRoot);
++        if (declarations == null) return result;
++        result.Path = declarations.Path;
++        foreach (var (key, asset) in declarations.Files)
++            result.Files.Add(key, new(asset.Path, asset.Width, asset.Height));
++        foreach (var item in declarations.Items)
++            result.Items.Add(new(item.Id, item.Layer, item.LayerPriority, item.Priority, item.Order,
++                result.Files[item.Asset.Path], item.Frames, item.Width, item.Height, item.Lane));
++        chart.ImageNames.UnionWith(parsed.ImageNames);
++        foreach (var d in parsed.Diagnostics) chart.Diagnostics.Add(new(d.Source, d.Line, d.Message, d.Error));
+         return result;
+     }
+ 
+--- a/src/Core/Assets/CustomText.cs
++++ b/src/Core/Assets/CustomText.cs
+@@ -43,52 +43,12 @@
+     public static CustomText Load(ViewerProject p, Chart chart, IReadOnlyDictionary<string, string>? edited = null, bool? enabled = null)
+     {
+         var result = new CustomText();
+-        string? root = SongFiles.Root(p);
+-        if (root == null)
+-        {
+-            return result;
+-        }
+-        try
+-        {
+-            if (!(enabled ?? SongFiles.Config(p, "ENABLE_TEXT")))
+-            {
+-                return result;
+-            }
+-        }
+-        catch (System.Text.Json.JsonException ex)
+-        {
+-            chart.Diagnostics.Add(new("config", 0, "Invalid custom configuration: " + ex.Message, true));
+-        }
+-        string difficulty = SongFiles.Difficulty(p.Chart ?? p.Gimmick ?? p.Images!);
+-        string legacy = SongFiles.Existing(root, difficulty + "_text.txt") ?? System.IO.Path.Combine(root, difficulty + "_text.txt"),
+-            prefix = difficulty + "_text_";
+-        var paths = File.Exists(legacy) ? new[]
+-        {
+-            legacy
+-        } : Directory.EnumerateFiles(root).Where(f => Path.GetFileName(f).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+-            && Path.GetExtension(f).Equals(".txt", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal).ToArray();
+-        var sources = edited != null ? edited.Select(x => (Id: x.Key, Path: "editor-text:" + x.Key, Body: (string?)x.Value)) :
+-            p.TextFiles != null ? p.TextFiles.Select(x => (Id: x.Key, Path: x.Value, Body: (string?)null)) :
+-            paths.Select(path => (Id: path == legacy ? "" : System.IO.Path.GetFileNameWithoutExtension(path)[prefix.Length..], Path: path, Body: (string?)null));
+-        foreach (var source in sources.Take(ChartLoadLimits.CountLimit(4096)))
+-        {
+-            string id = source.Id, path = source.Path;
+-            if (source.Body == null && !File.Exists(path))
+-            {
+-                chart.Diagnostics.Add(new(path, 0, "Text file is missing.", true));
+-                continue;
+-            }
+-            if (ChartLoadLimits.Exceeds(source.Body == null ? new FileInfo(path).Length : System.Text.Encoding.UTF8.GetByteCount(source.Body), 4 * 1024 * 1024))
+-            {
+-                chart.Diagnostics.Add(new(path, 0, "Text file exceeds 4 MiB.", true));
+-                continue;
+-            }
+-            string body = source.Body ?? File.ReadAllText(path);
+-            var cues = SharedCues.Parse(body, path, static (beat, text) => new Cue(beat, text),
+-                d => chart.Diagnostics.Add(new(d.Source, d.Line, d.Message, d.Error)));
+-            result.Tracks.Add(new(id, path, cues, body));
+-            chart.TextNames.Add(id);
+-        }
++        var parsed = new KenomaGMK.Core.Chart();
++        var tracks = SongFiles.Resources(p).LoadTexts(parsed, static (beat, text) => new Cue(beat, text),
++            ChartLoadLimits.Unlimited, edited, enabled);
++        foreach (var track in tracks) result.Tracks.Add(new(track.Id, track.Path, track.Cues, track.SourceText));
++        chart.TextNames.UnionWith(parsed.TextNames);
++        foreach (var d in parsed.Diagnostics) chart.Diagnostics.Add(new(d.Source, d.Line, d.Message, d.Error));
+         return result;
+     }
+ 

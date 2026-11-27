@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../KenomaGMK.Core/KenomaGMK.Core.csproj" />
+  </ItemGroup>
+  <Import Project="KenomaNative.targets" />
+  <ItemGroup Condition="'$(KenomaMotionLibrary)' != ''">
+    <Content Include="$(KenomaMotionLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,116 @@
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectModels.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectModels.cs
+@@ -3,14 +3,6 @@
+ using System.Text.Json.Serialization;
+ namespace NullifiedVS.RhythmRendering;
+ 
+-public sealed record ProxyEffectFrame(int Index,Matrix3x2 Transform,Vector4 SourceRect,float Alpha,
+-    Vector3 WaveX,Vector3 WaveY,Vector4 MaskStart,Vector4 MaskFade);
+-public sealed record NativeSpriteCommand(string Sprite,Vector2 Position,Vector2 Scale,float Angle,float Alpha,
+-    int Frame,uint ColorBgr,string Stage,int Depth,int SortOrder,bool NotesOnly)
+-{ public NativeShaderPass? Effect {get;init;} public bool StretchToScreen {get;init;} public Vector4? Clip {get;init;} public int DrawOrder {get;init;}
+-  public Vector2? EffectSurfaceSize {get;init;} public bool TintAfterShader {get;init;} public bool EffectOpaqueBlack {get;init;} }
+-public sealed record NativeRoomLayerFrame(string Name,string? Sprite,int Depth,Vector2 Offset,float Alpha,
+-    int Frame,uint ColorBgr,bool Stretch,bool TileHorizontal,bool TileVertical,bool FilterOnly,NativeShaderPass? Effect);
+ public sealed record NativeSkinFrame(string Name,bool HideTimingBumpers)
+ {
+     public string Chip=>Name switch{"stargazers"=>"sp_note_chip_stargazers","stopmotion"=>"sp_note_chip_stopmotion","extendnova"=>"sp_note_chip_extendnova",_=>"sp_note_chip_normal"};
+@@ -22,34 +14,24 @@
+     public string TimingBumper=>Name=="stargazers"?"sp_note_bumper_timing_stargazers":HideTimingBumpers||Name=="stopmotion"?"sp_empty":"sp_note_bumper_timing_normal";
+     public string BumperMine=>Name is "stargazers" or "stopmotion"?"sp_empty":"sp_note_bumper_mine_normal";
+ }
+-public sealed record NativeCustomImage(string File,int Width,int Height,int Frames,int Frame,Matrix3x2 Matrix,uint Rgb,float Alpha,double Priority);
+ public sealed record NativeEffectEvent(string Name,double TimeMs,double DurationMs,double From,double Value,int EaseId,int SourceOrder);
+ public sealed record NativeSkinBlendFrame(double Alpha,bool Active,bool Direct);
+ public sealed record NativeEffectFrame(double TimeMs,double Beat,bool ApplyProxies,bool ProxyMode00,
+     IReadOnlyList<ProxyEffectFrame> Proxies,IReadOnlyDictionary<string,double> Globals,
+     IReadOnlyList<NativeSpriteCommand> Sprites,IReadOnlyList<string> Unimplemented)
++    : SceneFrame(TimeMs, Beat, ApplyProxies, ProxyMode00, Proxies, Globals, Sprites, Unimplemented)
+ {
+     public NativeRenderPolicy Policy {get;init;}=new();
+-    public IReadOnlyList<NativeRoomLayerFrame> RoomLayers {get;init;}=[];
+-    public IReadOnlyList<NativeShaderPass> PostPasses {get;init;}=[];
+-    public IReadOnlyList<NativeShaderPass> CompositePasses {get;init;}=[];
+-    public NativeShaderPass? DesktopWindowShader {get;init;}
+-    public bool CompositeEnabled {get;init;}=true;
+     public NativeCheckerFrame? Checker {get;init;}
+     public NativeInterludeFrame? Interlude {get;init;}
+     public NativeSkinFrame Skin {get;init;}=new("normal",false);
+     public NativeSkinBlendFrame PartialSkinBlend {get;init;}=new(0,false,false);
+     public IReadOnlyList<NativeEffectEvent> Events {get;init;}=[];
+-    public IReadOnlyList<NativeRectCommand> Rectangles {get;init;}=[];
+-    public IReadOnlyList<NativeLineCommand> Lines {get;init;}=[];
+-    public IReadOnlyList<NativeCustomImage> CustomImages {get;init;}=[];
+-    public IReadOnlyList<NativeTextCommand> Text {get;init;}=[];
+     public IReadOnlyList<NativeSceneAction> SceneActions {get;init;}=[];
+     public IReadOnlyList<NativeAudioCue> AudioCues {get;init;}=[];
+     public IReadOnlyList<NativeMusicFade> MusicFades {get;init;}=[];
+     public IReadOnlyList<NativeSongSeek> SongSeeks {get;init;}=[];
+     public IReadOnlyList<NativeParticleBurst> ParticleBursts {get;init;}=[];
+-    public IReadOnlyList<NativeSurfaceCommand> Surfaces {get;init;}=[];
+     public double Value(string name,double fallback=0)=>Globals.GetValueOrDefault(name,fallback);
+     public float HallOfMirrors=>(float)Value("hom");
+     public float UiAlpha=>(float)Value("uialpha",1);
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectCommands.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectCommands.cs
+@@ -1,12 +1,7 @@
+ using System.Numerics;
+ namespace NullifiedVS.RhythmRendering;
+ public sealed record NativeStoryContext(string PlayerName,int StoryProgress=0,string SelectedTitle="");
+-public sealed record NativeRectCommand(Vector4 Rect,uint ColorBgr,float Alpha,string Stage){public int DrawOrder {get;init;} public Matrix3x2? Transform {get;init;}}
+-public sealed record NativeLineCommand(Vector2 Start,Vector2 End,float Width,uint ColorBgr,float Alpha,string Stage,string Blend="alpha"){public int DrawOrder {get;init;}}
+-public sealed record NativeTextCommand(string Text,float X,float Y,string Font,float Scale,uint ColorBgr,float Alpha,int Align,string Stage)
+-{public float WrapWidth {get;init;} public float LineHeight {get;init;}=10;public int DrawOrder {get;init;} public Matrix3x2? Transform {get;init;} public uint? BottomColorBgr {get;init;} public bool Outline {get;init;}}
+ public sealed record NativeCheckerFrame(string Sprite,int Generation,float Alpha,uint ColorBgr,int Mode);
+-public sealed record NativeSurfaceCommand(string Source,Matrix3x2 Transform,Vector4 SourceRect,float Alpha,string Stage){public int DrawOrder {get;init;}}
+ public sealed record NativeSceneAction(double TimeMs,NativePortraitAction Action);
+ public sealed class NativePortraitAction
+ {
+--- a/src/NullifiedVS/RhythmRendering/NativeShaderPass.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeShaderPass.cs
+@@ -1,3 +1 @@
+-namespace NullifiedVS.RhythmRendering;
+-public sealed record NativeShaderPass(string Shader,IReadOnlyDictionary<string,double[]> Uniforms,
+-    IReadOnlyDictionary<string,string> Samplers,IReadOnlyList<string> LinearSamplers,IReadOnlyList<string> ClampSamplers);
++global using KenomaGMK.Graphics.Scene;
+--- a/src/NullifiedVS/Graphics/GameplayEffectVerification.cs
++++ b/src/NullifiedVS/Graphics/GameplayEffectVerification.cs
+@@ -39,10 +39,10 @@
+         renderer.Render(red,Quad(2,2,6,6,new(0,1,0,1)),effects:new(){Contrast=0});
+         var gray=Capture("colourise-gui");Near(Pixel(gray,160,90),new(76,76,76),"source FX_contrast=0 produces YUV grayscale");
+         Near(Pixel(gray,4,4),new(0,255,0),"GUI remains after the world post-processing pass");
+-        var native=new NullifiedVS.RhythmRendering.NativeShaderPass("shader_unraveling_main",new Dictionary<string,double[]>{["time"]=[0],["uGrayAmp"]=[0]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
++        var native=new KenomaGMK.Graphics.Scene.NativeShaderPass("shader_unraveling_main",new Dictionary<string,double[]>{["time"]=[0],["uGrayAmp"]=[0]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
+         renderer.Render(red,empty,effects:new(){PostPasses=[native]});
+         Near(Pixel(Capture("native-unraveling-neutral"),160,90),new(255,0,0),"compiled original Unraveling main shader consumes typed uniform slots and scene texture");
+-        var colorise=new NullifiedVS.RhythmRendering.NativeShaderPass("_filter_colourise_shader",new Dictionary<string,double[]>{["g_Intensity"]=[1],["g_TintCol"]=[1,1,1,1]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
++        var colorise=new KenomaGMK.Graphics.Scene.NativeShaderPass("_filter_colourise_shader",new Dictionary<string,double[]>{["g_Intensity"]=[1],["g_TintCol"]=[1,1,1,1]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
+         var isolated=Quad(100,50,100,80,new(1,0,0,.5f)).Concat(Quad(140,80,10,10,new(0,1,0,1))).ToArray();
+         renderer.Render(isolated,empty,backgroundVertices:Quad(0,0,320,180,new(0,0,1,1)),effects:new(){SceneFilters=[new(0,6,colorise,true,false)]});
+         var layer=Capture("isolated-filter-premultiplied");Near(Pixel(layer,110,60),new(38,38,166),"isolated sprite filter preserves premultiplied alpha over the untouched backdrop");
+@@ -115,14 +115,14 @@
+         for(int y=0;y<4;y++)for(int x=0;x<4;x++){int at=(y*4+x)*4;colors[x].CopyTo(stripes,at);stripes[at+3]=255;}
+         renderer.UpdateAtlasRegion(scratchX,scratchY,4,4,stripes);
+         renderer.EffectSpriteRegions=new Dictionary<string,Vector4>(renderer.EffectSpriteRegions){["fixture-shader-noise"]=renderer.EffectNoise.UnderwaterPixels};
+-        var spriteShift=new NullifiedVS.RhythmRendering.NativeShaderPass("shader_marenol_main",new Dictionary<string,double[]>{["sinm"]=[0,1,0],["cosm"]=[0,1,0],["tanm"]=[0,1,0],["move"]=[.25,0]},
++        var spriteShift=new KenomaGMK.Graphics.Scene.NativeShaderPass("shader_marenol_main",new Dictionary<string,double[]>{["sinm"]=[0,1,0],["cosm"]=[0,1,0],["tanm"]=[0,1,0],["move"]=[.25,0]},
+             new Dictionary<string,string>{["samplerRandom"]="fixture-shader-noise"},Array.Empty<string>(),Array.Empty<string>());
+         var cg=new GpuSpriteEffect(0,spriteShift,new(scratchX,scratchY,4,4),new(0,0,4,4),new(4,4),Matrix3x2.CreateScale(10)*Matrix3x2.CreateTranslation(100,50),new(.2f,.2f,.2f,.5f),Gui:true);
+         renderer.Render(Quad(0,0,320,180,new(0,0,1,1)),empty,effects:new(){SpriteEffects=[cg]});
+         var cgFull=Capture("cg-local-uv");Near(Pixel(cgFull,105,55),new(0,255,0),"CG shader samples shifted original sprite-local UV and retains a shader that ignores vertex tint");
+         renderer.Render(Quad(0,0,320,180,new(0,0,1,1)),empty,effects:new(){SpriteEffects=[cg with{Transform=Matrix3x2.CreateScale(5,10)*Matrix3x2.CreateTranslation(100,50)}]});
+         Near(Pixel(Capture("cg-local-uv-scaled"),102,55),new(0,255,0),"cgScale changes final geometry without moving the shader into screen UV space");
+-        var spriteColor=new NullifiedVS.RhythmRendering.NativeShaderPass("_filter_contrast_shader",new Dictionary<string,double[]>{["g_ContrastIntensity"]=[1],["g_ContrastBrightness"]=[1]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
++        var spriteColor=new KenomaGMK.Graphics.Scene.NativeShaderPass("_filter_contrast_shader",new Dictionary<string,double[]>{["g_ContrastIntensity"]=[1],["g_ContrastBrightness"]=[1]},new Dictionary<string,string>(),Array.Empty<string>(),Array.Empty<string>());
+         renderer.Render(Quad(0,0,320,180,new(0,0,1,1)),empty,effects:new(){SpriteEffects=[cg with{Pass=spriteColor,Tint=new(1,1,1,.5f)}]});
+         Near(Pixel(Capture("cg-vertex-color"),105,55),new(128,0,127),"CG shader that consumes vertex alpha blends it exactly once");
+         renderer.Render(Quad(0,0,320,180,new(0,0,1,1)),empty,effects:new(){SpriteEffects=[cg with{Pass=spriteColor,Tint=Vector4.One,SpriteSize=new(8,4),TargetRect=new(2,0,4,4),Transform=Matrix3x2.CreateScale(5,10)*Matrix3x2.CreateTranslation(100,50)}]});
+@@ -145,7 +145,7 @@
+         renderer.Render(pattern,empty,effects:new(){Seconds=2.25f,ChromaDistortion=25});var chroma=Capture("original-noise-chroma");
+         Check(!plain.Data.SequenceEqual(chroma.Data),"original underwater noise drives RGB channel displacement");
+         renderer.EffectSpriteRegions=new Dictionary<string,Vector4>(renderer.EffectSpriteRegions){["fixture-original-underwater"]=renderer.EffectNoise.UnderwaterPixels};
+-        var nativeWater=new NullifiedVS.RhythmRendering.NativeShaderPass("_filter_underwater_shader",
++        var nativeWater=new KenomaGMK.Graphics.Scene.NativeShaderPass("_filter_underwater_shader",
+             new Dictionary<string,double[]>{["g_Distort1Scale"]=[20,20],["g_Distort2Scale"]=[60,35],["g_Distort2Speed"]=[.046*2.25],
+                 ["g_Distort2Amount"]=[25],["g_ChromaSpreadAmount"]=[3],["g_TintCol"]=[1,1,1,1]},
+             new Dictionary<string,string>{["g_DistortTexture"]="fixture-original-underwater"},["g_DistortTexture"],Array.Empty<string>());

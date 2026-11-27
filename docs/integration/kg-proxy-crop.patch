@@ -1,0 +1,32 @@
+--- a/src/Graphics/Scene/ProxyGeometry.cs
++++ b/src/Graphics/Scene/ProxyGeometry.cs
+@@ -74,17 +74,8 @@
+         double y = M("pry") + M("pryb") + M("pryc") + M("pryd");
+         float angle = (float)((M("prrz") + M("prrzb")) * timeline.Get("rotdir", time));
+         if (mode00) angle = (float)(M("prrz") + M("prrzb"));
+-        float left = 113 - (float)M("shxa"), right = 208 + (float)M("shxa"), top = 0, bottom = 165;
+-        if (!mode00 && (!ProxyCropDefaults.Matches(M("prct"), .08) || M("prcb") != 0))
+-        {
+-            top = (float)(180 * M("prcb") - 1);
+-            bottom = (float)(180 - Math.Ceiling(180 * M("prct")));
+-        }
+-        if (!mode00 && (!ProxyCropDefaults.Matches(M("prcl"), .35) || !ProxyCropDefaults.Matches(M("prcr"), .35)))
+-        {
+-            left = (float)M("prcl");
+-            right = (float)M("prcr");
+-        }
++        var crop = KenomaGMK.Graphics.ProxyCrop.Sample(mode00, M("shxa"), M("prct"), M("prcb"), M("prcl"), M("prcr"));
++        float left = crop.Left, right = crop.Right, top = crop.Top, bottom = crop.Bottom;
+         var origin = new Vector2(custom ? 160 - (float)M("shxa") : 160, 82);
+         var affine = Matrix3x2.CreateTranslation(-origin) * Matrix3x2.CreateScale((float)sx, (float)sy) *
+             Matrix3x2.CreateRotation((custom ? angle : -angle) * MathF.PI / 180) *
+--- a/KuroakiGimmick.csproj
++++ b/KuroakiGimmick.csproj
+@@ -326,4 +326,7 @@
+ 
+   </Target>
+ 
++  <ItemGroup>
++    <ProjectReference Include="ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
++  </ItemGroup>
+ </Project>

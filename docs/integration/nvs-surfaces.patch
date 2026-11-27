@@ -1,0 +1,53 @@
+--- a/src/NullifiedVS/Graphics/GpuRenderer.Composite.cs
++++ b/src/NullifiedVS/Graphics/GpuRenderer.Composite.cs
+@@ -3,26 +3,27 @@
+ 
+ public unsafe sealed partial class GpuRenderer
+ {
+-    nint nativeCompositeApplication,drawableCompositeInput,drawableFxA,drawableFxB;
+-    nint drawableGlowA,drawableGlowB,drawableGlowAccA,drawableGlowAccB;
+-    int drawableEffectWidth,drawableEffectHeight;
++    nint nativeCompositeApplication;
++    KenomaGMK.SDL3.SurfaceGroup<KenomaGMK.SDL3.Texture2D>? drawableTargets;
++    nint drawableCompositeInput => drawableTargets![0].Handle;
++    nint drawableFxA => drawableTargets![1].Handle;
++    nint drawableFxB => drawableTargets![2].Handle;
++    int drawableEffectWidth => drawableTargets!.Width;
++    int drawableEffectHeight => drawableTargets!.Height;
++
+     void EnsureDrawableEffects(int width,int height)
+     {
+-        if(width==drawableEffectWidth&&height==drawableEffectHeight)return;
+-        foreach(nint t in new[]{drawableCompositeInput,drawableFxA,drawableFxB,drawableGlowA,drawableGlowB,drawableGlowAccA,drawableGlowAccB})if(t!=0)SDL_ReleaseGPUTexture(device,t);
+-        drawableCompositeInput=CreateTexture((uint)width,(uint)height,true);drawableFxA=CreateTexture((uint)width,(uint)height,true);drawableFxB=CreateTexture((uint)width,(uint)height,true);
+-        drawableGlowA=drawableGlowB=drawableGlowAccA=drawableGlowAccB=0;
+-        drawableEffectWidth=width;drawableEffectHeight=height;
++        drawableTargets ??= new((w,h) => new(device,w,h,(uint)ColorFormat,true), t => t.Dispose());
++        drawableTargets.Ensure(width,height,3);
+     }
+     nint ApplyDrawableGlow(nint command,nint input,float intensity,float radius,int quality,float gamma)
+     {
+         if(intensity<=0)return input;
+-        if(drawableGlowA==0)
+-        {
+-            drawableGlowA=CreateTexture((uint)drawableEffectWidth,(uint)drawableEffectHeight,true);drawableGlowB=CreateTexture((uint)drawableEffectWidth,(uint)drawableEffectHeight,true);
+-            drawableGlowAccA=CreateTexture((uint)drawableEffectWidth,(uint)drawableEffectHeight,true);drawableGlowAccB=CreateTexture((uint)drawableEffectWidth,(uint)drawableEffectHeight,true);
+-        }
+-        return ApplyGlowTargets(command,input,intensity,radius,quality,gamma,drawableGlowA,drawableGlowB,drawableGlowAccA,drawableGlowAccB);
++        // 同尺寸只补四个 glow 槽，保留正在作为输入/输出的前三个附件。
++        var targets=drawableTargets!;
++        targets.Ensure(targets.Width,targets.Height,7);
++        return ApplyGlowTargets(command,input,intensity,radius,quality,gamma,
++            targets[3].Handle,targets[4].Handle,targets[5].Handle,targets[6].Handle);
+     }
+     void DrawAfterGuiComposite(nint command,SDL_Rect content,GpuGameplayEffects effects)
+     {
+@@ -50,6 +51,7 @@
+     }
+     void DisposeComposites()
+     {
+-        foreach(nint t in new[]{nativeCompositeApplication,drawableCompositeInput,drawableFxA,drawableFxB,drawableGlowA,drawableGlowB,drawableGlowAccA,drawableGlowAccB})if(t!=0)SDL_ReleaseGPUTexture(device,t);
++        drawableTargets?.Dispose();
++        if(nativeCompositeApplication!=0)SDL_ReleaseGPUTexture(device,nativeCompositeApplication);
+     }
+ }

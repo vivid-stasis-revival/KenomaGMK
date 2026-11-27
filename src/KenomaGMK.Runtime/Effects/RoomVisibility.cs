@@ -1,0 +1,29 @@
+namespace KenomaGMK.Runtime.Effects;
+
+/// <summary>声明式房间 FX 的开关。仅离散开关使用指定容差，连续 shader 参数由渲染端直接传入。</summary>
+public static class RoomVisibility
+{
+    /// <summary>比较门限并可接受极小的 tween 舍入误差。</summary>
+    public static bool Enabled(double value, double threshold = .5, double tolerance = 1e-9) =>
+        value > threshold || Math.Abs(value - threshold) <= tolerance;
+
+    /// <summary>按显式 mod、已知层名、初始可见状态的顺序决定是否合成。foregroundOnly 限制未识别的层只在负深度合成。</summary>
+    public static bool Active(string name, bool enabled, bool visible, int depth, string? visibilityMod,
+        bool customObject, bool nonBaseFx, bool nativeColors, bool foregroundOnly,
+        Func<string, double> mod, double tolerance = 1e-9)
+    {
+        if (!enabled) return false;
+        if (visibilityMod != null && !customObject) return Enabled(mod(visibilityMod), tolerance: tolerance);
+        return name switch
+        {
+            "FX_film" => Enabled(mod("fx_film"), tolerance: tolerance),
+            "FX_edge" => customObject && nonBaseFx ? Enabled(mod("fx_edge"), tolerance: tolerance) : visible,
+            "FX_chroma" or "FX_contrast" or "FX_glow" => visible,
+            "FX_red" => customObject ? nonBaseFx && Enabled(mod("fx_red"), tolerance: tolerance)
+                : nativeColors ? Enabled(mod("fx_red"), tolerance: tolerance) : visible,
+            "FX_hue" or "FX_underwater" => (!customObject || nonBaseFx) && visible,
+            "FX_posterize" => mod("fx_posterize_vis") != 0,
+            _ => (!foregroundOnly || depth < 0) && visible
+        };
+    }
+}

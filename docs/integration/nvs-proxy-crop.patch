@@ -1,0 +1,31 @@
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
+@@ -300,14 +300,11 @@
+         float scale=(float)(V("przm")*V("przmb")*V("przmc")),sx=scale*(float)(V("przx")*Math.Cos(V("prrx")*Math.PI/180)),sy=scale*(float)(V("przy")*Math.Cos(V("prry")*Math.PI/180));
+         float x=160+(float)(V("prx")+V("prxb")+V("prxc")+V("prxd")),y=82+(float)(V("pry")+V("pryb")+V("pryc")+V("pryd"));
+         float skew=(float)V("prsx"),angle=(float)((V("prrz")+V("prrzb"))*Math.PI/180);
+-        float left=113-(float)V("shxa"),right=208+(float)V("shxa"),top=0,bottom=165,originalLeft=left;
++        double waveAmplitude=V("shxa");
++        float originalLeft=113-(float)waveAmplitude;
+         bool oldMode=definition?.ProxyMode00??false;
+-        bool Default(double v,double sentinel)=>v==sentinel||v==(double)(float)sentinel;
+-        if(!oldMode)
+-        {
+-            if(!Default(V("prct"),.08)||V("prcb")!=0){top=(float)(180*V("prcb")-1);bottom=(float)(180-Math.Ceiling(180*V("prct")));}
+-            if(!Default(V("prcl"),.35)||!Default(V("prcr"),.35)){left=(float)V("prcl");right=(float)V("prcr");}
+-        }
++        var crop=KenomaGMK.Graphics.ProxyCrop.Sample(oldMode,waveAmplitude,V("prct"),V("prcb"),V("prcl"),V("prcr"));
++        float left=crop.Left,right=crop.Right,top=crop.Top,bottom=crop.Bottom;
+         Matrix3x2 matrix;
+         if(oldMode)
+             matrix=Matrix3x2.CreateTranslation(-(left+right)/2,-82.5f)*Matrix3x2.CreateScale(sx,sy)*Matrix3x2.CreateRotation(-angle)*Matrix3x2.CreateTranslation(x,y)*new Matrix3x2(1,0,skew,1,0,0);
+--- a/src/NullifiedVS/NullifiedVS.csproj
++++ b/src/NullifiedVS/NullifiedVS.csproj
+@@ -50,4 +50,7 @@
+     <Compile Include="obj/BuildInfo.g.cs" Visible="false" />
+   </ItemGroup>
+   <Import Project="../../integrations/KuroakiRuntime.props" />
++  <ItemGroup>
++    <ProjectReference Include="../../ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
++  </ItemGroup>
+ </Project>

@@ -1,0 +1,113 @@
+--- a/src/NullifiedVS/Gameplay/RhythmModels.cs
++++ b/src/NullifiedVS/Gameplay/RhythmModels.cs
+@@ -17,6 +17,8 @@
+ }
+ public sealed record RhythmOptions
+ {
++    /// <summary>为空时兼容旧桌面偏好，移动平台保持尺寸上限。</summary>
++    public bool? UnlimitedChartSize {get;init;}
+     public double TimingOffsetMs {get;init;}
+     public double VisualOffsetMs {get;init;}
+     public double GimmickOffsetMs {get;init;}
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
+@@ -10,6 +10,9 @@
+ {
+     public static readonly string[] GlobalModNames="unknown prx prxb prxc pry pryb pryc prsx pra przm przmb przx przy prrx prry prrz prrzb shxs shxp shxa shys shyp shya scrollspeed noterot velocity spinradius spiny spinx driven beat wave hom boost_distance boost_time yoffset notealp przmc prxd pryd prct prcb prcl prcr prvib shct shft shcb shfb shcl shfl shcr shfr scrollind0 scrollind1 scrollind2 scrollind3 scrollind4 scrollind5 scrollind6 drawdist pburstleft pburstright particlexpower particleypower uialpha fx_contrast fx_chroma_distort fx_film fx_glow fx_particleglow pburstspeed freeze drawuntil".Split(' ');
+     static readonly Dictionary<string,NativeObjectDefinition> Catalog=JsonSerializer.Deserialize<NativeObjectDefinition[]>(NativeEffectCatalogData.Json,new JsonSerializerOptions{PropertyNameCaseInsensitive=true})!.ToDictionary(d=>d.ObjectName);
++    // 编译进宿主的有序表与 KG 的 29 个对象清单逐项比对一致。
++    internal static IReadOnlyList<string> ExtraModsFor(string name) =>
++        Catalog.TryGetValue(name,out var definition) ? definition.ExtraMods : [];
+     sealed class Tween(VsbMod source,string name,double start,double duration)
+     {public VsbMod Source=source;public string Name=name;public double Start=start,Duration=duration,From;public bool Began;}
+     readonly RhythmSession session;readonly string difficulty;readonly double noteSpeed;
+--- a/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
++++ b/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
+@@ -11,7 +11,7 @@
+     internal K.Timeline Timeline {get;}
+     internal KenomaGMK.Core.VspImages Images {get;}
+     internal List<KenomaGMK.Core.SongTextTrack<KenomaGMK.Core.SongCue>> Texts {get;}
+-    internal K.Chart Chart {get;}
++    internal KenomaGMK.Core.Chart Chart {get;}
+ 
+     readonly KenomaGMK.Runtime.Particles.CustomStarTimeline stars;
+     KenomaGMK.Runtime.Skins.PartialSkinBlendState? skin;
+@@ -48,18 +48,20 @@
+             GameUiEnabled=false,RoomPreset="none",Profile="core",ScrollSpeed=scroll,
+             Bpm=session.BaseBpm>0?session.BaseBpm:120,OffsetMs=offset
+         };
++        bool unlimited = ChartSizePreference.Effective(session.Options.UnlimitedChartSize);
++        long binaryLimit = unlimited ? long.MaxValue : 128L * 1024 * 1024;
++        int eventLimit = unlimited ? int.MaxValue : 1_000_000;
+         Chart=session.Chart.SourcePath.EndsWith(".vsb",StringComparison.OrdinalIgnoreCase)
+-            ?K.VsbReader.Load(session.Chart.SourcePath):K.VscReader.Load(session.Chart.SourcePath);
+-        if(files.Gimmick!=null)K.VsmReader.ReplaceMods(Chart,files.Gimmick);
++            ? KenomaGMK.Core.VsbReader.Load(session.Chart.SourcePath,
++                name=>KenomaGMK.Core.VsbExtraMods.Resolve(name,files.Root,ChartSizePreference.GimmickDirectory,
++                    NativeEffectTimeline.ExtraModsFor,unlimited),binaryLimit,eventLimit)
++            : KenomaGMK.Core.VscReader.Load(session.Chart.SourcePath,binaryLimit);
++        if(files.Gimmick!=null)KenomaGMK.Core.VsmReader.ReplaceMods(Chart,files.Gimmick,
++            unlimited?long.MaxValue:64L*1024*1024,eventLimit);
+         Chart.ObjectName="obj_custom_gimmick";
+-        var resources=new KenomaGMK.Core.Chart();
+-        resources.ImageNames.UnionWith(Chart.ImageNames);
+-        Images=files.LoadImages(resources,static stream=>StbImageSharp.ImageInfo.FromStream(stream) is { } info
+-            ? (info.Width,info.Height) : null,K.ChartLoadLimits.Unlimited) ?? new();
+-        Texts=files.LoadTexts(resources,static (beat,text)=>new KenomaGMK.Core.SongCue(beat,text),K.ChartLoadLimits.Unlimited);
+-        Chart.ImageNames.UnionWith(resources.ImageNames);
+-        Chart.TextNames.UnionWith(resources.TextNames);
+-        foreach(var d in resources.Diagnostics)Chart.Diagnostics.Add(new(d.Source,d.Line,d.Message,d.Error));
++        Images=files.LoadImages(Chart,static stream=>StbImageSharp.ImageInfo.FromStream(stream) is { } info
++            ? (info.Width,info.Height) : null,unlimited) ?? new();
++        Texts=files.LoadTexts(Chart,static (beat,text)=>new KenomaGMK.Core.SongCue(beat,text),unlimited);
+         var ranges=Chart.PerFrame.ToArray();
+         Chart.PerFrame.Clear();
+         Timeline=new(Chart,timelineOptions,Math.Max(Chart.Duration,session.LastNoteMs/1000+2));
+--- /dev/null
++++ b/src/NullifiedVS/Gameplay/ChartSizePreference.cs
+@@ -0,0 +1,45 @@
++using System.Text.Json;
++
++namespace NullifiedVS.Gameplay;
++
++/// <summary>宿主可显式覆盖大小限制，桌面未指定时只读兼容旧设置的一项值。</summary>
++internal static class ChartSizePreference
++{
++    static readonly Lazy<bool> legacy = new(ReadLegacy);
++    internal static bool Effective(bool? preference) =>
++        !(OperatingSystem.IsIOS() || OperatingSystem.IsAndroid() || OperatingSystem.IsTvOS()) && (preference ?? legacy.Value);
++
++    static bool ReadLegacy()
++    {
++        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KuroakiGimmick","settings.json");
++        try
++        {
++            if (!File.Exists(path) || new FileInfo(path).Length > 4L * 1024 * 1024) return false;
++            using var document=JsonDocument.Parse(File.ReadAllText(path));
++            if (document.RootElement.ValueKind != JsonValueKind.Object) return false;
++            bool result=false;
++            foreach(var field in document.RootElement.EnumerateObject())
++                if(field.Name.Equals("UnlimitedChartSize",StringComparison.OrdinalIgnoreCase))
++                    result=field.Value.ValueKind==JsonValueKind.True;
++            return result;
++        }
++        catch(Exception e) when(e is IOException or JsonException or UnauthorizedAccessException) { return false; }
++    }
++
++    /// <summary>先取程序旁 Assets；macOS 外置资源包可放在 .app 旁边。</summary>
++    internal static string GimmickDirectory
++    {
++        get
++        {
++            string root=Path.Combine(AppContext.BaseDirectory,"Assets");
++            if(!Directory.Exists(root))
++                for(var directory=new DirectoryInfo(AppContext.BaseDirectory);directory!=null;directory=directory.Parent)
++                    if(directory.Name.EndsWith(".app",StringComparison.OrdinalIgnoreCase) && directory.Parent!=null)
++                    {
++                        root=Path.Combine(directory.Parent.FullName,"Assets");
++                        break;
++                    }
++            return Path.Combine(root,"Gimmicks");
++        }
++    }
++}

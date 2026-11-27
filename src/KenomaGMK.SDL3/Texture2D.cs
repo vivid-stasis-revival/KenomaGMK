@@ -1,0 +1,97 @@
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace KenomaGMK.SDL3;
+
+/// <summary>纹理关联的独占 sampler 选项；未提供时由宿主绑定其共享 sampler。</summary>
+/// <param name="Repeat">开启后采用重复寻址，否则钳制到边缘。</param>
+/// <param name="Linear">开启后采用线性缩放过滤，否则采用最近邻。</param>
+public readonly record struct TextureSampling(bool Repeat, bool Linear);
+
+/// <summary>借入 SDL 设备，独占单采样二维纹理及可选 sampler。在渲染线程使用并在设备销毁前释放。</summary>
+public sealed unsafe class Texture2D : IDisposable
+{
+    private readonly nint device;
+    /// <summary>二维纹理借用句柄，Dispose 后为零。</summary>
+    public nint Handle { get; private set; }
+    /// <summary>独占 sampler 的借用句柄，未请求或已释放时为零。</summary>
+    public nint Sampler { get; private set; }
+
+    /// <summary>只创建资源；像素上传、内容初始化、渲染通道和命令提交由宿主控制。</summary>
+    /// <param name="device">宿主创建的有效 SDL_GPUDevice。</param>
+    /// <param name="width">基础 mip 宽度，单位为像素。</param>
+    /// <param name="height">基础 mip 高度，单位为像素。</param>
+    /// <param name="format">SDL_GPUTextureFormat。双方的 RGBA8 UNORM 数值为 4。</param>
+    /// <param name="target">额外允许作为颜色附件，纹理始终允许采样。</param>
+    /// <param name="levels">包括基础级在内的 mip 总数。</param>
+    /// <param name="sampling">需要纹理自带 sampler 时提供。</param>
+    public Texture2D(nint device, int width, int height, uint format, bool target,
+        int levels = 1, TextureSampling? sampling = null)
+    {
+        if (device == 0) throw new ArgumentException("设备句柄必须有效。", nameof(device));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        ArgumentOutOfRangeException.ThrowIfZero(format);
+        if (levels < 1 || levels > 1 + BitOperations.Log2((uint)Math.Max(width, height)))
+            throw new ArgumentOutOfRangeException(nameof(levels));
+        this.device = device;
+        TextureInfo info = new()
+        {
+            Format = format, Usage = target ? 3u : 1u, Width = (uint)width, Height = (uint)height,
+            Layers = 1, Levels = (uint)levels
+        };
+        Handle = Check(SDL_CreateGPUTexture(device, &info));
+        if (sampling is not { } options) return;
+        try
+        {
+            uint filter = options.Linear ? 1u : 0u;
+            uint address = options.Repeat ? 0u : 2u;
+            SamplerInfo sampler = new()
+            {
+                MinFilter = filter, MagFilter = filter, MipmapMode = levels > 1 ? 1u : 0u,
+                AddressU = address, AddressV = address, AddressW = address, MaxLod = levels - 1
+            };
+            Sampler = Check(SDL_CreateGPUSampler(device, &sampler));
+        }
+        catch { Dispose(); throw; }
+    }
+
+    /// <summary>通知 SDL 回收自有资源；调用前宿主须清除尚未记录到命令缓冲的引用。</summary>
+    public void Dispose()
+    {
+        if (Sampler != 0) SDL_ReleaseGPUSampler(device, Sampler);
+        if (Handle != 0) SDL_ReleaseGPUTexture(device, Handle);
+        Handle = Sampler = 0;
+    }
+
+    private static nint Check(nint handle) => handle != 0 ? handle :
+        throw new InvalidOperationException(Marshal.PtrToStringUTF8(SDL_GetError()));
+
+    // SDL_gpu.h 定义的 C ABI。未使用的布尔值、属性与填充字节均置零。
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TextureInfo
+    {
+        internal uint Type, Format, Usage, Width, Height, Layers, Levels, Samples, Properties;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SamplerInfo
+    {
+        internal uint MinFilter, MagFilter, MipmapMode, AddressU, AddressV, AddressW;
+        internal float LodBias, MaxAnisotropy;
+        internal uint CompareOp;
+        internal float MinLod, MaxLod;
+        internal byte EnableAnisotropy, EnableCompare, Padding1, Padding2;
+        internal uint Properties;
+    }
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint SDL_CreateGPUTexture(nint device, TextureInfo* info);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint SDL_CreateGPUSampler(nint device, SamplerInfo* info);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SDL_ReleaseGPUTexture(nint device, nint texture);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SDL_ReleaseGPUSampler(nint device, nint sampler);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint SDL_GetError();
+}

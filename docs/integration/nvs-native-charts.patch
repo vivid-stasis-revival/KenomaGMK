@@ -1,0 +1,79 @@
+--- a/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
++++ b/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
+@@ -32,20 +32,18 @@
+     {
+         var files=KenomaGMK.Core.SongResources.FromFile(session.Chart.SourcePath);
+         bool unlimited = ChartSizePreference.Effective(session.Options.UnlimitedChartSize);
+-        long binaryLimit = unlimited ? long.MaxValue : 128L * 1024 * 1024;
+-        int eventLimit = unlimited ? int.MaxValue : 1_000_000;
++        var reader = new KenomaGMK.Native.ChartReader(ChartSizePreference.EngineMode, unlimited);
+         Chart=session.Chart.SourcePath.EndsWith(".vsb",StringComparison.OrdinalIgnoreCase)
+-            ? KenomaGMK.Core.VsbReader.Load(session.Chart.SourcePath,
++            ? reader.LoadVsb(session.Chart.SourcePath,
+                 name=>KenomaGMK.Core.VsbExtraMods.Resolve(name,files.Root,ChartSizePreference.GimmickDirectory,
+-                    NativeEffectTimeline.ExtraModsFor,unlimited),binaryLimit,eventLimit)
+-            : KenomaGMK.Core.VscReader.Load(session.Chart.SourcePath,binaryLimit);
+-        if(files.Gimmick!=null)KenomaGMK.Core.VsmReader.ReplaceMods(Chart,files.Gimmick,
+-            unlimited?long.MaxValue:64L*1024*1024,eventLimit);
++                    NativeEffectTimeline.ExtraModsFor,unlimited))
++            : reader.LoadVsc(session.Chart.SourcePath);
++        if(files.Gimmick!=null)reader.ReplaceMods(Chart,files.Gimmick);
+         Chart.ObjectName="obj_custom_gimmick";
+         Images=files.LoadImages(Chart,static stream=>StbImageSharp.ImageInfo.FromStream(stream) is { } info
+             ? (info.Width,info.Height) : null,unlimited) ?? new();
+         Texts=files.LoadTexts(Chart,static (beat,text)=>new KenomaGMK.Core.SongCue(beat,text),unlimited);
+-        var bpm=new KenomaGMK.Core.BpmMap(Chart,session.BaseBpm>0?session.BaseBpm:120,offset);
++        var bpm=reader.CreateBpm(Chart,session.BaseBpm>0?session.BaseBpm:120,offset);
+         Timeline=new(Chart.Mods,bpm,Chart.Proxies,scroll,Math.Max(Chart.Duration,session.LastNoteMs/1000+2),
+             files.Config,Chart.Diagnostics.Add);
+         var resourceRoot=Path.GetDirectoryName(ChartSizePreference.GimmickDirectory)!;
+--- a/src/NullifiedVS/Gameplay/ChartSizePreference.cs
++++ b/src/NullifiedVS/Gameplay/ChartSizePreference.cs
+@@ -5,25 +5,30 @@
+ /// <summary>宿主可显式覆盖大小限制，桌面未指定时只读兼容旧设置的一项值。</summary>
+ internal static class ChartSizePreference
+ {
+-    static readonly Lazy<bool> legacy = new(ReadLegacy);
++    static readonly Lazy<(bool Unlimited, bool Managed)> legacy = new(ReadLegacy);
++    internal static KenomaGMK.Native.ChartEngineMode EngineMode => KenomaGMK.Native.ChartReader.ParseMode(
++        Environment.GetEnvironmentVariable("KENOMA_CHART_ENGINE") ?? Environment.GetEnvironmentVariable("KG_RUST_ENGINE") ??
++        (legacy.Value.Managed ? "managed" : "auto"));
+     internal static bool Effective(bool? preference) =>
+-        !(OperatingSystem.IsIOS() || OperatingSystem.IsAndroid() || OperatingSystem.IsTvOS()) && (preference ?? legacy.Value);
++        !(OperatingSystem.IsIOS() || OperatingSystem.IsAndroid() || OperatingSystem.IsTvOS()) && (preference ?? legacy.Value.Unlimited);
+ 
+-    static bool ReadLegacy()
++    static (bool Unlimited, bool Managed) ReadLegacy()
+     {
+         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KuroakiGimmick","settings.json");
+         try
+         {
+-            if (!File.Exists(path) || new FileInfo(path).Length > 4L * 1024 * 1024) return false;
++            if (!File.Exists(path) || new FileInfo(path).Length > 4L * 1024 * 1024) return default;
+             using var document=JsonDocument.Parse(File.ReadAllText(path));
+-            if (document.RootElement.ValueKind != JsonValueKind.Object) return false;
+-            bool result=false;
++            if (document.RootElement.ValueKind != JsonValueKind.Object) return default;
++            bool result=false, managed=false;
+             foreach(var field in document.RootElement.EnumerateObject())
+                 if(field.Name.Equals("UnlimitedChartSize",StringComparison.OrdinalIgnoreCase))
+                     result=field.Value.ValueKind==JsonValueKind.True;
+-            return result;
++                else if(field.Name.Equals("CalculationEngine",StringComparison.OrdinalIgnoreCase))
++                    managed=field.Value.ValueKind==JsonValueKind.String && field.Value.GetString()=="compatibility";
++            return (result,managed);
+         }
+-        catch(Exception e) when(e is IOException or JsonException or UnauthorizedAccessException) { return false; }
++        catch(Exception e) when(e is IOException or JsonException or UnauthorizedAccessException) { return default; }
+     }
+ 
+     /// <summary>先取程序旁 Assets；macOS 外置资源包可放在 .app 旁边。</summary>
+--- a/integrations/KuroakiRuntime.props
++++ b/integrations/KuroakiRuntime.props
+@@ -1,5 +1,6 @@
+ <Project>
+   <ItemGroup>
++    <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Native/KenomaGMK.Native.csproj" />
+     <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Runtime/KenomaGMK.Runtime.csproj" />
+     <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Core/KenomaGMK.Core.csproj" />
+     <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />

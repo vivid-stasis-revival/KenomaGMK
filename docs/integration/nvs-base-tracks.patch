@@ -1,0 +1,84 @@
+--- a/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
++++ b/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
+@@ -21,14 +21,26 @@
+         skin ??= new(Timeline.End,Timeline.IsCustomGimmick,
+             Timeline.CustomSkinChangeEnabled && Timeline.Tracks.TryGetValue(("changeskin",-1),out var changes)
+                 ? changes.Select(s=>s.Time) : [],
+-            seconds=>Timeline.Get("chorus_greenleft_overlay",seconds));
++            seconds=>BaseValue("chorus_greenleft_overlay",seconds));
+         return skin.Sample(time);
+     }
++    readonly double baseScroll;
++    internal double BaseValue(string name,double time,int proxy=-1)
++    {
++        double initial=KenomaGMK.Runtime.Timeline.ModDefaults.Initial(name,proxy,baseScroll,true);
++        double value=Timeline.Tracks.TryGetValue((name,proxy),out var track)
++            ? KenomaGMK.Runtime.Timeline.ModSegment.Sample(track,time,initial,static s=>s.Time,
++                static s=>new(s.Time,s.Duration,s.From,s.To,s.Ease))
++            : initial;
++        return KenomaGMK.Runtime.Timeline.ModDefaults.VisibleValue(name,value);
++    }
++
+     readonly bool grid;
+     internal KenomaGMK.Core.ChartPlaybackMap Music {get;}
+     internal LiveMpf Mpf {get;}
+     public CustomGimmickPlayback(RhythmSession session,double scroll,double offset)
+     {
++        baseScroll=scroll;
+         Project=K.SongFiles.Open(session.Chart.SourcePath);
+         Project.GameUiEnabled=false;Project.RoomPreset="none";Project.Profile="core";
+         Project.ScrollSpeed=scroll;
+@@ -44,7 +56,7 @@
+         Chart.PerFrame.Clear();
+         Timeline=new(Chart,Project,Math.Max(Chart.Duration,session.LastNoteMs/1000+2));
+         Chart.PerFrame.AddRange(ranges);
+-        stars=new((name,time)=>Timeline.Get(name,time),message=>Chart.Diagnostics.Add(new("stars",0,message,true)),Timeline.End,K.SongFiles.Config(Project,"ENABLE_STARPARTICLE",false));
++        stars=new((name,time)=>BaseValue(name,time),message=>Chart.Diagnostics.Add(new("stars",0,message,true)),Timeline.End,K.SongFiles.Config(Project,"ENABLE_STARPARTICLE",false));
+         grid=K.SongFiles.Config(Project,"ENABLE_DF_GRID_AND_SIDELINE");
+         Music = new(K.SongFiles.Config(Project,"ENABLE_MUSIC_CONTROL")
+             ? Chart.Mods.Select(e => new KenomaGMK.Core.ChartPlaybackMap.MusicEvent(e.Beat,e.Order,e.SourceLine,e.Name,e.From,e.To)) : [],
+--- a/src/NullifiedVS/RhythmRendering/LiveMpf.cs
++++ b/src/NullifiedVS/RhythmRendering/LiveMpf.cs
+@@ -77,10 +77,11 @@
+         if(writes.TryGetValue((name,proxy),out var w))
+         {
+             if(!owner.Timeline.Tracks.TryGetValue((name,proxy),out var track))return w.Value;
+-            var segment=track.LastOrDefault(s=>s.Time<=time);
++            int index=KenomaGMK.Core.SortedSearch.UpperBound(track,time,static s=>s.Time)-1;
++            var segment=index<0?null:track[index];
+             if(segment==null||Math.Min(time,segment.Time+segment.Duration)<w.Time||w.Registered>=segment.Time)return w.Value;
+         }
+-        return owner.Timeline.Get(name,time,proxy);
++        return owner.BaseValue(name,time,proxy);
+     }
+     void Write(string name,int proxy,double value,double registered=double.NegativeInfinity)
+     {
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
+@@ -255,8 +255,8 @@
+         {
+             var t=active[i];bool ended=timeMs>=t.Start+t.Duration;
+             if(!t.Began){t.Began=true;t.From=t.Source.From==573613?Value(t.Name,t.Source.Proxy):t.Source.From;}
+-            if(t.Name=="freeze")Set("freeze",(ended?t.Source.To:t.Source.From)==0?0:t.Start);
+-            else Set(t.Name,ended?t.Source.To:t.From+(t.Source.To-t.From)*NoteMotionTimeline.Ease(t.Source.EaseId,(timeMs-t.Start)/t.Duration),t.Source.Proxy);
++            if(t.Name=="freeze")Set("freeze",KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(t.Start,ended?t.Source.To:t.Source.From));
++            else Set(t.Name,KenomaGMK.Runtime.Timeline.ModSegment.SampleBinary(timeMs,t.Start,t.Duration,t.From,t.Source.To,t.Source.EaseId),t.Source.Proxy);
+             if(ended)active.RemoveAt(i);else i++;
+         }
+         if(definition!=null)
+--- a/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NoteMotionTimeline.cs
+@@ -52,10 +52,10 @@
+         for(int i=0;i<active.Count;)
+         {
+             var t=active[i];int id=t.Source.ModId;
+-            if(!t.Began){t.Began=true;t.From=t.Source.From==573613?values[id]:t.Source.From;if(id==72)freeze=t.Source.From==0?0:t.Start;}
++            if(!t.Began){t.Began=true;t.From=t.Source.From==573613?values[id]:t.Source.From;if(id==72)freeze=KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(t.Start,t.Source.From);}
+             bool ended=milliseconds>=t.Start+t.Duration;
+-            if(id==72){if(ended)freeze=t.Source.To==0?0:t.Start;}
+-            else values[id]=ended?t.Source.To:t.From+(t.Source.To-t.From)*Ease(t.Source.EaseId,(milliseconds-t.Start)/t.Duration);
++            if(id==72){if(ended)freeze=KenomaGMK.Runtime.Timeline.ModSegment.FreezeValue(t.Start,t.Source.To);}
++            else values[id]=KenomaGMK.Runtime.Timeline.ModSegment.SampleBinary(milliseconds,t.Start,t.Duration,t.From,t.Source.To,t.Source.EaseId);
+             if(ended)active.RemoveAt(i);else i++;
+         }
+     }

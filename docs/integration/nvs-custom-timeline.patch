@@ -1,0 +1,152 @@
+--- a/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
++++ b/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
+@@ -1,14 +1,14 @@
+ using System.Numerics;
+-using K=KuroakiGimmick.Core;
++using KenomaGMK.Core;
++using KenomaGMK.Runtime.Timeline;
+ using NullifiedVS.Gameplay;
+ 
+ namespace NullifiedVS.RhythmRendering;
+ 
+-// The gameplay clock is authoritative. Kuroaki owns VSM parsing, VSP transforms,
+-// text cues, MPF lifecycle and track evaluation; it does not own this game's window.
++// 游玩时钟驱动共用的自制轨道和实时脚本，资源与提交判定由宿主处理。
+ internal sealed partial class CustomGimmickPlayback
+ {
+-    internal K.Timeline Timeline {get;}
++    internal CustomTimeline Timeline {get;}
+     internal KenomaGMK.Core.VspImages Images {get;}
+     internal List<KenomaGMK.Core.SongTextTrack<KenomaGMK.Core.SongCue>> Texts {get;}
+     internal KenomaGMK.Core.Chart Chart {get;}
+@@ -17,37 +17,20 @@
+     KenomaGMK.Runtime.Skins.PartialSkinBlendState? skin;
+     public KenomaGMK.Runtime.Skins.PartialSkinBlendState.State SkinAt(double time)
+     {
+-        skin ??= new(Timeline.End,Timeline.IsCustomGimmick,
++        skin ??= new(Timeline.End,true,
+             Timeline.CustomSkinChangeEnabled && Timeline.Tracks.TryGetValue(("changeskin",-1),out var changes)
+                 ? changes.Select(s=>s.Time) : [],
+             seconds=>BaseValue("chorus_greenleft_overlay",seconds));
+         return skin.Sample(time);
+     }
+-    readonly double baseScroll;
+-    internal double BaseValue(string name,double time,int proxy=-1)
+-    {
+-        double initial=KenomaGMK.Runtime.Timeline.ModDefaults.Initial(name,proxy,baseScroll,true);
+-        double value=Timeline.Tracks.TryGetValue((name,proxy),out var track)
+-            ? KenomaGMK.Runtime.Timeline.ModSegment.Sample(track,time,initial,static s=>s.Time,
+-                static s=>new(s.Time,s.Duration,s.From,s.To,s.Ease))
+-            : initial;
+-        return KenomaGMK.Runtime.Timeline.ModDefaults.VisibleValue(name,value);
+-    }
++    internal double BaseValue(string name,double time,int proxy=-1) => Timeline.Get(name,time,proxy);
+ 
+     readonly bool grid;
+     internal KenomaGMK.Core.ChartPlaybackMap Music {get;}
+     internal LiveMpf Mpf {get;}
+     public CustomGimmickPlayback(RhythmSession session,double scroll,double offset)
+     {
+-        baseScroll=scroll;
+         var files=KenomaGMK.Core.SongResources.FromFile(session.Chart.SourcePath);
+-        // 旧 Timeline 构造函数仍接收 ViewerProject，只传它读取的路径和演出参数。
+-        var timelineOptions=new K.ViewerProject
+-        {
+-            Chart=files.Chart,Gimmick=files.Gimmick,Images=files.Images,
+-            GameUiEnabled=false,RoomPreset="none",Profile="core",ScrollSpeed=scroll,
+-            Bpm=session.BaseBpm>0?session.BaseBpm:120,OffsetMs=offset
+-        };
+         bool unlimited = ChartSizePreference.Effective(session.Options.UnlimitedChartSize);
+         long binaryLimit = unlimited ? long.MaxValue : 128L * 1024 * 1024;
+         int eventLimit = unlimited ? int.MaxValue : 1_000_000;
+@@ -62,10 +45,11 @@
+         Images=files.LoadImages(Chart,static stream=>StbImageSharp.ImageInfo.FromStream(stream) is { } info
+             ? (info.Width,info.Height) : null,unlimited) ?? new();
+         Texts=files.LoadTexts(Chart,static (beat,text)=>new KenomaGMK.Core.SongCue(beat,text),unlimited);
+-        var ranges=Chart.PerFrame.ToArray();
+-        Chart.PerFrame.Clear();
+-        Timeline=new(Chart,timelineOptions,Math.Max(Chart.Duration,session.LastNoteMs/1000+2));
+-        Chart.PerFrame.AddRange(ranges);
++        var bpm=new KenomaGMK.Core.BpmMap(Chart,session.BaseBpm>0?session.BaseBpm:120,offset);
++        Timeline=new(Chart.Mods,bpm,Chart.Proxies,scroll,Math.Max(Chart.Duration,session.LastNoteMs/1000+2),
++            files.Config,Chart.Diagnostics.Add);
++        var resourceRoot=Path.GetDirectoryName(ChartSizePreference.GimmickDirectory)!;
++        CustomChartDiagnostics.Report(Chart,Timeline,File.Exists(Path.Combine(resourceRoot,"GameFX","sp_noise2.png")),false,false);
+         stars=new((name,time)=>BaseValue(name,time),message=>Chart.Diagnostics.Add(new("stars",0,message,true)),Timeline.End,files.Config("ENABLE_STARPARTICLE",false));
+         grid=files.Config("ENABLE_DF_GRID_AND_SIDELINE");
+         Music = new(files.Config("ENABLE_MUSIC_CONTROL")
+@@ -102,8 +86,20 @@
+     readonly record struct ImageTracks(CustomGimmickPlayback Owner,double Time) : KenomaGMK.Graphics.Scene.ICustomImageTracks
+     {
+         public double Get(string name) => Owner.Mpf.Get(name,Time);
+-        public double NoteX(int lane,double distance) => K.NoteMotion.X(Owner.Timeline,Time,lane,distance);
+-        public double NoteY(int lane,double distance) => K.NoteMotion.Y(Owner.Timeline,Time,lane,distance);
++        public double NoteX(int lane,double distance) => NoteMovement.XFromValues(Owner.Timeline.Bpm.Beat(Time),distance,
++            Owner.BaseValue("xoffset",Time)+Owner.BaseValue("xoffsetind"+lane,Time),Owner.BaseValue("beat",Time));
++
++        public double NoteY(int lane,double distance)
++        {
++            var timeline=Owner.Timeline;
++            double t=Time;
++            double M(string n)=>timeline.Get(n,t);
++            double scroll=NoteMovement.ScrollMultiplier(M("scrollspeed"),M("scrollind"+lane),M("velocity"));
++            double y=NoteMovement.YFromScroll(distance,M("yoffset")+M("yoffsetind"+lane),M("driven"),
++                timeline.Bpm.BpmAtBeat(timeline.Bpm.Beat(t))/60,scroll,M("wave"));
++            return M("boost_distance")==0 ? y : y+NoteMovement.CustomBoost(distance,M("boost_time")+M("boost_timeind"+lane),
++                M("boost_distance")+M("boost_distanceind"+lane));
++        }
+     }
+ 
+     public void Decorations(double time,List<NativeSpriteCommand> sprites,List<NativeRectCommand> rects,List<NativeEffectEvent> events)
+--- a/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
++++ b/src/NullifiedVS/RhythmRendering/NativeEffectTimeline.cs
+@@ -72,7 +72,7 @@
+         // A VSC1 parser defaults proxyCount to one. That count is storage capacity,
+         // not evidence that the game writes a proxy track. Callback/no-op records
+         // retain their source proxy byte but never make a proxy tween.
+-        hasProxyTracks=custom?.Timeline.HasMpfProxyWrites==true||custom?.Timeline.Tracks.Keys.Any(k=>k.Proxy>=0)==true||scheduled.Any(t=>t.Source.Proxy>=0
++        hasProxyTracks=custom?.Timeline.Tracks.Keys.Any(k=>k.Proxy>=0)==true||scheduled.Any(t=>t.Source.Proxy>=0
+             &&definition?.CallbackMods.Contains(t.Name)!=true
+             &&definition?.Signals.ContainsKey(t.Name)!=true
+             &&definition?.SourceNoOps.ContainsKey(t.Name)!=true);
+--- a/src/NullifiedVS/RhythmRendering/LiveMpf.cs
++++ b/src/NullifiedVS/RhythmRendering/LiveMpf.cs
+@@ -1,7 +1,6 @@
+ using MpfScriptLanguage = KenomaGMK.Runtime.Mpf.MpfScriptLanguage;
+ using KenomaGMK.Runtime.Mpf;
+ using System.Globalization;
+-using KuroakiGimmick.Core;
+ using Easings = KenomaGMK.Core.Easings;
+ using NullifiedVS.Gameplay;
+ namespace NullifiedVS.RhythmRendering;
+--- a/integrations/KuroakiRuntime.props
++++ b/integrations/KuroakiRuntime.props
+@@ -1,17 +1,10 @@
+ <Project>
+-  <PropertyGroup>
+-    <KuroakiRuntimeDir Condition="'$(KuroakiRuntimeDir)'==''">$(MSBuildThisFileDirectory)../../KuroakiGimmick-v0.1.1/bin/Debug/net8.0</KuroakiRuntimeDir>
+-  </PropertyGroup>
+   <ItemGroup>
+     <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Runtime/KenomaGMK.Runtime.csproj" />
+     <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Core/KenomaGMK.Core.csproj" />
+     <ProjectReference Include="$(MSBuildThisFileDirectory)../ThirdParty/KenomaGMK/src/KenomaGMK.Graphics/KenomaGMK.Graphics.csproj" />
+-    <Reference Include="KuroakiGimmick" HintPath="$(KuroakiRuntimeDir)/KuroakiGimmick.dll" Private="true" />
+     <PackageReference Include="StbImageSharp" Version="2.30.16" />
+     <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
+     <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
+   </ItemGroup>
+-  <Target Name="CheckKuroakiRuntime" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(KuroakiRuntimeDir)/KuroakiGimmick.dll')">
+-    <Error Text="Build the KuroakiGimmick managed runtime first or pass -p:KuroakiRuntimeDir=/path/to/its/build." />
+-  </Target>
+ </Project>
+--- a/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
++++ b/src/NullifiedVS/RhythmRendering/CustomGimmickPlayback.cs
+@@ -149,7 +149,7 @@
+         foreach(var (name,sprite) in new[]{("cover1","sp_cover4"),("cover2","sp_cover2"),("cover3","sp_cover3")})
+             Sprite(sprite,0,0,1,1,M(name),0,"cover",0,true);
+         var blip=Timeline.Callbacks.LastOrDefault(e=>e.Time<=time&&e.Name is "sg_endblip" or "sg_endblip_destroy");
+-        if(blip?.Name=="sg_endblip")
++        if(blip.Name=="sg_endblip")
+         {
+             Rect(0,0,320,180,0,1,"gui");
+             Sprite("sp_sg_endblip",160,90,10,(float)(10*(1-KenomaGMK.Core.Easings.Eval("outExpo",time-blip.Time))),1,0,"gui");

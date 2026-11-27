@@ -1,0 +1,45 @@
+--- a/src/NullifiedVS/RhythmRendering/LiveMpf.cs
++++ b/src/NullifiedVS/RhythmRendering/LiveMpf.cs
+@@ -16,7 +16,6 @@
+     readonly Dictionary<string,double> imageOverrides=new(StringComparer.Ordinal);
+     readonly MpfSchedule schedule;
+     public readonly List<NativeEffectEvent> Callbacks=[];
+-    Random random=new(0);
+     bool allowEffects;
+     double now,beat;
+     string phase="";
+@@ -59,7 +58,7 @@
+     double IMpfHost.BeatAt(double seconds)=>owner.Timeline.Bpm.Beat(seconds);
+     void IMpfHost.ResetSimulation()
+     {
+-        schedule.Reset();writes.Clear();Callbacks.Clear();random=new(0);
++        schedule.Reset();writes.Clear();Callbacks.Clear();
+         game.ResetMpfTimings();
+     }
+     object? IMpfHost.Invoke(string script,MpfFrame frame,MpfScriptLanguage.Context context,string function,object?[] arguments)
+@@ -106,25 +105,6 @@
+             arg is double number ? number.ToString("G", CultureInfo.InvariantCulture) : arg?.ToString() ?? "undefined";
+         switch (function)
+         {
+-            case "random":
+-                Count(function, a, 1, 1);
+-                return random.NextDouble() * Num(a[0]);
+-            case "irandom":
+-                {
+-                    Count(function, a, 1, 1);
+-                    double upper = Num(a[0]);
+-                    if (upper < 0 || upper > int.MaxValue - 1 || Math.Truncate(upper) != upper)
+-                        throw new InvalidDataException("ValueError: invalid irandom upper bound.");
+-                        return (double)random.Next((int)upper + 1);
+-                }
+-            case "random_set_seed":
+-                Count(function, a, 1, 1);
+-                random = new(unchecked((int)Num(a[0])));
+-                return 0d;
+-            case "ease":
+-                Count(function, a, 4, 4);
+-                if (!Easings.IsKnown(Name(a[0]))) throw new InvalidDataException("NameError: unknown easing.");
+-                return Num(a[1]) + (Num(a[2]) - Num(a[1])) * Easings.Eval(Name(a[0]), Num(a[3]));
+             case "register_mod":
+                 Count(function,a,2,2);
+                 if(phase!="init")throw new InvalidDataException("register_mod requires Init.");
