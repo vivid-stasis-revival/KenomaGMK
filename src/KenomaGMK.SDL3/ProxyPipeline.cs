@@ -25,7 +25,7 @@ public readonly record struct ProxyUniforms(Vector4 WaveX, Vector4 WaveY, Vector
 public sealed unsafe partial class ProxyShaders
 {
     /// <summary>为 Proxy 预建或复用与目标描述匹配的管线，句柄由本对象释放。</summary>
-    public nint PreparePipeline(ProxyPipelineDescription description) => pipelines.Prepare(description);
+    public nint PreparePipeline(ProxyPipelineDescription description) { EnsureReady(); return pipelines.Prepare(description); }
 
     /// <summary>向宿主已开启的渲染通道写入单次绘制，保留现有 viewport 与 scissor。宿主负责结束通道和提交命令。</summary>
     /// <param name="command">拥有该通道的 SDL_GPUCommandBuffer。</param>

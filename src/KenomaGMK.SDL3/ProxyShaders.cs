@@ -8,31 +8,54 @@ namespace KenomaGMK.SDL3;
 public sealed unsafe partial class ProxyShaders : IDisposable
 {
     private readonly nint device;
-    private readonly SpritePipelineCache pipelines;
+    private SpritePipelineCache pipelines;
+    private readonly ShaderLibrary library;
+    private nint vertex, fragment;
+    private bool disposed;
 
     /// <summary>顶点 shader 的借用句柄，在对象释放后失效。</summary>
-    public nint Vertex { get; private set; }
+    public nint Vertex { get { EnsureReady(); return vertex; } }
 
     /// <summary>片段 shader 的借用句柄，在对象释放后失效。</summary>
-    public nint Fragment { get; private set; }
+    public nint Fragment { get { EnsureReady(); return fragment; } }
 
     /// <summary>选用与设备兼容的内嵌资源。Metal 优先使用相应 SDK 的 MetalLib，其次使用离线生成的 MSL。失败会释放此前创建的 shader。</summary>
     /// <param name="device">已初始化的 SDL_GPUDevice 指针。宿主必须在本对象释放后再销毁设备。</param>
-    public ProxyShaders(nint device)
+    public ProxyShaders(nint device) : this(device,new ShaderLibrary(new())) { }
+
+    public ProxyShaders(nint device, ShaderLibrary library, params ProxyPipelineDescription[] warmup)
     {
         if (device == 0) throw new ArgumentException("需要已初始化的 GPU Device。", nameof(device));
         this.device = device;
+        this.library = library;
+        if (library.Options.Mode == ShaderCompilationMode.Startup)
+        {
+            try
+            {
+                EnsureReady();
+                if (library.Options.PrewarmPipelines)
+                    foreach (var description in warmup) PreparePipeline(description);
+            }
+            catch { Dispose(); throw; }
+        }
+    }
+
+    private void EnsureReady()
+    {
+        ObjectDisposedException.ThrowIf(disposed,this);
+        if (vertex != 0) return;
         var pack = SelectPack(SDL_GetGPUShaderFormats(device));
-        Vertex = Create(pack, "vert", 0, 0);
+        vertex = Create(library,pack, "vert", 0, 0);
         try
         {
-            Fragment = Create(pack, "frag", 1, 1);
-            pipelines = new SpritePipelineCache(device, Vertex, Fragment, false, true);
+            fragment = Create(library,pack, "frag", 1, 1);
+            pipelines = new SpritePipelineCache(device, vertex, fragment, false, true);
         }
         catch
         {
-            if (Fragment != 0) SDL_ReleaseGPUShader(device, Fragment);
-            SDL_ReleaseGPUShader(device, Vertex);
+            if (fragment != 0) SDL_ReleaseGPUShader(device, fragment);
+            SDL_ReleaseGPUShader(device, vertex);
+            vertex = fragment = 0;
             throw;
         }
     }
@@ -58,15 +81,21 @@ public sealed unsafe partial class ProxyShaders : IDisposable
         throw new PlatformNotSupportedException($"缺少与 SDL shader 格式 0x{formats:X} 兼容的 Proxy 资源。");
     }
 
-    private nint Create(ShaderPack pack, string stageName, uint stage, uint resourceCount)
+    private nint Create(ShaderLibrary library, ShaderPack pack, string stageName, uint stage, uint resourceCount)
     {
-        var name = $"{pack.Prefix}proxy.{stageName}.{pack.Extension}";
+        bool convert = pack.Format == 16 && OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+        var name = convert ? $"proxy.{stageName}.spv" : $"{pack.Prefix}proxy.{stageName}.{pack.Extension}";
         using var stream = typeof(ProxyShaders).Assembly.GetManifestResourceStream(name)
             ?? throw new FileNotFoundException("找不到内嵌 shader。请用对应 SDK 重新生成平台资源。", name);
         // SDL 按 C 字符串读取 MSL；已编译的字节码必须保留其准确长度。
         int length = checked((int)stream.Length);
         var code = new byte[checked(length + (pack.Format == 16 ? 1 : 0))];
         stream.ReadExactly(code.AsSpan(0, length));
+        if (convert)
+        {
+            code = library.Prepare(code.AsSpan(0,length),stage,pack.Format,$"samplers={resourceCount},uniforms={resourceCount}").ToArray();
+            Console.WriteLine($"[KenomaGMK] Metal {stageName} cache hits={library.Hits} misses={library.Misses} {library.LastDuration.TotalMilliseconds:F2} ms");
+        }
         ReadOnlySpan<byte> entryName = pack.Format is 16 or 32 ? "main0\0"u8 : "main\0"u8;
         fixed (byte* data = code, entry = entryName)
         {
@@ -83,10 +112,12 @@ public sealed unsafe partial class ProxyShaders : IDisposable
     /// <summary>通知 SDL 释放两个 shader。设备、窗口、命令缓冲和宿主管线均归调用方所有。</summary>
     public void Dispose()
     {
-        pipelines.Dispose();
-        if (Fragment != 0) SDL_ReleaseGPUShader(device, Fragment);
-        if (Vertex != 0) SDL_ReleaseGPUShader(device, Vertex);
-        Fragment = Vertex = 0;
+        if (disposed) return;
+        disposed = true;
+        pipelines?.Dispose();
+        if (fragment != 0) SDL_ReleaseGPUShader(device, fragment);
+        if (vertex != 0) SDL_ReleaseGPUShader(device, vertex);
+        fragment = vertex = 0;
     }
 
     // SDL_GPUShaderCreateInfo 采用 C ABI 的顺序布局；properties 必须清零。
