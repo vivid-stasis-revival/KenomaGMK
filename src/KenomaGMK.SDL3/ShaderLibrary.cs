@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace KenomaGMK.SDL3;
 
@@ -15,7 +16,21 @@ public enum ShaderCompilationMode { Startup, OnDemand }
 
 /// <summary>运行时转换配置，CacheDirectory 可由移动宿主指定为自己的 caches 目录。</summary>
 public sealed record ShaderCompilationOptions(ShaderCompilationMode Mode = ShaderCompilationMode.Startup,
-    bool PersistentCache = true, bool PrewarmPipelines = true, string? CacheDirectory = null);
+    bool PersistentCache = true, bool PrewarmPipelines = true, string? CacheDirectory = null)
+{
+    /// <summary>读取宿主旁的 kenoma.json，或读取明确指定的文件。无配置文件时采用启动模式。</summary>
+    public static ShaderCompilationOptions Load(string? file = null)
+    {
+        file ??= Path.Combine(AppContext.BaseDirectory,"kenoma.json");
+        if (!File.Exists(file)) return new();
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
+        if (!doc.RootElement.TryGetProperty("ShaderCompilation",out var node)) return new();
+        return new(node.TryGetProperty("Mode",out var mode) ? Enum.Parse<ShaderCompilationMode>(mode.GetString()!,true) : ShaderCompilationMode.Startup,
+            !node.TryGetProperty("PersistentCache",out var cache) || cache.GetBoolean(),
+            !node.TryGetProperty("PrewarmPipelines",out var warm) || warm.GetBoolean(),
+            node.TryGetProperty("CacheDirectory",out var directory) ? directory.GetString() : null);
+    }
+}
 
 /// <summary>缓存后端字节码或 MSL 文本。实例由一条加载线程使用，GPU 句柄归渲染线程所有。</summary>
 public sealed unsafe class ShaderLibrary
@@ -25,8 +40,22 @@ public sealed unsafe class ShaderLibrary
     private readonly ShaderCompilationOptions options;
     /// <summary>此次设备初始化采用的编译配置。</summary>
     public ShaderCompilationOptions Options => options;
-    private static readonly Lazy<bool> Initialized = new(() => Init() ? true : throw Error());
+    private static readonly Lazy<bool> Initialized = new(() => (OperatingSystem.IsIOS() ? InitStatic() : Init()) ? true : throw Error());
     private static readonly object CompilerLock = new();
+    private static readonly Lazy<string> Toolchain = new(() =>
+    {
+        if (OperatingSystem.IsIOS()) return "ios-1ff05bec-57e4efcc-msl-default-v1";
+        string[] files = OperatingSystem.IsWindows()
+            ? ["SDL3_shadercross.dll", "dxcompiler.dll", "dxil.dll", "spirv-cross.dll"]
+            : ["libSDL3_shadercross.dylib"];
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (string file in files)
+        {
+            using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory,file));
+            hash.AppendData(SHA256.HashData(stream));
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
+    });
     private const string Compiler = "SDL3_shadercross";
     /// <summary>从磁盘读取且校验通过的数量。</summary>
     public int Hits { get; private set; }
@@ -64,10 +93,20 @@ public sealed unsafe class ShaderLibrary
                 throw new InvalidDataException("无效的 SPIR-V 程序或阶段。");
             string backend = format switch {2=>"Vulkan",8=>"D3D12",16=>"Metal",_=>throw new NotSupportedException()};
             // 固定 main 入口、无宏；源端编译选项已反映于精确的 SPIR-V 内容。
-            string metadata = $"v1|cross-1ff05bec|{RuntimeInformation.RuntimeIdentifier}|{stage}|{backend}|{format}|main|default|{layout}|{Convert.ToHexString(SHA256.HashData(spirv))}";
+            string compilerId = format == 2 ? "direct" : Toolchain.Value;
+            string metadata = $"v2|{compilerId}|{RuntimeInformation.RuntimeIdentifier}|{stage}|{backend}|{format}|main|default|{layout}|{Convert.ToHexString(SHA256.HashData(spirv))}";
             string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(metadata)));
             if (!force && memory.TryGetValue(key,out var existing)) return existing;
             string path = Path.Combine(root,backend,key+".bin");
+            // 同一内容的跨进程冷启动只编译一次，异常退出后操作系统自动释放所有权。
+            using var mutex = options.PersistentCache && format != 2 ? new System.Threading.Mutex(false,"kenoma-"+key) : null;
+            if (mutex != null)
+            {
+                try { mutex.WaitOne(); }
+                catch (System.Threading.AbandonedMutexException) { /* 重新校验已有文件。 */ }
+            }
+            try
+            {
             byte[] result;
             if (format == 2) result = spirv.ToArray();
             else if (!force && options.PersistentCache && TryRead(path,key,out result)) Hits++;
@@ -94,6 +133,8 @@ public sealed unsafe class ShaderLibrary
             }
             memory[key] = result;
             return result;
+            }
+            finally { mutex?.ReleaseMutex(); }
         }
         finally { LastDuration = Stopwatch.GetElapsedTime(start); }
     }
@@ -122,7 +163,7 @@ public sealed unsafe class ShaderLibrary
             {
                 var info = new Info {Code=data,Size=(nuint)code.Length,Entry=entry,Stage=stage};
                 nuint size = 0;
-                nint ptr = format == 16 ? Msl(&info) : Dxil(&info,&size);
+                nint ptr = format == 16 ? (OperatingSystem.IsIOS() ? MslStatic(&info) : Msl(&info)) : Dxil(&info,&size);
                 if (ptr == 0) throw Error();
                 try
                 {
@@ -136,6 +177,8 @@ public sealed unsafe class ShaderLibrary
         }
     }
     private static Exception Error() => new InvalidOperationException(Marshal.PtrToStringUTF8(SDL_GetError()));
+    [DllImport("__Internal",EntryPoint="SDL_ShaderCross_Init")][return:MarshalAs(UnmanagedType.I1)] private static extern bool InitStatic();
+    [DllImport("__Internal",EntryPoint="SDL_ShaderCross_TranspileMSLFromSPIRV")] private static extern nint MslStatic(Info* info);
     [DllImport(Compiler,EntryPoint="SDL_ShaderCross_Init")][return:MarshalAs(UnmanagedType.I1)] private static extern bool Init();
     [DllImport(Compiler,EntryPoint="SDL_ShaderCross_TranspileMSLFromSPIRV")] private static extern nint Msl(Info* info);
     [DllImport(Compiler,EntryPoint="SDL_ShaderCross_CompileDXILFromSPIRV")] private static extern nint Dxil(Info* info,nuint* length);

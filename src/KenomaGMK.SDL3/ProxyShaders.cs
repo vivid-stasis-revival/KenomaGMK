@@ -21,7 +21,7 @@ public sealed unsafe partial class ProxyShaders : IDisposable
 
     /// <summary>选用与设备兼容的内嵌资源。Metal 优先使用相应 SDK 的 MetalLib，其次使用离线生成的 MSL。失败会释放此前创建的 shader。</summary>
     /// <param name="device">已初始化的 SDL_GPUDevice 指针。宿主必须在本对象释放后再销毁设备。</param>
-    public ProxyShaders(nint device) : this(device,new ShaderLibrary(new())) { }
+    public ProxyShaders(nint device) : this(device,new ShaderLibrary(ShaderCompilationOptions.Load())) { }
 
     public ProxyShaders(nint device, ShaderLibrary library, params ProxyPipelineDescription[] warmup)
     {
@@ -65,7 +65,7 @@ public sealed unsafe partial class ProxyShaders : IDisposable
     private static ShaderPack SelectPack(uint formats)
     {
         if ((formats & 2) != 0) return new("", "spv", 2);
-        if ((formats & 8) != 0) return new("windows.", "dxil", 8);
+        if ((formats & 8) != 0) return new("", "cross", 8);
 
         bool mobile = OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst();
         string prefix = mobile ? "ios." : "macos.";
@@ -77,13 +77,13 @@ public sealed unsafe partial class ProxyShaders : IDisposable
             assembly.GetManifestResourceInfo(prefix + "proxy.vert.metallib") != null &&
             assembly.GetManifestResourceInfo(prefix + "proxy.frag.metallib") != null)
             return new(prefix, "metallib", 32);
-        if ((formats & 16) != 0) return new(prefix, "metal", 16);
+        if ((formats & 16) != 0) return new("", "cross", 16);
         throw new PlatformNotSupportedException($"缺少与 SDL shader 格式 0x{formats:X} 兼容的 Proxy 资源。");
     }
 
     private nint Create(ShaderLibrary library, ShaderPack pack, string stageName, uint stage, uint resourceCount)
     {
-        bool convert = pack.Format == 16 && OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+        bool convert = pack.Extension == "cross";
         var name = convert ? $"proxy.{stageName}.spv" : $"{pack.Prefix}proxy.{stageName}.{pack.Extension}";
         using var stream = typeof(ProxyShaders).Assembly.GetManifestResourceStream(name)
             ?? throw new FileNotFoundException("找不到内嵌 shader。请用对应 SDK 重新生成平台资源。", name);
@@ -94,7 +94,7 @@ public sealed unsafe partial class ProxyShaders : IDisposable
         if (convert)
         {
             code = library.Prepare(code.AsSpan(0,length),stage,pack.Format,$"samplers={resourceCount},uniforms={resourceCount}").ToArray();
-            Console.WriteLine($"[KenomaGMK] Metal {stageName} cache hits={library.Hits} misses={library.Misses} {library.LastDuration.TotalMilliseconds:F2} ms");
+            Console.WriteLine($"[KenomaGMK] format={pack.Format} {stageName} cache hits={library.Hits} misses={library.Misses} {library.LastDuration.TotalMilliseconds:F2} ms");
         }
         ReadOnlySpan<byte> entryName = pack.Format is 16 or 32 ? "main0\0"u8 : "main\0"u8;
         fixed (byte* data = code, entry = entryName)
