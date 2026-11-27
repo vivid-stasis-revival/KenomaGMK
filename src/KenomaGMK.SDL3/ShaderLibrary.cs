@@ -37,7 +37,7 @@ public sealed unsafe class ShaderLibrary
 {
     private readonly Dictionary<string,byte[]> memory = new();
     private readonly string root;
-    private readonly ShaderCompilationOptions options;
+    private ShaderCompilationOptions options;
     /// <summary>此次设备初始化采用的编译配置。</summary>
     public ShaderCompilationOptions Options => options;
     private static readonly Lazy<bool> Initialized = new(() => (OperatingSystem.IsIOS() ? InitStatic() : Init()) ? true : throw Error());
@@ -58,6 +58,12 @@ public sealed unsafe class ShaderLibrary
     });
     private const string Compiler = "SDL3_shadercross";
     /// <summary>从磁盘读取且校验通过的数量。</summary>
+    public int MemoryHits { get; private set; }
+    /// <summary>两次启动之间磁盘命中占磁盘查询和实际转换次数的比例。</summary>
+    public double DiskHitRate => Hits + Misses == 0 ? 0 : (double)Hits/(Hits+Misses);
+    /// <summary>更改后续预热策略，保留当前库缓存。</summary>
+    public void SetMode(ShaderCompilationMode mode) => options = options with { Mode = mode };
+    /// <summary>成功从持久化缓存恢复的数量。</summary>
     public int Hits { get; private set; }
     /// <summary>实际执行后端转换的次数。</summary>
     public int Misses { get; private set; }
@@ -67,6 +73,8 @@ public sealed unsafe class ShaderLibrary
     public ShaderLibrary(ShaderCompilationOptions options)
     {
         this.options = options;
+        if (options.CacheDirectory != null && !Path.IsPathFullyQualified(options.CacheDirectory))
+            throw new ArgumentException("缓存目录必须是绝对路径。", nameof(options));
         string cache = Environment.GetEnvironmentVariable("XDG_CACHE_HOME") ??
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS())
@@ -79,24 +87,35 @@ public sealed unsafe class ShaderLibrary
     /// <summary>清除当前实例和磁盘产物，已创建的 GPU 对象仍由设备所有者释放。</summary>
     public void Clear()
     {
-        memory.Clear();
-        if (Directory.Exists(root)) foreach (var path in Directory.EnumerateFiles(root,"*.bin",SearchOption.AllDirectories)) File.Delete(path);
+        lock (memory)
+        {
+            memory.Clear();
+            if (Directory.Exists(root))
+                foreach (var path in Directory.EnumerateFiles(root,"*.bin",SearchOption.AllDirectories))
+                    File.Delete(path);
+        }
     }
 
     /// <summary>从统一 SPIR-V 得到 SDL 可接受的字节。MSL 末尾含 NUL。调用者不得修改返回内存。</summary>
     public ReadOnlyMemory<byte> Prepare(ReadOnlySpan<byte> spirv,uint stage,uint format,string layout,bool force = false)
+    {
+        lock (memory) return PrepareLocked(spirv,stage,format,layout,force);
+    }
+
+    private ReadOnlyMemory<byte> PrepareLocked(ReadOnlySpan<byte> spirv,uint stage,uint format,string layout,bool force)
     {
         long start = Stopwatch.GetTimestamp();
         try
         {
             if (stage > 2 || spirv.Length < 20 || BitConverter.ToUInt32(spirv) != 0x07230203)
                 throw new InvalidDataException("无效的 SPIR-V 程序或阶段。");
+            ValidateStage(spirv,stage);
             string backend = format switch {2=>"Vulkan",8=>"D3D12",16=>"Metal",_=>throw new NotSupportedException()};
             // 固定 main 入口、无宏；源端编译选项已反映于精确的 SPIR-V 内容。
             string compilerId = format == 2 ? "direct" : Toolchain.Value;
             string metadata = $"v2|{compilerId}|{RuntimeInformation.RuntimeIdentifier}|{stage}|{backend}|{format}|main|default|{layout}|{Convert.ToHexString(SHA256.HashData(spirv))}";
             string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(metadata)));
-            if (!force && memory.TryGetValue(key,out var existing)) return existing;
+            if (!force && memory.TryGetValue(key,out var existing)) { MemoryHits++; return existing; }
             string path = Path.Combine(root,backend,key+".bin");
             // 同一内容的跨进程冷启动只编译一次，异常退出后操作系统自动释放所有权。
             using var mutex = options.PersistentCache && format != 2 ? new System.Threading.Mutex(false,"kenoma-"+key) : null;
@@ -137,6 +156,22 @@ public sealed unsafe class ShaderLibrary
             finally { mutex?.ReleaseMutex(); }
         }
         finally { LastDuration = Stopwatch.GetElapsedTime(start); }
+    }
+
+    private static void ValidateStage(ReadOnlySpan<byte> bytes,uint stage)
+    {
+        if (bytes.Length % 4 != 0) throw new InvalidDataException("SPIR-V 未按字对齐。");
+        var words = MemoryMarshal.Cast<byte,uint>(bytes);
+        uint model = stage switch {0=>0u,1=>4u,_=>5u};
+        for (int i=5;i<words.Length;)
+        {
+            int count=(int)(words[i]>>16);
+            if (count == 0 || count > words.Length-i) throw new InvalidDataException("SPIR-V 指令截断。");
+            if ((words[i]&65535)==15 && count>=5 && words[i+1]==model &&
+                bytes.Slice((i+3)*4,(count-3)*4).StartsWith("main\0"u8)) return;
+            i+=count;
+        }
+        throw new InvalidDataException("SPIR-V 缺少匹配阶段的 main 入口。");
     }
 
     private static bool TryRead(string path,string key,out byte[] result)

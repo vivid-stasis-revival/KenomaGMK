@@ -55,3 +55,5 @@ if (caption.Top != -12 || caption.Step != 8 || caption.Height != 24 ||
 ShaderPackChecks.Run();
 if (args.Length == 2 && args[0] == "--shader-packs") ShaderPackChecks.Corpus(args[1]);
 NoteGeometryChecks.Run();
+
+if (args.Length == 2 && args[0] == "--shader-cache") ShaderCacheChecks.Run(args[1]);
