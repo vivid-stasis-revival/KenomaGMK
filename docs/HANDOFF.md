@@ -6,8 +6,8 @@
 
 |仓库|分支|HEAD|说明|
 |---|---|---|---|
-|`/Users/bennett/KenomaGMK`|`master`|最新提交|最后代码提交为 `fd0bf27`；其后的记录仅为本轮交接与验收文档|
-|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk`|`79b6bcf`|工作树含上一轮迁移与本轮 Shader 预热修改，尚未提交|
+|`/Users/bennett/KenomaGMK`|`master`|最新提交|最后代码提交为 `fd0bf27`；其后的记录仅为本轮交接与验收文档。已推送到 `git@github.com:vivid-stasis-revival/KenomaGMK.git` 的 `master`|
+|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk`|`79b6bcf`|工作树含上一轮迁移与本轮 Shader 预热修改；应用版本已改为 `v0.2.0 / 27.0`，尚未提交|
 |`/Users/bennett/ReVS`|`integration/kenomagmk`|`0df45b7`|工作树含上一轮迁移与本轮 Shader 预热修改，尚未提交|
 
 两个宿主的 `ThirdParty/KenomaGMK` 工作树均已检出代码提交 `fd0bf27`。本轮文档提交不改变代码，因此不写入子模块版本表：
@@ -35,6 +35,8 @@ d47c791 Track proxy shader preparation accurately
 - `Clear()` 重置阶段登记、准备键与启动完成状态；GPU 对象仍由宿主释放。
 
 ### KG
+
+应用版本已升级为 `v0.2.0 / 27.0`，构建序号 `2700`；csproj、运行时常量、Android/iOS 应用版本与 Info.plist 已同步，`--version` 与 v0.2.0 NativeAOT 包均验证。版本改动与 Shader 改动一样仍未提交。
 
 启动构造期创建的内置 Shader：
 
@@ -140,7 +142,7 @@ Shader 准备耗时（Apple M4 Pro，Metal，隔离缓存）：
 
 |目标|路径|大小 / 状态|
 |---|---|---|
-|KG macOS ARM64 NativeAOT|`/Users/bennett/KuroakiGimmick-v0.1.1/dist/KuroakiGimmick-v0.1.5-osx-arm64-NativeAOT-20261128-194307`|目录约 353 MiB；ZIP `295073420` 字节；无 `examples/`、`Samples/`、`KenomaGMK` 源码|
+|KG macOS ARM64 NativeAOT|`/Users/bennett/KuroakiGimmick-v0.1.1/dist/KuroakiGimmick-v0.2.0-osx-arm64-NativeAOT-20261128-200940`|目录约 353 MiB；ZIP `295073791` 字节；包内 `--version` 为 `v0.2.0 / 27.0`；无 `examples/`、`Samples/`、`KenomaGMK` 源码|
 |NVS macOS|`/Users/bennett/ReVS/dist/NullifiedVS.app`|`3556675192` 字节，7246 文件；私有 .NET 10.0.1；ad-hoc 已校验、未 notarize|
 |NVS Android ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-arm64-unsigned.apk`|`2920010988` 字节；zipalign 通过；未签名|
 |NVS iOS ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-adhoc.ipa`|`2927811621` 字节；ad-hoc 签名，arm64，无 TeamIdentifier；未实机安装|
@@ -188,6 +190,20 @@ src/UI/Viewer.ProxyGuidesSmokeTests.cs
 ```
 
 这些文件同时含上一轮未提交的 NoteGeometry/HoldGeometry、GlowPasses 等迁移，不能整文件当作单一 Shader 提交。需要时用部分暂存或分拆提交。`packages.lock.json` 因本地恢复增加了 `net8.0` 目标，属于构建环境改动，不是 Shader 逻辑。
+
+版本升级涉及以下未提交文件：
+
+```text
+KuroakiGimmick.csproj
+src/Core/Projects/Paths.cs
+platform/mobile/Kuroaki.Mobile.props
+platform/mobile/android/Kuroaki.Android.csproj
+platform/mobile/ios/Kuroaki.iOS.csproj
+platform/mobile/ios/Info.plist
+README.md
+CHANGELOG.md
+docs/RUST_RUNTIME_V030.md
+```
 
 ### NVS
 
