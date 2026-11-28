@@ -119,9 +119,9 @@ Shader 准备耗时（Apple M4 Pro，Metal，隔离缓存）：
 
 |项目|冷|热|
 |---|---:|---:|
-|KG JIT，48 KSP|71.81 ms|22.70 ms|
-|KG NativeAOT，48 KSP|未单独测|21.33 ms|
-|NVS 桌面，48 阶段|49.26 ms|20.85 ms|
+|KG JIT，48 KSP|66.38 ms|26.46 ms|
+|KG NativeAOT，48 KSP|未单独测|13.87 ms|
+|NVS 桌面，48 阶段|63.66 ms|20.01 ms|
 
 这些只覆盖 Shader 阶段准备与内置管线预热，不是完整应用启动。完整进程墙钟与限制见 `PERFORMANCE.md`。
 

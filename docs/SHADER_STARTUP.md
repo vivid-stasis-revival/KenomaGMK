@@ -47,9 +47,9 @@ UnexpectedBuiltInPipelineCreations
 
 |项目|启动 Shader 阶段准备|结果|
 |---|---:|---|
-|KG JIT，48 KSP，冷/热缓存|71.81 / 22.70 ms|48 KSP，51 GPU Shader，42 内置管线|
-|KG macOS ARM64 NativeAOT，热缓存|21.33 ms|同上，45 秒截图与 JIT 逐字节一致|
-|NVS 桌面，48 阶段，冷/热缓存|49.26 / 20.85 ms|43 native + 52 GPU Shader，55 管线|
+|KG JIT，48 KSP，冷/热缓存|66.38 / 26.46 ms|48 KSP，51 GPU Shader，42 内置管线|
+|KG macOS ARM64 NativeAOT，热缓存|13.87 ms|同上，45 秒截图与 JIT 逐字节一致|
+|NVS 桌面，48 阶段，冷/热缓存|63.66 / 20.01 ms|43 native + 52 GPU Shader，55 管线|
 
 上述时间只覆盖 Shader 阶段准备与内置管线预热，不是完整应用启动时间。`--verify-gpu`、Proxy Guides、EditorDemo 快照、动画曲绘、烟花、Starcrashers、Angelstar RoomFX 与 Plaudite 路径在启动完成后均为 `unexpectedPrep=0 / unexpectedShaders=0 / unexpectedPipelines=0`。动态对象 Shader 首次使用产生的管线被计为非内置，不会掩盖内置遗漏。
 
