@@ -18,6 +18,6 @@
 |Windows x64 / ARM64|此前 MinGW/GNU-LLVM 交叉构建与 Wine 中 DXC 转换|本轮未运行 Windows 宿主或 D3D12 实机|
 |iOS ARM64|用与本机 Xcode 26.2 匹配的 .NET iOS 26.2 workload 构建 `ios-arm64`；资产打包后 ad-hoc 签名并生成 IPA；`codesign` 报告 `Signature=adhoc`、无 TeamIdentifier|没有实机安装、正式分发签名或播放验证|
 |Android ARM64|用 Homebrew .NET 的 android workload、NDK 29 与 build-tools 36.1.0 构建 APK；资产写入并 zipalign 校验|keystore 存在但本轮没有签名密码，产物未签名；没有刷写设备、安装或运行|
-|Switch|此前读取并验证 SwitchShaderPack 兼容包|本轮未编译或在设备上验证公共引擎|
+|Switch|此前读取并验证 SwitchShaderPack 兼容包|CI 已移除 Switch NRO 构建；platform/switch 代码保留，未在设备上验证|
 
-macOS ARM64 上，KenomaGMK 的四个测试入口均以 Release 执行；Native 在 `--require-native` 下使用真实 `libkenoma_native.dylib`。KG 的四个 Rust/音频自测使用 `kg_native_core.dylib` 与 `kenoma_native.dylib`，未把 KG Timeline 切换到公共库。CI 文件描述后续干净机器的构建协议；本轮没有推送或运行远端工作流。
+macOS ARM64 上，KenomaGMK 的四个测试入口均以 Release 执行；Native 在 `--require-native` 下使用真实 `libkenoma_native.dylib`。KG 的四个 Rust/音频自测使用 `kg_native_core.dylib` 与 `kenoma_native.dylib`，未把 KG Timeline 切换到公共库。KenomaGMK 与 KG 已推送到各自远端，NVS 未推送；本轮未运行远端 GitHub Actions，bridge 命令已在本地复现通过。
