@@ -60,6 +60,18 @@ public sealed unsafe class ShaderLibrary
         return Convert.ToHexString(hash.GetHashAndReset());
     });
     private const string Compiler = "SDL3_shadercross";
+    private readonly HashSet<string> registeredKeys = new(StringComparer.Ordinal);
+    private readonly HashSet<string> preparedKeys = new(StringComparer.Ordinal);
+    private bool startupCompleted;
+
+    /// <summary>已登记的着色器阶段请求数；同一阶段键只计一次。</summary>
+    public int RegisteredShaderStages { get; private set; }
+    /// <summary>成功准备过的唯一着色器阶段键数。</summary>
+    public int PreparedShaderStages { get; private set; }
+    /// <summary>阶段键的唯一数量；用于区分同一 SPIR-V 的不同布局或后端请求。</summary>
+    public int UniqueShaderStageKeys { get; private set; }
+    /// <summary>实际执行的非 Vulkan 后端转换数。</summary>
+    public int BackendConversions { get; private set; }
     /// <summary>当前进程内直接复用的次数。</summary>
     public int MemoryHits { get; private set; }
     /// <summary>两次启动之间磁盘命中占磁盘查询和实际转换次数的比例。</summary>
@@ -70,8 +82,71 @@ public sealed unsafe class ShaderLibrary
     public int Hits { get; private set; }
     /// <summary>实际执行后端转换的次数。</summary>
     public int Misses { get; private set; }
+    /// <summary>按需模式下调用阶段准备的次数。</summary>
+    public int OnDemandShaderPreparations { get; private set; }
+    /// <summary>由宿主实际创建的 SDL_GPUShader 数量。</summary>
+    public int GpuShaderCreations { get; private set; }
+    /// <summary>由宿主实际创建的 SDL_GPUGraphicsPipeline 数量。</summary>
+    public int GraphicsPipelineCreations { get; private set; }
+    /// <summary>命中内存或对象级管线缓存的次数。</summary>
+    public int PipelineCacheHits { get; private set; }
+    /// <summary>按需模式下实际创建的图形管线数量。</summary>
+    public int OnDemandPipelineCreations { get; private set; }
+    /// <summary>启动完成后仍发生的内置 shader 准备请求。</summary>
+    public int UnexpectedBuiltInShaderPreparations { get; private set; }
+    /// <summary>启动完成后仍发生的内置 GPU shader 创建数量。</summary>
+    public int UnexpectedBuiltInShaderCreations { get; private set; }
+    /// <summary>启动完成后仍发生的内置图形管线创建数量。</summary>
+    public int UnexpectedBuiltInPipelineCreations { get; private set; }
     /// <summary>最近一次请求的总用时，包括文件系统和转换。</summary>
     public TimeSpan LastDuration { get; private set; }
+    /// <summary>宿主已完成静态内置资源准备后调用；后续计数可用于发现游玩期间的遗漏。</summary>
+    public void MarkStartupComplete()
+    {
+        lock (memory) startupCompleted = true;
+    }
+    /// <summary>启动阶段是否已经由宿主明确结束。</summary>
+    public bool StartupCompleted
+    {
+        get { lock (memory) return startupCompleted; }
+    }
+    /// <summary>通知库一个阶段准备请求；GPU 句柄仍由宿主拥有。</summary>
+    public void RecordShaderPreparation(bool onDemand, bool builtIn = true)
+    {
+        lock (memory)
+        {
+            if (onDemand) OnDemandShaderPreparations++;
+            if (builtIn && startupCompleted && options.Mode == ShaderCompilationMode.Startup)
+                UnexpectedBuiltInShaderPreparations++;
+        }
+    }
+    /// <summary>通知库一个实际创建的 GPU shader。GPU 句柄仍由宿主拥有。</summary>
+    public void RecordGpuShaderCreation(bool onDemand, bool builtIn = true)
+    {
+        lock (memory)
+        {
+            GpuShaderCreations++;
+            if (onDemand) OnDemandShaderPreparations++;
+            if (builtIn && startupCompleted && options.Mode == ShaderCompilationMode.Startup)
+                UnexpectedBuiltInShaderCreations++;
+        }
+    }
+    /// <summary>通知库一个实际创建的图形管线。GPU 句柄仍由宿主拥有。</summary>
+    public void RecordPipelineCreation(bool onDemand, bool builtIn = true)
+    {
+        lock (memory)
+        {
+            GraphicsPipelineCreations++;
+            if (onDemand) OnDemandPipelineCreations++;
+            if (builtIn && startupCompleted && options.Mode == ShaderCompilationMode.Startup && options.PrewarmPipelines)
+                UnexpectedBuiltInPipelineCreations++;
+        }
+    }
+    /// <summary>通知库命中已有的管线缓存。</summary>
+    public void RecordPipelineCacheHit()
+    {
+        lock (memory) PipelineCacheHits++;
+    }
 
     public ShaderLibrary(ShaderCompilationOptions options)
     {
@@ -116,6 +191,12 @@ public sealed unsafe class ShaderLibrary
         {
             using var gate = CacheLock.Acquire(root);
             memory.Clear();
+            registeredKeys.Clear();
+            preparedKeys.Clear();
+            RegisteredShaderStages = 0;
+            PreparedShaderStages = 0;
+            UniqueShaderStageKeys = 0;
+            startupCompleted = false;
             if (Directory.Exists(root))
                 foreach (var path in Directory.EnumerateFiles(root,"*.bin",SearchOption.AllDirectories))
                     File.Delete(path);
@@ -152,7 +233,18 @@ public sealed unsafe class ShaderLibrary
             string compilerId = format == 2 ? "direct" : Toolchain.Value;
             string metadata = $"v2|{compilerId}|{RuntimeInformation.RuntimeIdentifier}|{stage}|{backend}|{format}|main|default|{layout}|{Convert.ToHexString(SHA256.HashData(spirv))}";
             string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(metadata)));
-            if (!force && memory.TryGetValue(key,out var existing)) { MemoryHits++; return existing; }
+            if (registeredKeys.Add(key))
+            {
+                UniqueShaderStageKeys = registeredKeys.Count;
+            }
+            RegisteredShaderStages++;
+            if (!force && memory.TryGetValue(key,out var existing))
+            {
+                MemoryHits++;
+                preparedKeys.Add(key);
+                PreparedShaderStages = preparedKeys.Count;
+                return existing;
+            }
             string path = Path.Combine(root,backend,key+".bin");
             using var gate = options.PersistentCache && format != 2 ? CacheLock.Acquire(root) : null;
             byte[] result;
@@ -161,6 +253,7 @@ public sealed unsafe class ShaderLibrary
             else
             {
                 result = ConvertStage(spirv,stage,format);
+                BackendConversions++;
                 Misses++;
                 if (options.PersistentCache)
                 {
@@ -180,6 +273,8 @@ public sealed unsafe class ShaderLibrary
                 }
             }
             memory[key] = result;
+            preparedKeys.Add(key);
+            PreparedShaderStages = preparedKeys.Count;
             return result;
         }
         finally { LastDuration = Stopwatch.GetElapsedTime(start); }

@@ -52,7 +52,7 @@ public sealed unsafe partial class ProxyShaders : IDisposable
         try
         {
             fragment = Create(library,pack, "frag", 1, 1);
-            pipelines = new SpritePipelineCache(device, vertex, fragment, false, true);
+            pipelines = new SpritePipelineCache(device, vertex, fragment, false, true, library);
         }
         catch
         {
@@ -108,7 +108,9 @@ public sealed unsafe partial class ProxyShaders : IDisposable
                 Stage = stage, Samplers = resourceCount, Uniforms = resourceCount
             };
             var shader = SDL_CreateGPUShader(device, &info);
-            return shader != 0 ? shader : throw new InvalidOperationException(name + " " + Marshal.PtrToStringUTF8(SDL_GetError()));
+            if (shader == 0) throw new InvalidOperationException(name + " " + Marshal.PtrToStringUTF8(SDL_GetError()));
+            library.RecordGpuShaderCreation(library.StartupCompleted || library.Options.Mode == ShaderCompilationMode.OnDemand);
+            return shader;
         }
     }
 
