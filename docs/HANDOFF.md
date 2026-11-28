@@ -156,6 +156,7 @@ KG AOT 与 NVS macOS 成品均已实际启动并执行 GPU 验证；Android/iOS 
 5. **未实机验证**：Android/iOS 无可刷写设备；Windows D3D12、Linux、Intel macOS、Switch 本轮未运行。
 6. **KG 本地 JIT 运行目录**：`libkenoma_native.dylib`、`libSDL3.dylib` 等需位于 `bin/Release/net8.0` 根部；本轮为验证手动补齐，未改发布脚本。AOT 包内布局正确。
 7. **磁盘**：本轮曾因 `/tmp` 上一轮 APK/IPA/尺寸临时产物占满磁盘；已删除这些可重建临时文件。移动端产物合计约 6 GB。
+8. **发布包内容审计**：本轮实际检查了 KG macOS AOT 包的禁止目录与原生依赖、NVS macOS/iOS/Android 包的运行时与签名状态；没有重新逐项审计 Windows/Linux 包的 DXIL/MSL 重复、Android 包是否夹带桌面原生库、所有第三方许可证闭包。不能把本轮构建成功等同于这些静态包内容已全面验收。
 
 ## 未提交改动
 
