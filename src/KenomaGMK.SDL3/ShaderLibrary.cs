@@ -63,6 +63,7 @@ public sealed unsafe class ShaderLibrary
     private readonly HashSet<string> registeredKeys = new(StringComparer.Ordinal);
     private readonly HashSet<string> preparedKeys = new(StringComparer.Ordinal);
     private bool startupCompleted;
+    private int pipelineCacheHits;
 
     /// <summary>已登记的着色器阶段请求次数。</summary>
     public int RegisteredShaderStages { get; private set; }
@@ -89,7 +90,7 @@ public sealed unsafe class ShaderLibrary
     /// <summary>由宿主实际创建的 SDL_GPUGraphicsPipeline 数量。</summary>
     public int GraphicsPipelineCreations { get; private set; }
     /// <summary>命中内存或对象级管线缓存的次数。</summary>
-    public int PipelineCacheHits { get; private set; }
+    public int PipelineCacheHits => System.Threading.Volatile.Read(ref pipelineCacheHits);
     /// <summary>按需模式下实际创建的图形管线数量。</summary>
     public int OnDemandPipelineCreations { get; private set; }
     /// <summary>启动完成后仍发生的内置 shader 准备请求。</summary>
@@ -141,10 +142,10 @@ public sealed unsafe class ShaderLibrary
                 UnexpectedBuiltInPipelineCreations++;
         }
     }
-    /// <summary>通知库命中已有的管线缓存。</summary>
+    /// <summary>通知库命中已有的管线缓存；该路径位于每批次热路径，只做原子递增。</summary>
     public void RecordPipelineCacheHit()
     {
-        lock (memory) PipelineCacheHits++;
+        System.Threading.Interlocked.Increment(ref pipelineCacheHits);
     }
 
     public ShaderLibrary(ShaderCompilationOptions options)
