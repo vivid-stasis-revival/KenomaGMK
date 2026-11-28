@@ -2,9 +2,9 @@
 
 审计输入为 KG 79b6bcf 和 NVS 0df45b7 的实际工作目录。NVS 有未提交的 SDL 绑定、Shader 和 Rust 游玩改动，提交号不能独立还原该输入。
 
-NVS 的 src/NullifiedVS/NullifiedVS.csproj 使用 net10.0，并导入 integrations/KuroakiRuntime.props。该文件将 KG 的 MpfScriptLanguage.cs 编进宿主，从同一个 Debug/net8.0 目录解析 KG 和两个 Stb 程序集；其中 CheckKuroakiRuntime 在 DLL 缺失时主动中止构建。仅修改 ProjectReference 无法取代这些类型。
+NVS 的 src/NullifiedVS/NullifiedVS.csproj 使用 net10.0，并导入 integrations/KuroakiRuntime.props。该文件将 KG 的 MpfScriptLanguage.cs 编进宿主，从同一个 Debug/net10.0 目录解析 KG 和两个 Stb 程序集；其中 CheckKuroakiRuntime 在 DLL 缺失时主动中止构建。仅修改 ProjectReference 无法取代这些类型。
 
-KG 的 KuroakiGimmick.csproj 在桌面使用 net8.0，Switch 和 ShaderBaker 使用 net9.0。Release 指定 RID 时默认 NativeAOT，可启用完整裁剪。SDL 原生包为 3.4.16。NVS 内置 SDL3.Core.cs，依赖声明记录开发机使用 SDL 3.4.18。合并时要核查实际结构布局与扩展入口。
+KG 的 KuroakiGimmick.csproj 在桌面、Switch 与 ShaderBaker 统一使用 net10.0。Release 指定 RID 时默认 NativeAOT，可启用完整裁剪。SDL 原生包为 3.4.16。NVS 内置 SDL3.Core.cs，依赖声明记录开发机使用 SDL 3.4.18。合并时要核查实际结构布局与扩展入口。
 
 KG RustNoteBridge 的顺序布局和 kg_core_motion_indexed 将可见索引与轨道数据一次传入，缺少 indexed 入口可走旧批处理；verify 模式逐项比较托管参考公式。rust/kg-native-core/src/lib.rs 包含独立运动核。audio、chart、source_ffi、timeline_runtime 是独立模块。NVS NoteMotionTimeline.Position 从实时 session、sourceFrame 和 lane 合成时间差及偏移，输出最终坐标；公共批处理只能代替输入已归一化的计算。
 

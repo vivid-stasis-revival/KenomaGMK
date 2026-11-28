@@ -6,13 +6,14 @@
 
 |仓库|分支|HEAD|说明|
 |---|---|---|---|
-|`/Users/bennett/KenomaGMK`|`master`|最新提交|最后代码提交为 `fd0bf27`；其后的记录仅为本轮交接与验收文档。已推送到 `git@github.com:vivid-stasis-revival/KenomaGMK.git` 的 `master`|
-|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk`|`79b6bcf`|工作树含上一轮迁移与本轮 Shader 预热修改；应用版本已改为 `v0.2.0 / 27.0`，尚未提交|
+|`/Users/bennett/KenomaGMK`|`master`|最新提交|最后代码提交为 `8e623b3`（net10.0 迁移）；其后的记录仅为本轮交接与验收文档。已推送到 `git@github.com:vivid-stasis-revival/KenomaGMK.git` 的 `master`|
+|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk-v0.2.0`|`79b6bcf`|工作树含上一轮迁移、Shader 预热、net10.0 迁移与 `v0.2.0 / 27.0` 版本改动，待提交到新远端分支|
 |`/Users/bennett/ReVS`|`integration/kenomagmk`|`0df45b7`|工作树含上一轮迁移与本轮 Shader 预热修改，尚未提交|
 
-两个宿主的 `ThirdParty/KenomaGMK` 工作树均已检出代码提交 `fd0bf27`。本轮文档提交不改变代码，因此不写入子模块版本表：
+两个宿主的 `ThirdParty/KenomaGMK` 工作树与索引均已固定到代码提交 `8e623b3`：
 
 ```text
+8e623b3 Target net10.0 across public libraries and tests
 fd0bf27 Count pipeline cache hits without blocking submissions
 d47c791 Track proxy shader preparation accurately
 4f76fb0 Scope startup diagnostics to rendering devices
@@ -20,9 +21,9 @@ d47c791 Track proxy shader preparation accurately
 6114e7f Finalize cache locking, platform notices and startup validation
 ```
 
-宿主中的子模块 gitlink 已暂存为 `fd0bf27`，但尚未随宿主源码一起提交。宿主 `git status` 显示 `A ThirdParty/KenomaGMK`，源码改动仍为未提交状态。下一会话应先整理宿主源码改动，再把这些已暂存的指针一并提交。
+宿主中的子模块 gitlink 已暂存为 `8e623b3`，但尚未随宿主源码一起提交。宿主 `git status` 显示 `A ThirdParty/KenomaGMK`，源码改动仍为未提交状态。下一会话应先整理宿主源码改动，再把这些已暂存的指针一并提交。
 
-本轮没有向任何远端推送。没有执行 `git reset --hard` 或 `git clean`。
+KenomaGMK 已推送到 `origin/master`；KG 将提交并推送到 `integration/kenomagmk-v0.2.0` 新分支。NVS 未推送。
 
 ## 本轮完成
 
@@ -37,6 +38,8 @@ d47c791 Track proxy shader preparation accurately
 ### KG
 
 应用版本已升级为 `v0.2.0 / 27.0`，构建序号 `2700`；csproj、运行时常量、Android/iOS 应用版本与 Info.plist 已同步，`--version` 与 v0.2.0 NativeAOT 包均验证。版本改动与 Shader 改动一样仍未提交。
+
+目标框架已统一到 .NET 10：公共库与测试、KG 桌面/Shader Baker/Switch/测试/辅助工具均为 `net10.0`；NVS 桌面与测试为 `net10.0`；移动端为 `net10.0-android` / `net10.0-ios`。KG 的 `build-rustbridge.sh` 现在同时构建并 staging `libkg_native_core` 与 `libkenoma_native`，避免 JIT 输出缺少公共原生库。
 
 启动构造期创建的内置 Shader：
 
@@ -121,9 +124,9 @@ Shader 准备耗时（Apple M4 Pro，Metal，隔离缓存）：
 
 |项目|冷|热|
 |---|---:|---:|
-|KG JIT，48 KSP|66.38 ms|26.46 ms|
-|KG NativeAOT，48 KSP|未单独测|13.87 ms|
-|NVS 桌面，48 阶段|63.66 ms|20.01 ms|
+|KG JIT，48 KSP|105.72 ms|29.42 ms|
+|KG NativeAOT，48 KSP|未单独测|16.73 ms|
+|NVS 桌面，48 阶段|56.60 ms|20.68 ms|
 
 这些只覆盖 Shader 阶段准备与内置管线预热，不是完整应用启动。完整进程墙钟与限制见 `PERFORMANCE.md`。
 
@@ -142,7 +145,7 @@ Shader 准备耗时（Apple M4 Pro，Metal，隔离缓存）：
 
 |目标|路径|大小 / 状态|
 |---|---|---|
-|KG macOS ARM64 NativeAOT|`/Users/bennett/KuroakiGimmick-v0.1.1/dist/KuroakiGimmick-v0.2.0-osx-arm64-NativeAOT-20261128-200940`|目录约 353 MiB；ZIP `295073791` 字节；包内 `--version` 为 `v0.2.0 / 27.0`；无 `examples/`、`Samples/`、`KenomaGMK` 源码|
+|KG macOS ARM64 NativeAOT|`/Users/bennett/KuroakiGimmick-v0.1.1/dist/KuroakiGimmick-v0.2.0-osx-arm64-NativeAOT-20261128-202209`|net10.0；目录约 335 MiB；ZIP `290299670` 字节；包内 `--version` 为 `v0.2.0 / 27.0`；无 `examples/`、`Samples/`、`KenomaGMK` 源码|
 |NVS macOS|`/Users/bennett/ReVS/dist/NullifiedVS.app`|`3556675192` 字节，7246 文件；私有 .NET 10.0.1；ad-hoc 已校验、未 notarize|
 |NVS Android ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-arm64-unsigned.apk`|`2920010988` 字节；zipalign 通过；未签名|
 |NVS iOS ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-adhoc.ipa`|`2927811621` 字节；ad-hoc 签名，arm64，无 TeamIdentifier；未实机安装|
@@ -156,7 +159,7 @@ KG AOT 与 NVS macOS 成品均已实际启动并执行 GPU 验证；Android/iOS 
 3. **Android 签名**：`.cache/mobile-signing/Nullified.jks` 存在且未被修改，但本轮环境没有 `NULLIFIED_KEYSTORE_PASS`。构建、资产打包与 zipalign 成功；`apksigner` 因密码错误失败。不要重新生成 keystore。
 4. **iOS 工具链**：系统 .NET iOS workload 26.5 要求 Xcode 26.6，本机为 26.2；使用仓库内 `.cache/mobile/ios-sdk`（iOS workload 26.2.10197）构建成功。不要用系统 workload 直接重试。
 5. **未实机验证**：Android/iOS 无可刷写设备；Windows D3D12、Linux、Intel macOS、Switch 本轮未运行。
-6. **KG 本地 JIT 运行目录**：`libkenoma_native.dylib`、`libSDL3.dylib` 等需位于 `bin/Release/net8.0` 根部；本轮为验证手动补齐，未改发布脚本。AOT 包内布局正确。
+6. **KG 本地 JIT 运行目录**：`libkenoma_native.dylib`、`libSDL3.dylib` 等需位于 `bin/Release/net10.0` 根部；本轮为验证手动补齐，未改发布脚本。AOT 包内布局正确。
 7. **磁盘**：本轮曾因 `/tmp` 上一轮 APK/IPA/尺寸临时产物占满磁盘；已删除这些可重建临时文件。移动端产物合计约 6 GB。
 8. **发布包内容审计**：本轮实际检查了 KG macOS AOT 包的禁止目录与原生依赖、NVS macOS/iOS/Android 包的运行时与签名状态；没有重新逐项审计 Windows/Linux 包的 DXIL/MSL 重复、Android 包是否夹带桌面原生库、所有第三方许可证闭包。不能把本轮构建成功等同于这些静态包内容已全面验收。
 
@@ -189,7 +192,7 @@ src/UI/Viewer.cs
 src/UI/Viewer.ProxyGuidesSmokeTests.cs
 ```
 
-这些文件同时含上一轮未提交的 NoteGeometry/HoldGeometry、GlowPasses 等迁移，不能整文件当作单一 Shader 提交。需要时用部分暂存或分拆提交。`packages.lock.json` 因本地恢复增加了 `net8.0` 目标，属于构建环境改动，不是 Shader 逻辑。
+这些文件同时含上一轮未提交的 NoteGeometry/HoldGeometry、GlowPasses 等迁移，不能整文件当作单一 Shader 提交。需要时用部分暂存或分拆提交。`packages.lock.json` 因本地恢复增加了 `net10.0` 目标，属于构建环境改动，不是 Shader 逻辑。
 
 版本升级涉及以下未提交文件：
 

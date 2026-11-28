@@ -1,5 +1,15 @@
 # 本机验证范围
 
+## 目标框架
+
+- KenomaGMK 公共库与四个测试入口：`net10.0`
+- KG 桌面、Shader Baker、Switch、测试与辅助工具：`net10.0`
+- KG Android / iOS：`net10.0-android` / `net10.0-ios`
+- NVS 桌面、测试与工具：`net10.0`
+- NVS Android / iOS：`net10.0-android` / `net10.0-ios`
+
+## 平台矩阵
+
 |目标|实际执行|验证边界|
 |---|---|---|
 |macOS ARM64|KenomaGMK Core/Runtime/Graphics/Native Release 构建与测试；Rust 动态库真实差分；KG JIT 与 NativeAOT 成品实际运行；NVS macOS 私有运行时成品实际运行；Metal 离屏与宿主截图|Apple M4 Pro。Vulkan 在本机加载失败（`SDL_HINT_GPU_DRIVER vulkan unsupported`，无 MoltenVK），本轮未取得 Vulkan 像素结果|
