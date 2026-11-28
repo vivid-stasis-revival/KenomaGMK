@@ -64,7 +64,7 @@ public sealed unsafe class ShaderLibrary
     private readonly HashSet<string> preparedKeys = new(StringComparer.Ordinal);
     private bool startupCompleted;
 
-    /// <summary>已登记的着色器阶段请求数；同一阶段键只计一次。</summary>
+    /// <summary>已登记的着色器阶段请求次数。</summary>
     public int RegisteredShaderStages { get; private set; }
     /// <summary>成功准备过的唯一着色器阶段键数。</summary>
     public int PreparedShaderStages { get; private set; }
@@ -126,7 +126,6 @@ public sealed unsafe class ShaderLibrary
         lock (memory)
         {
             GpuShaderCreations++;
-            if (onDemand) OnDemandShaderPreparations++;
             if (builtIn && unexpected)
                 UnexpectedBuiltInShaderCreations++;
         }

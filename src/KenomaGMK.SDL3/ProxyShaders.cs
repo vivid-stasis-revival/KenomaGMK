@@ -52,7 +52,8 @@ public sealed unsafe partial class ProxyShaders : IDisposable
         try
         {
             fragment = Create(library,pack, "frag", 1, 1);
-            pipelines = new SpritePipelineCache(device, vertex, fragment, false, true, library);
+            pipelines = new SpritePipelineCache(device, vertex, fragment, false, true, library,
+                builtIn: true, startupComplete: () => library.StartupCompleted);
         }
         catch
         {
@@ -97,6 +98,9 @@ public sealed unsafe partial class ProxyShaders : IDisposable
         if (convert || pack.Format == 2)
         {
             code = library.Prepare(code.AsSpan(0,length),stage,pack.Format,$"samplers={resourceCount},uniforms={resourceCount}").ToArray();
+            library.RecordShaderPreparation(
+                library.Options.Mode == ShaderCompilationMode.OnDemand || library.StartupCompleted,
+                builtIn: true, unexpected: library.StartupCompleted);
             Console.WriteLine($"[KenomaGMK] format={pack.Format} {stageName} cache hits={library.Hits} misses={library.Misses} {library.LastDuration.TotalMilliseconds:F2} ms");
         }
         ReadOnlySpan<byte> entryName = pack.Format is 16 or 32 ? "main0\0"u8 : "main\0"u8;
@@ -109,7 +113,9 @@ public sealed unsafe partial class ProxyShaders : IDisposable
             };
             var shader = SDL_CreateGPUShader(device, &info);
             if (shader == 0) throw new InvalidOperationException(name + " " + Marshal.PtrToStringUTF8(SDL_GetError()));
-            library.RecordGpuShaderCreation(library.StartupCompleted || library.Options.Mode == ShaderCompilationMode.OnDemand);
+            library.RecordGpuShaderCreation(
+                library.Options.Mode == ShaderCompilationMode.OnDemand,
+                builtIn: true, unexpected: library.StartupCompleted);
             return shader;
         }
     }
