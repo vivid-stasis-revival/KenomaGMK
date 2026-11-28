@@ -6,14 +6,13 @@
 
 |仓库|分支|HEAD|说明|
 |---|---|---|---|
-|`/Users/bennett/KenomaGMK`|`master`|`3d35c2f`|最后代码提交为 `fd0bf27`；`3d35c2f` 仅增加本轮交接与验收文档|
+|`/Users/bennett/KenomaGMK`|`master`|最新提交|最后代码提交为 `fd0bf27`；其后的记录仅为本轮交接与验收文档|
 |`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk`|`79b6bcf`|工作树含上一轮迁移与本轮 Shader 预热修改，尚未提交|
 |`/Users/bennett/ReVS`|`integration/kenomagmk`|`0df45b7`|工作树含上一轮迁移与本轮 Shader 预热修改，尚未提交|
 
-两个宿主的 `ThirdParty/KenomaGMK` 工作树均已检出公共提交 `3d35c2f`（与 `fd0bf27` 代码相同）：
+两个宿主的 `ThirdParty/KenomaGMK` 工作树均已检出代码提交 `fd0bf27`。本轮文档提交不改变代码，因此不写入子模块版本表：
 
 ```text
-3d35c2f Document shader startup prewarming and verification
 fd0bf27 Count pipeline cache hits without blocking submissions
 d47c791 Track proxy shader preparation accurately
 4f76fb0 Scope startup diagnostics to rendering devices
