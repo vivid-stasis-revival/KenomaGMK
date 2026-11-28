@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <OutputPath Condition="'$(KenomaStaticSdl)'=='true'">bin/$(Configuration)/static-sdl/</OutputPath>
     <IntermediateOutputPath Condition="'$(KenomaStaticSdl)'=='true'">obj/$(Configuration)/static-sdl/</IntermediateOutputPath>
     <DefineConstants Condition="'$(KenomaStaticSdl)'=='true'">$(DefineConstants);KENOMA_STATIC_SDL</DefineConstants>

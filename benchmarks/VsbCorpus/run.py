@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as directory:
     work = Path(directory)
     project = ET.Element("Project", Sdk="Microsoft.NET.Sdk")
     properties = ET.SubElement(project, "PropertyGroup")
-    for key, value in {"OutputType": "Exe", "TargetFramework": "net8.0",
+    for key, value in {"OutputType": "Exe", "TargetFramework": "net10.0",
                        "ImplicitUsings": "enable", "Nullable": "enable"}.items():
         ET.SubElement(properties, key).text = value
     items = ET.SubElement(project, "ItemGroup")

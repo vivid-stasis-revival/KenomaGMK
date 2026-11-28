@@ -54,12 +54,12 @@ KenomaGMK 负责让 Gimmick 按照它应有的方式运行。
 
 ## Build & Test
 
-公共托管库以 `net8.0` 为基础目标框架。
+公共托管库以 `net10.0` 为基础目标框架。
 
 完整验证环境使用：
 
 - .NET 10 SDK
-- .NET 8 / .NET 10 Runtime
+- .NET 10 Runtime
 - Stable Rust Toolchain
 - 对应目标平台的 Rust target 与链接器
 
