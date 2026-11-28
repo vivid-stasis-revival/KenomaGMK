@@ -7,7 +7,7 @@
 |仓库|分支|HEAD|说明|
 |---|---|---|---|
 |`/Users/bennett/KenomaGMK`|`master`|最新提交|最后代码提交为 `8e623b3`（net10.0 迁移）；其后的提交为本轮交接与验收文档。已推送到 `git@github.com:vivid-stasis-revival/KenomaGMK.git` 的 `master`|
-|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk-v0.2.0`|`b838012`|已提交并推送：上一轮迁移、Shader 预热、net10.0、`v0.2.0 / 27.0`、CI 子模块修复与 Switch CI 移除|
+|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk-v0.2.0`|`2bd06a3`|已提交并推送：上一轮迁移、Shader 预热、net10.0、`v0.2.0 / 27.0`、CI 子模块修复、Switch CI 移除与构建并发修复|
 |`/Users/bennett/ReVS`|`integration/kenomagmk`|`0df45b7`|工作树含上一轮迁移与 net10.0 子模块更新；源码尚未提交|
 
 两个宿主的 `ThirdParty/KenomaGMK` 工作树与索引均已固定到代码提交 `8e623b3`：
@@ -21,7 +21,7 @@ d47c791 Track proxy shader preparation accurately
 6114e7f Finalize cache locking, platform notices and startup validation
 ```
 
-KG 的 `ea3917c` 已包含暂存的子模块指针与全部宿主源码；`843f4a2` 修复 CI 的子模块检出与 net10 路径，`b838012` 移除 Switch NRO 构建。NVS 的 gitlink 已暂存为 `8e623b3`，但 NVS 源码改动仍未提交。
+KG 的 `ea3917c` 已包含暂存的子模块指针与全部宿主源码；`843f4a2` 修复 CI 的子模块检出与 net10 路径，`2bd06a3` 移除 Switch NRO 构建并串行化 NativeAOT、隔离 Shader Baker 中间目录。NVS 的 gitlink 已暂存为 `8e623b3`，但 NVS 源码改动仍未提交。
 
 KenomaGMK 已推送到 `origin/master`；KG 已推送到 `origin/integration/kenomagmk-v0.2.0`。NVS 未推送。
 
@@ -173,7 +173,7 @@ KG AOT 与 NVS macOS 成品均已实际启动并执行 GPU 验证；Android/iOS 
 
 ### KG
 
-`ea3917c` 已提交并推送以下 Shader 相关文件（`b838012` 加入 CI 修复）：
+`ea3917c` 已提交并推送以下 Shader 相关文件（`2bd06a3` 加入 CI 修复、Switch 移除与并发隔离）：
 
 ```text
 src/Graphics/SdlGpu/Canvas.cs
@@ -223,7 +223,7 @@ src/NullifiedVS/Graphics/GpuRenderer.NativeShaders.cs
 
 ## 下一阶段优先任务
 
-1. NVS 仍用部分暂存提交本轮 Shader 与 net10.0 子模块更新；KG 已完成（`b838012`）。不要把上一轮无关文件一起提交。
+1. NVS 仍用部分暂存提交本轮 Shader 与 net10.0 子模块更新；KG 已完成（`2bd06a3`）。不要把上一轮无关文件一起提交。
 2. 用用户持有的密码对现有 keystore 重新签名 Android APK；在真实设备上安装并验证 Vulkan 渲染与触摸输入。
 3. 在真实 iPhone 上验证 ad-hoc IPA 的安装边界；正式签名需单独配置。
 4. 继续原版对象控制器迁移：先建立 KG `NativeGimmickRenderer` 与 NVS `NativeEffectTimeline.Behaviors` 的逐对象命令清单，再做同状态差分。
