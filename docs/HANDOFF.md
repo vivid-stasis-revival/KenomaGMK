@@ -6,9 +6,9 @@
 
 |仓库|分支|HEAD|说明|
 |---|---|---|---|
-|`/Users/bennett/KenomaGMK`|`master`|最新提交|最后代码提交为 `8e623b3`（net10.0 迁移）；其后的记录仅为本轮交接与验收文档。已推送到 `git@github.com:vivid-stasis-revival/KenomaGMK.git` 的 `master`|
-|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk-v0.2.0`|`79b6bcf`|工作树含上一轮迁移、Shader 预热、net10.0 迁移与 `v0.2.0 / 27.0` 版本改动，待提交到新远端分支|
-|`/Users/bennett/ReVS`|`integration/kenomagmk`|`0df45b7`|工作树含上一轮迁移与本轮 Shader 预热修改，尚未提交|
+|`/Users/bennett/KenomaGMK`|`master`|`77396da`|最后代码提交为 `8e623b3`（net10.0 迁移）；`77396da` 为交接与验收文档。已推送到 `git@github.com:vivid-stasis-revival/KenomaGMK.git` 的 `master`|
+|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk-v0.2.0`|`ea3917c`|已提交并推送到同名远端分支：上一轮迁移、Shader 预热、net10.0 与 `v0.2.0 / 27.0`|
+|`/Users/bennett/ReVS`|`integration/kenomagmk`|`0df45b7`|工作树含上一轮迁移与 net10.0 子模块更新；源码尚未提交|
 
 两个宿主的 `ThirdParty/KenomaGMK` 工作树与索引均已固定到代码提交 `8e623b3`：
 
@@ -21,9 +21,9 @@ d47c791 Track proxy shader preparation accurately
 6114e7f Finalize cache locking, platform notices and startup validation
 ```
 
-宿主中的子模块 gitlink 已暂存为 `8e623b3`，但尚未随宿主源码一起提交。宿主 `git status` 显示 `A ThirdParty/KenomaGMK`，源码改动仍为未提交状态。下一会话应先整理宿主源码改动，再把这些已暂存的指针一并提交。
+KG 的 `ea3917c` 已包含暂存的子模块指针与全部宿主源码；NVS 的 gitlink 已暂存为 `8e623b3`，但 NVS 源码改动仍未提交。
 
-KenomaGMK 已推送到 `origin/master`；KG 将提交并推送到 `integration/kenomagmk-v0.2.0` 新分支。NVS 未推送。
+KenomaGMK 已推送到 `origin/master`；KG 已推送到 `origin/integration/kenomagmk-v0.2.0`。NVS 未推送。
 
 ## 本轮完成
 
@@ -146,9 +146,9 @@ Shader 准备耗时（Apple M4 Pro，Metal，隔离缓存）：
 |目标|路径|大小 / 状态|
 |---|---|---|
 |KG macOS ARM64 NativeAOT|`/Users/bennett/KuroakiGimmick-v0.1.1/dist/KuroakiGimmick-v0.2.0-osx-arm64-NativeAOT-20261128-202209`|net10.0；目录约 335 MiB；ZIP `290299670` 字节；包内 `--version` 为 `v0.2.0 / 27.0`；无 `examples/`、`Samples/`、`KenomaGMK` 源码|
-|NVS macOS|`/Users/bennett/ReVS/dist/NullifiedVS.app`|`3556675192` 字节，7246 文件；私有 .NET 10.0.1；ad-hoc 已校验、未 notarize|
-|NVS Android ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-arm64-unsigned.apk`|`2920010988` 字节；zipalign 通过；未签名|
-|NVS iOS ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-adhoc.ipa`|`2927811621` 字节；ad-hoc 签名，arm64，无 TeamIdentifier；未实机安装|
+|NVS macOS|`/Users/bennett/ReVS/dist/NullifiedVS.app`|`3556676993` 字节，7246 文件；net10.0；私有 .NET 10.0.1；ad-hoc 已校验、未 notarize|
+|NVS Android ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-arm64-unsigned.apk`|`2920063188` 字节；net10.0；zipalign 通过；未签名|
+|NVS iOS ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-adhoc.ipa`|`2927811807` 字节；net10.0；ad-hoc 签名，arm64，无 TeamIdentifier；`unzip -t` 通过；未实机安装|
 
 KG AOT 与 NVS macOS 成品均已实际启动并执行 GPU 验证；Android/iOS 只完成构建与打包，没有设备运行。
 
@@ -159,7 +159,7 @@ KG AOT 与 NVS macOS 成品均已实际启动并执行 GPU 验证；Android/iOS 
 3. **Android 签名**：`.cache/mobile-signing/Nullified.jks` 存在且未被修改，但本轮环境没有 `NULLIFIED_KEYSTORE_PASS`。构建、资产打包与 zipalign 成功；`apksigner` 因密码错误失败。不要重新生成 keystore。
 4. **iOS 工具链**：系统 .NET iOS workload 26.5 要求 Xcode 26.6，本机为 26.2；使用仓库内 `.cache/mobile/ios-sdk`（iOS workload 26.2.10197）构建成功。不要用系统 workload 直接重试。
 5. **未实机验证**：Android/iOS 无可刷写设备；Windows D3D12、Linux、Intel macOS、Switch 本轮未运行。
-6. **KG 本地 JIT 运行目录**：`libkenoma_native.dylib`、`libSDL3.dylib` 等需位于 `bin/Release/net10.0` 根部；本轮为验证手动补齐，未改发布脚本。AOT 包内布局正确。
+6. **KG 本地 JIT 运行目录**：`bin/Release/net10.0` 根部需要 `libkg_native_core.dylib`、`libkenoma_native.dylib` 与 SDL3/shadercross 依赖。`scripts/build-rustbridge.sh` 现在会构建并复制两个 Rust 库；SDL3 依赖仍来自 RID 输出或本机安装。AOT 包内布局正确。
 7. **磁盘**：本轮曾因 `/tmp` 上一轮 APK/IPA/尺寸临时产物占满磁盘；已删除这些可重建临时文件。移动端产物合计约 6 GB。
 8. **发布包内容审计**：本轮实际检查了 KG macOS AOT 包的禁止目录与原生依赖、NVS macOS/iOS/Android 包的运行时与签名状态；没有重新逐项审计 Windows/Linux 包的 DXIL/MSL 重复、Android 包是否夹带桌面原生库、所有第三方许可证闭包。不能把本轮构建成功等同于这些静态包内容已全面验收。
 
@@ -173,7 +173,7 @@ KG AOT 与 NVS macOS 成品均已实际启动并执行 GPU 验证；Android/iOS 
 
 ### KG
 
-本轮 Shader 相关修改（均未提交）：
+`ea3917c` 已提交并推送以下 Shader 相关文件：
 
 ```text
 src/Graphics/SdlGpu/Canvas.cs
@@ -192,9 +192,9 @@ src/UI/Viewer.cs
 src/UI/Viewer.ProxyGuidesSmokeTests.cs
 ```
 
-这些文件同时含上一轮未提交的 NoteGeometry/HoldGeometry、GlowPasses 等迁移，不能整文件当作单一 Shader 提交。需要时用部分暂存或分拆提交。`packages.lock.json` 因本地恢复增加了 `net10.0` 目标，属于构建环境改动，不是 Shader 逻辑。
+该提交也包含上一轮 NoteGeometry/HoldGeometry、GlowPasses 等迁移。`packages.lock.json` 已按 `net10.0` 重新生成并通过 `--locked-mode`。
 
-版本升级涉及以下未提交文件：
+版本升级已在同一提交中包含以下文件：
 
 ```text
 KuroakiGimmick.csproj
@@ -206,6 +206,8 @@ platform/mobile/ios/Info.plist
 README.md
 CHANGELOG.md
 docs/RUST_RUNTIME_V030.md
+scripts/build-rustbridge.sh
+scripts/build-rustbridge.ps1
 ```
 
 ### NVS
@@ -217,11 +219,11 @@ src/NullifiedVS/Graphics/GpuRenderer.cs
 src/NullifiedVS/Graphics/GpuRenderer.NativeShaders.cs
 ```
 
-这两个文件也沿用上一轮未提交的 VSB/资源/原生 Shader 迁移。其余大量 `M`/`??` 文件是上一轮工作，不应混入。
+这两个文件也沿用上一轮未提交的 VSB/资源/原生 Shader 迁移。其余大量 `M`/`??` 文件是上一轮工作，不应混入。`ThirdParty/KenomaGMK` 已暂存到 `8e623b3`；`THIRD_PARTY_NOTICES.md` 与 `mobile/package_assets.py`（忽略临时目录清理错误）也有本轮小改动。
 
 ## 下一阶段优先任务
 
-1. 在 KG/NVS 中用部分暂存提交本轮 Shader 改动，并连同已暂存的 `ThirdParty/KenomaGMK`（`fd0bf27`）一起提交；不要把上一轮无关文件一起提交。
+1. NVS 仍用部分暂存提交本轮 Shader 与 net10.0 子模块更新；KG 已完成（`ea3917c`）。不要把上一轮无关文件一起提交。
 2. 用用户持有的密码对现有 keystore 重新签名 Android APK；在真实设备上安装并验证 Vulkan 渲染与触摸输入。
 3. 在真实 iPhone 上验证 ad-hoc IPA 的安装边界；正式签名需单独配置。
 4. 继续原版对象控制器迁移：先建立 KG `NativeGimmickRenderer` 与 NVS `NativeEffectTimeline.Behaviors` 的逐对象命令清单，再做同状态差分。
