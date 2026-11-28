@@ -8,6 +8,52 @@ KG GpuDevice 在窗口或离屏设备建立后登记 KSP1，并按模式创建�
 
 NVS GpuRenderer 用同一 ShaderLibrary 准备 UI、菜单、Surface 和原版效果，借用宿主设备。Startup 会创建登记的原版片元，PrewarmPipelines 决定是否同时创建这些效果的图形管线。必需的 UI 管线在设备初始化时创建。OnDemand 将可延后的效果与 Proxy 推迟到首次需要。已有渲染调用中没有检出必须预建的 compute pipeline。
 
+## 启动预热范围（2026-11-28）
+
+启动预热不再等同于“先把 `.ksp` 或 SPIR-V 读进内存”。两个宿主在 Startup 模式下会创建实际可用的 GPU Shader 与图形管线；由谱面或对象定义提供的 Shader（包括原版对象目录中的 GLSL）仍保持按需，并被明确标记为非内置。
+
+KG 在设备建立后先创建 48 个 KSP 内嵌阶段；随后 Canvas、SceneRenderer、CustomEffects、CustomGimmickRenderer、NativeGimmickRenderer、CheckerboardRenderer、NoteSkin 与编辑器 TimelineNotePainter 在各自构造时创建固定 Shader。此前延迟的 `nativeTwirl`、`nativeZoom`、`fireworkCutout`、`fireworkComposite`、`starcrashNoteMix`、`greenleftStraight` 与 `proxyGuideShader` 已改为构造期创建。Basic 与实例化音符 Shader 为实际使用的混合组合预热管线：
+
+```text
+SourceAlpha / InverseSourceAlpha
+InverseDestinationColor / InverseSourceColor
+InverseDestinationColor / Zero
+DestinationColor / Zero
+SourceAlpha / Zero
+One / Zero（仅 Basic，用于保留 alpha 的 pass）
+```
+
+这些组合同时覆盖离屏 RGBA8 与窗口交换链格式；相同格式只预热一次。`Viewer` 在 Canvas、SceneRenderer 与 TimelineNotePainter 完成后调用 `MarkShaderStartupComplete()`，之后由内置路径创建的资源才会计入“意外创建”。
+
+NVS 在设备初始化中创建 ui、post、fx、multiply、43 个原版 catalog 片元与菜单 Shader；`PrewarmPipelines=true` 时继续创建 native 管线、菜单管线、Surface、inverse、inverse-destination-zero、mask multiply、premultiplied 与 sprite copy。完成后调用 `MarkStartupComplete()`。动态原版 Shader、按谱面出现的组合与 OnDemand 模式仍按需创建。
+
+## 诊断计数
+
+`ShaderLibrary` 从实际创建路径累计以下计数，全部可由宿主读取：
+
+```text
+RegisteredShaderStages / PreparedShaderStages / UniqueShaderStageKeys
+BackendConversions / Hits / MemoryHits / DiskHitRate / CacheBytes
+GpuShaderCreations / GraphicsPipelineCreations / PipelineCacheHits
+OnDemandShaderPreparations / OnDemandPipelineCreations
+UnexpectedBuiltInShaderPreparations
+UnexpectedBuiltInShaderCreations
+UnexpectedBuiltInPipelineCreations
+```
+
+`KENOMA_SHADER_DIAGNOSTICS=1` 会让两个宿主在启动完成时和退出时各打印一行真实计数。KG 额外输出当前设备的 `builtinStages` 与 `startup` 状态；NVS 输出驱动与 native Shader 数。管线缓存命中计数位于每批次热路径，使用原子递增，不取共享锁。
+
+本机实测（Apple M4 Pro，Metal）：
+
+|项目|启动 Shader 阶段准备|结果|
+|---|---:|---|
+|KG JIT，48 KSP，热缓存|53.90 ms|48 KSP，51 GPU Shader，42 内置管线|
+|KG macOS ARM64 NativeAOT，热缓存|21.33 ms|同上，45 秒截图与 JIT 逐字节一致|
+|NVS 桌面，48 阶段，热缓存|见 PERFORMANCE.md|43 native + 52 GPU Shader，55 管线|
+
+上述时间只覆盖 Shader 阶段准备与内置管线预热，不是完整应用启动时间。`--verify-gpu`、Proxy Guides、EditorDemo 快照、动画曲绘、烟花、Starcrashers、Angelstar RoomFX 与 Plaudite 路径在启动完成后均为 `unexpectedPrep=0 / unexpectedShaders=0 / unexpectedPipelines=0`。动态对象 Shader 首次使用产生的管线被计为非内置，不会掩盖内置遗漏。
+
+
 ## 配置与 API
 
 默认读取应用目录的 kenoma.json，也可通过 KENOMA_SHADER_CONFIG 指定独立的配置文件。宿主也可以显式构造 ShaderCompilationOptions，指定可写的绝对 CacheDirectory。SetMode 调整后续准备策略，设备和已创建对象的生命周期仍由调用方控制。

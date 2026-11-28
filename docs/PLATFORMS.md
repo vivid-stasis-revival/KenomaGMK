@@ -2,12 +2,12 @@
 
 |目标|实际执行|验证边界|
 |---|---|---|
-|macOS ARM64|.NET Release、Rust、独立宿主 Debug 构建；Apple M4 Pro 上的 SDL3 Metal 与 Vulkan 离屏 Proxy；真实宿主快照|Vulkan 在此机器使用其 macOS 实现。帧集与结果见 GRAPHICS_AUDIT.md|
-|macOS x64|Rust x86_64-apple-darwin Release 和 Rosetta 下运行 Rust 单元测试|未在 Intel Mac 运行两个完整应用|
-|Linux ARM64 / x64|用 GNU aarch64 交叉链接器和 cargo-zigbuild 生成对应 ELF 原生库|未运行 Linux 宿主或 GPU|
-|Windows x64 / ARM64|MinGW x64 与 Rust aarch64-pc-windows-gnullvm + Zig 分别生成 PE32+ DLL；DXC 编译 Proxy DXIL|未运行 Windows 宿主或 D3D12。ARM64 MSVC SDK 下载失败，使用 GNU-LLVM 替代验证|
-|iOS ARM64|aarch64-apple-ios 原生库、iOS 专用 MSL；两份移动宿主的 Compile 目标|没有实机安装、最终签名、metallib 或播放验证|
-|Android ARM64|NDK 29 + cargo-ndk 构建 AArch64 ELF；两份移动宿主的 Compile 目标|KG 移动编译副本使用 NVS 本地 SDL3 的 Java/原生输入；没有刷写设备、运行 APK 或证明驱动表现|
-|Switch|读取并验证 SwitchShaderPack 兼容包；对照 SDL shim 与构建配置|未编译或在设备上验证公共引擎|
+|macOS ARM64|KenomaGMK Core/Runtime/Graphics/Native Release 构建与测试；Rust 动态库真实差分；KG JIT 与 NativeAOT 成品实际运行；NVS macOS 私有运行时成品实际运行；Metal 离屏与宿主截图|Apple M4 Pro。Vulkan 在本机加载失败（`SDL_HINT_GPU_DRIVER vulkan unsupported`，无 MoltenVK），本轮未取得 Vulkan 像素结果|
+|macOS x64|此前完成的 Rust x86_64-apple-darwin 交叉验证|本轮未运行 Intel Mac 或 x64 宿主|
+|Linux ARM64 / x64|此前用 GNU 交叉链接器与 cargo-zigbuild 生成 ELF|本轮未运行 Linux 宿主或 GPU|
+|Windows x64 / ARM64|此前 MinGW/GNU-LLVM 交叉构建与 Wine 中 DXC 转换|本轮未运行 Windows 宿主或 D3D12 实机|
+|iOS ARM64|用与本机 Xcode 26.2 匹配的 .NET iOS 26.2 workload 构建 `ios-arm64`；资产打包后 ad-hoc 签名并生成 IPA；`codesign` 报告 `Signature=adhoc`、无 TeamIdentifier|没有实机安装、正式分发签名或播放验证|
+|Android ARM64|用 Homebrew .NET 的 android workload、NDK 29 与 build-tools 36.1.0 构建 APK；资产写入并 zipalign 校验|keystore 存在但本轮没有签名密码，产物未签名；没有刷写设备、安装或运行|
+|Switch|此前读取并验证 SwitchShaderPack 兼容包|本轮未编译或在设备上验证公共引擎|
 
-macOS ARM64 对 Core、Runtime、Graphics、Native 四个测试入口执行了 NativeAOT 发布与运行，其中 Native 从真实 Rust 动态库执行。该结果不代表整款宿主通过 AOT。CI 文件描述后续干净机器的构建协议；本次没有推送或运行远端工作流。
+macOS ARM64 上，KenomaGMK 的四个测试入口均以 Release 执行；Native 在 `--require-native` 下使用真实 `libkenoma_native.dylib`。KG 的四个 Rust/音频自测使用 `kg_native_core.dylib` 与 `kenoma_native.dylib`，未把 KG Timeline 切换到公共库。CI 文件描述后续干净机器的构建协议；本轮没有推送或运行远端工作流。
