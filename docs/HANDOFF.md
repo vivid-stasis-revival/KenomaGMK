@@ -20,7 +20,7 @@ d47c791 Track proxy shader preparation accurately
 6114e7f Finalize cache locking, platform notices and startup validation
 ```
 
-宿主中的子模块 gitlink 尚未提交。宿主 `git status` 会显示 `AM ThirdParty/KenomaGMK`：索引仍是旧指针，工作树已是 `fd0bf27`。下一会话应先把宿主源码改动整理提交，再暂存子模块指针。
+宿主中的子模块 gitlink 已暂存为 `fd0bf27`，但尚未随宿主源码一起提交。宿主 `git status` 显示 `A ThirdParty/KenomaGMK`，源码改动仍为未提交状态。下一会话应先整理宿主源码改动，再把这些已暂存的指针一并提交。
 
 本轮没有向任何远端推送。没有执行 `git reset --hard` 或 `git clean`。
 
@@ -143,7 +143,7 @@ Shader 准备耗时（Apple M4 Pro，Metal，隔离缓存）：
 |KG macOS ARM64 NativeAOT|`/Users/bennett/KuroakiGimmick-v0.1.1/dist/KuroakiGimmick-v0.1.5-osx-arm64-NativeAOT-20261128-194307`|目录约 353 MiB；ZIP `295073420` 字节；无 `examples/`、`Samples/`、`KenomaGMK` 源码|
 |NVS macOS|`/Users/bennett/ReVS/dist/NullifiedVS.app`|`3556675192` 字节，7246 文件；私有 .NET 10.0.1；ad-hoc 已校验、未 notarize|
 |NVS Android ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-arm64-unsigned.apk`|`2920010988` 字节；zipalign 通过；未签名|
-|NVS iOS ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-adhoc.ipa`|ad-hoc 签名，arm64，无 TeamIdentifier；未实机安装|
+|NVS iOS ARM64|`/Users/bennett/ReVS/dist/mobile/NullifiedVS-adhoc.ipa`|`2927811621` 字节；ad-hoc 签名，arm64，无 TeamIdentifier；未实机安装|
 
 KG AOT 与 NVS macOS 成品均已实际启动并执行 GPU 验证；Android/iOS 只完成构建与打包，没有设备运行。
 
@@ -201,7 +201,7 @@ src/NullifiedVS/Graphics/GpuRenderer.NativeShaders.cs
 
 ## 下一阶段优先任务
 
-1. 在 KG/NVS 中用部分暂存提交本轮 Shader 改动，并暂存 `ThirdParty/KenomaGMK` 到 `fd0bf27`；不要把上一轮无关文件一起提交。
+1. 在 KG/NVS 中用部分暂存提交本轮 Shader 改动，并连同已暂存的 `ThirdParty/KenomaGMK`（`fd0bf27`）一起提交；不要把上一轮无关文件一起提交。
 2. 用用户持有的密码对现有 keystore 重新签名 Android APK；在真实设备上安装并验证 Vulkan 渲染与触摸输入。
 3. 在真实 iPhone 上验证 ad-hoc IPA 的安装边界；正式签名需单独配置。
 4. 继续原版对象控制器迁移：先建立 KG `NativeGimmickRenderer` 与 NVS `NativeEffectTimeline.Behaviors` 的逐对象命令清单，再做同状态差分。

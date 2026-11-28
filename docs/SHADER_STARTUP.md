@@ -47,9 +47,9 @@ UnexpectedBuiltInPipelineCreations
 
 |项目|启动 Shader 阶段准备|结果|
 |---|---:|---|
-|KG JIT，48 KSP，热缓存|53.90 ms|48 KSP，51 GPU Shader，42 内置管线|
+|KG JIT，48 KSP，冷/热缓存|71.81 / 22.70 ms|48 KSP，51 GPU Shader，42 内置管线|
 |KG macOS ARM64 NativeAOT，热缓存|21.33 ms|同上，45 秒截图与 JIT 逐字节一致|
-|NVS 桌面，48 阶段，热缓存|见 PERFORMANCE.md|43 native + 52 GPU Shader，55 管线|
+|NVS 桌面，48 阶段，冷/热缓存|49.26 / 20.85 ms|43 native + 52 GPU Shader，55 管线|
 
 上述时间只覆盖 Shader 阶段准备与内置管线预热，不是完整应用启动时间。`--verify-gpu`、Proxy Guides、EditorDemo 快照、动画曲绘、烟花、Starcrashers、Angelstar RoomFX 与 Plaudite 路径在启动完成后均为 `unexpectedPrep=0 / unexpectedShaders=0 / unexpectedPipelines=0`。动态对象 Shader 首次使用产生的管线被计为非内置，不会掩盖内置遗漏。
 
@@ -78,7 +78,7 @@ Metal 缓存命中节省转译；每个新设备仍需创建 Shader 和管线。
 
 ## 实测
 
-Apple M4 Pro 上，两个独立 NVS Debug 进程先后使用同一空缓存目录。原版效果准备阶段的日志分别为 161.21 ms 和 17.12 ms。初始化统计从 0 次磁盘命中、48 次转换变为 48 次磁盘命中、0 次转换，缓存合计 125806 B。两个进程的 GPU 检查均通过 52 项。这些时间只覆盖原版效果准备阶段，不含整个应用启动。Metal 与 Vulkan（通过 MoltenVK）的独立离屏用例验证了 Startup、OnDemand、管线复用、遮罩与混合像素。
+Apple M4 Pro 上，两个独立 NVS Debug 进程先后使用同一空缓存目录。原版效果准备阶段的日志分别为 161.21 ms 和 17.12 ms。初始化统计从 0 次磁盘命中、48 次转换变为 48 次磁盘命中、0 次转换，缓存合计 125806 B。两个进程的 GPU 检查均通过 52 项。这些是上一轮 Debug 历史记录，只覆盖原版效果准备阶段；本轮 Release 隔离缓存数字见上表，同样不含整个应用启动。Metal 与 Vulkan（通过 MoltenVK）的独立离屏用例曾验证 Startup、OnDemand、管线复用、遮罩与混合像素；本轮本机 Vulkan 未能加载。
 
 Graphics 的 --shader-cache <临时目录> 用例覆盖首次、跨实例命中、单阶段变更、强制重建、条目截断、清空、切换模式和仅内存缓存。KG macOS ARM64 NativeAOT 成品在设备上建立 48 个 GPU Shader；同一动态曲绘谱面截图与迁移前逐字节相同。Windows x64 在 Wine 中真实调用随包 SDL_shadercross 与 DXC，将 Proxy 片元转换为 5000 B DXIL 容器。Windows ARM64 仅检查构建和依赖符号；两个 Windows 架构均未在 D3D12 真机运行。移动端仅验证构建和包内容。
 
