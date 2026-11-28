@@ -111,34 +111,34 @@ public sealed unsafe class ShaderLibrary
         get { lock (memory) return startupCompleted; }
     }
     /// <summary>通知库一个阶段准备请求；GPU 句柄仍由宿主拥有。</summary>
-    public void RecordShaderPreparation(bool onDemand, bool builtIn = true)
+    public void RecordShaderPreparation(bool onDemand, bool builtIn = true, bool unexpected = false)
     {
         lock (memory)
         {
             if (onDemand) OnDemandShaderPreparations++;
-            if (builtIn && startupCompleted && options.Mode == ShaderCompilationMode.Startup)
+            if (builtIn && unexpected)
                 UnexpectedBuiltInShaderPreparations++;
         }
     }
     /// <summary>通知库一个实际创建的 GPU shader。GPU 句柄仍由宿主拥有。</summary>
-    public void RecordGpuShaderCreation(bool onDemand, bool builtIn = true)
+    public void RecordGpuShaderCreation(bool onDemand, bool builtIn = true, bool unexpected = false)
     {
         lock (memory)
         {
             GpuShaderCreations++;
             if (onDemand) OnDemandShaderPreparations++;
-            if (builtIn && startupCompleted && options.Mode == ShaderCompilationMode.Startup)
+            if (builtIn && unexpected)
                 UnexpectedBuiltInShaderCreations++;
         }
     }
     /// <summary>通知库一个实际创建的图形管线。GPU 句柄仍由宿主拥有。</summary>
-    public void RecordPipelineCreation(bool onDemand, bool builtIn = true)
+    public void RecordPipelineCreation(bool onDemand, bool builtIn = true, bool unexpected = false)
     {
         lock (memory)
         {
             GraphicsPipelineCreations++;
             if (onDemand) OnDemandPipelineCreations++;
-            if (builtIn && startupCompleted && options.Mode == ShaderCompilationMode.Startup && options.PrewarmPipelines)
+            if (builtIn && unexpected && options.PrewarmPipelines)
                 UnexpectedBuiltInPipelineCreations++;
         }
     }

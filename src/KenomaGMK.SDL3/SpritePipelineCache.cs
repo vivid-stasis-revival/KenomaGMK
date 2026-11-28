@@ -14,6 +14,7 @@ public sealed unsafe class SpritePipelineCache : IDisposable
     private readonly bool instanceLayout, depthClip;
     private readonly ShaderLibrary? library;
     private readonly bool builtIn;
+    private readonly Func<bool>? startupComplete;
     private readonly Dictionary<ProxyPipelineDescription, nint> cache = new();
     private bool disposed;
 
@@ -27,7 +28,7 @@ public sealed unsafe class SpritePipelineCache : IDisposable
     /// <param name="instanceLayout">启用 KG 的四组 float4 实例属性；否则为 position、uv、color 三个顶点属性。</param>
     /// <param name="depthClip">SDL 管线的深度裁剪开关。</param>
     public SpritePipelineCache(nint device, nint vertex, nint fragment, bool instanceLayout, bool depthClip,
-        ShaderLibrary? library = null, bool builtIn = true)
+        ShaderLibrary? library = null, bool builtIn = true, Func<bool>? startupComplete = null)
     {
         if (device == 0 || vertex == 0 || fragment == 0) throw new ArgumentException("设备和两个 shader 句柄必须有效。");
         this.device = device;
@@ -37,6 +38,7 @@ public sealed unsafe class SpritePipelineCache : IDisposable
         this.depthClip = depthClip;
         this.library = library;
         this.builtIn = builtIn;
+        this.startupComplete = startupComplete;
     }
 
     /// <summary>返回借用的管线句柄；相同描述复用同一管线直到缓存释放。</summary>
@@ -93,8 +95,8 @@ public sealed unsafe class SpritePipelineCache : IDisposable
         pipeline = SDL_CreateGPUGraphicsPipeline(device, &info);
         if (pipeline == 0) throw new InvalidOperationException(Marshal.PtrToStringUTF8(SDL_GetError()));
         cache.Add(description, pipeline);
-        library?.RecordPipelineCreation(library.StartupCompleted || library.Options.Mode == ShaderCompilationMode.OnDemand,
-            builtIn: builtIn);
+        library?.RecordPipelineCreation(library.Options.Mode == ShaderCompilationMode.OnDemand,
+            builtIn: builtIn, unexpected: startupComplete?.Invoke() == true);
         return pipeline;
     }
 
