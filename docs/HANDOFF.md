@@ -6,7 +6,7 @@
 
 |仓库|分支|HEAD|说明|
 |---|---|---|---|
-|`/Users/bennett/KenomaGMK`|`master`|`77396da`|最后代码提交为 `8e623b3`（net10.0 迁移）；`77396da` 为交接与验收文档。已推送到 `git@github.com:vivid-stasis-revival/KenomaGMK.git` 的 `master`|
+|`/Users/bennett/KenomaGMK`|`master`|最新提交|最后代码提交为 `8e623b3`（net10.0 迁移）；其后的提交为本轮交接与验收文档。已推送到 `git@github.com:vivid-stasis-revival/KenomaGMK.git` 的 `master`|
 |`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk-v0.2.0`|`ea3917c`|已提交并推送到同名远端分支：上一轮迁移、Shader 预热、net10.0 与 `v0.2.0 / 27.0`|
 |`/Users/bennett/ReVS`|`integration/kenomagmk`|`0df45b7`|工作树含上一轮迁移与 net10.0 子模块更新；源码尚未提交|
 
