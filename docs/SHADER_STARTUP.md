@@ -53,6 +53,9 @@ UnexpectedBuiltInPipelineCreations
 
 上述时间只覆盖 Shader 阶段准备与内置管线预热，不是完整应用启动时间。`--verify-gpu`、Proxy Guides、EditorDemo 快照、动画曲绘、烟花、Starcrashers、Angelstar RoomFX 与 Plaudite 路径在启动完成后均为 `unexpectedPrep=0 / unexpectedShaders=0 / unexpectedPipelines=0`。动态对象 Shader 首次使用产生的管线被计为非内置，不会掩盖内置遗漏。
 
+外置资源发行包不包含私有的 `KenomaShaders` 字节码。桌面资源包应通过 `scripts/prepare_resource_pack.py desktop` 烘焙并携带 `Assets/KenomaShaders`，否则应用会回退到首次使用时编译 `Assets/Shaders` GLSL；功能仍可用，但启动预热的时间保证不成立。CI 发布包只包含应用、公开品牌、字体与许可证，不包含原版素材或 Shader 字节码。
+
+
 
 ## 配置与 API
 

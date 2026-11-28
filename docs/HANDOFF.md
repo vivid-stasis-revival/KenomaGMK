@@ -7,7 +7,7 @@
 |仓库|分支|HEAD|说明|
 |---|---|---|---|
 |`/Users/bennett/KenomaGMK`|`master`|最新提交|最后代码提交为 `8e623b3`（net10.0 迁移）；其后的提交为本轮交接与验收文档。已推送到 `git@github.com:vivid-stasis-revival/KenomaGMK.git` 的 `master`|
-|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk-v0.2.0`|`f0a7e4f`|已提交并推送：上一轮迁移、Shader 预热、net10.0、`v0.2.0 / 27.0`、CI 子模块修复、移动 Baker 隔离、Switch CI 移除与构建并发修复|
+|`/Users/bennett/KuroakiGimmick-v0.1.1`|`integration/kenomagmk-v0.2.0`|`09d4a94`|已提交并推送：上一轮迁移、Shader 预热、net10.0、`v0.2.0 / 27.0`、CI 子模块修复、移动 Baker 隔离、Switch CI 移除、构建并发修复、发布包清理与帧同步恢复|
 |`/Users/bennett/ReVS`|`integration/kenomagmk`|`0df45b7`|工作树含上一轮迁移与 net10.0 子模块更新；源码尚未提交|
 
 两个宿主的 `ThirdParty/KenomaGMK` 工作树与索引均已固定到代码提交 `8e623b3`：
@@ -21,7 +21,7 @@ d47c791 Track proxy shader preparation accurately
 6114e7f Finalize cache locking, platform notices and startup validation
 ```
 
-KG 的 `ea3917c` 已包含暂存的子模块指针与全部宿主源码；`843f4a2` 修复 CI 的子模块检出与 net10 路径，`2bd06a3` 移除 Switch NRO 构建并串行化 NativeAOT、隔离发布 Baker，`f0a7e4f` 修复移动 Baker 的 `obj` 隔离。NVS 的 gitlink 已暂存为 `8e623b3`，但 NVS 源码改动仍未提交。
+KG 的 `ea3917c` 已包含暂存的子模块指针与全部宿主源码；`843f4a2` 修复 CI 的子模块检出与 net10 路径，`2bd06a3` 移除 Switch NRO 构建并串行化 NativeAOT、隔离发布 Baker，`f0a7e4f` 修复移动 Baker 的 `obj` 隔离，`09d4a94` 清理发行包中的 ThirdParty 子模块并恢复双帧在途限制。NVS 的 gitlink 已暂存为 `8e623b3`，但 NVS 源码改动仍未提交。
 
 KenomaGMK 已推送到 `origin/master`；KG 已推送到 `origin/integration/kenomagmk-v0.2.0`。NVS 未推送。
 
@@ -110,9 +110,9 @@ menuPipeline
 |`--rust-engine-test`|native VSC/VSM/BPM 通过|
 |`--rust-timeline-test`|31 条缓动、反向 seek、同刻事件、Proxy 隔离通过|
 |`--rust-audio-test`|Rust PCM 解码通过|
-|CPU Regression（完整默认）|在 `IssueFixes` 备份路径断言失败（既有问题，见下）；之前的组通过|
+|CPU Regression（完整默认）|`ALL REGRESSIONS PASSED`（本地测试工作树；`tests/` 被 `.gitignore` 排除）|
 |`--ram-crop-gpu` / `--native-empty-proxy-gpu` / `--native-layer-alpha-gpu` / `--plaudite-background-gpu` / `--generic-components-gpu`|全部 PASS|
-|`NativeCompositionGpu` / `NativeProxyGpu` / `NativeShaderModesGpu` / `NativeCriticalScenesGpu`|通过（用只读反射运行器绕过前置 `IssueFixes`；29 对象 / 34 GPU 帧、13 关键场景）|
+|`NativeCompositionGpu` / `NativeProxyGpu` / `NativeShaderModesGpu` / `NativeCriticalScenesGpu`|通过（29 对象 / 34 GPU 帧、13 关键场景）|
 |`--smoke-proxy-guides`|exit 0，全部 PASS|
 |EditorDemo 45 秒快照|48 KSP、51 GPU Shader、42 管线；退出时 `unexpected*=0`；两次运行与 AOT 成品截图 SHA-256 一致|
 |动画曲绘 61950×150、413 帧|分块上传正常；修复前首次多建 1 条 Basic 管线，修复后 `unexpectedPipelines=0`|
@@ -154,7 +154,7 @@ KG AOT 与 NVS macOS 成品均已实际启动并执行 GPU 验证；Android/iOS 
 
 ## 已知问题与阻塞
 
-1. **KG Regression `IssueFixes`**：测试仍断言备份位于工程旁 `.kuroaki/backup`，而实现已改用 `Paths.LogDirectory/ProjectHistory`。这是上一轮已记录的既有失败；本轮未改动保存策略。完整回归在该组中断，单独的 GPU 入口均通过。
+1. **KG Regression 测试工作树**：备份断言已改为 `ProjectBackups.Folder`，完整 Regression 本地通过；但 `/tests/` 在 `.gitignore` 中，测试源码不随仓库提交。CI 的 RustBridge job 不运行该套件，只运行桥接与参数化检查。
 2. **Vulkan**：本机 SDL 无法加载 Vulkan 驱动（无 MoltenVK），未取得 Vulkan 像素证据。
 3. **Android 签名**：`.cache/mobile-signing/Nullified.jks` 存在且未被修改，但本轮环境没有 `NULLIFIED_KEYSTORE_PASS`。构建、资产打包与 zipalign 成功；`apksigner` 因密码错误失败。不要重新生成 keystore。
 4. **iOS 工具链**：系统 .NET iOS workload 26.5 要求 Xcode 26.6，本机为 26.2；使用仓库内 `.cache/mobile/ios-sdk`（iOS workload 26.2.10197）构建成功。不要用系统 workload 直接重试。
@@ -173,7 +173,7 @@ KG AOT 与 NVS macOS 成品均已实际启动并执行 GPU 验证；Android/iOS 
 
 ### KG
 
-`ea3917c` 已提交并推送以下 Shader 相关文件（`f0a7e4f` 加入 CI 修复、Switch 移除与并发隔离）：
+`ea3917c` 已提交并推送以下 Shader 相关文件（`09d4a94` 加入 CI 修复、Switch 移除与并发隔离）：
 
 ```text
 src/Graphics/SdlGpu/Canvas.cs
@@ -223,7 +223,7 @@ src/NullifiedVS/Graphics/GpuRenderer.NativeShaders.cs
 
 ## 下一阶段优先任务
 
-1. NVS 仍用部分暂存提交本轮 Shader 与 net10.0 子模块更新；KG 已完成（`f0a7e4f`）。不要把上一轮无关文件一起提交。
+1. NVS 仍用部分暂存提交本轮 Shader 与 net10.0 子模块更新；KG 已完成（`09d4a94`）。不要把上一轮无关文件一起提交。
 2. 用用户持有的密码对现有 keystore 重新签名 Android APK；在真实设备上安装并验证 Vulkan 渲染与触摸输入。
 3. 在真实 iPhone 上验证 ad-hoc IPA 的安装边界；正式签名需单独配置。
 4. 继续原版对象控制器迁移：先建立 KG `NativeGimmickRenderer` 与 NVS `NativeEffectTimeline.Behaviors` 的逐对象命令清单，再做同状态差分。
