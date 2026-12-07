@@ -59,7 +59,7 @@ public static class ModDefaults
         {
             // 16777215 是 0xFFFFFF 白色；Base/Custom proxy 的 pra 都默认为 0（Custom Create 的初始化循环执行时 proxyCount 尚为 0）。
             "df_sideline_alpha" => 1,
-            "playspeed" or "!playspeed" or "starspd_multiplier" or "startrans_alpha" or "starchgcol_alpha" => 1,
+            "playspeed" or "starspd_multiplier" or "startrans_alpha" or "starchgcol_alpha" => 1,
             "starchgcol_up_rgb" or "starchgcol_down_rgb" => 16777215,
             "przm" or "przmb" or "przmc" or "przx" or "przy" or "velocity" or "notealp" or "uialpha" or "bgalph" or "holdoverlayalpha" or "noteoverlayalp" => 1,
             "pra" => proxy >= 0 ? 0 : 1,
@@ -76,6 +76,7 @@ public static class ModDefaults
             "boost_time" => 300,
             "shxs" or "shys" => .2,
             "shxp" or "shyp" => 10,
+            "prtrD" => 320,
             "prct" => .08,
             "prcl" or "prcr" => .35,
             "drawuntil" => double.MaxValue,

@@ -23,6 +23,7 @@ public static class CustomScope
     /// <returns>无效原因；未匹配已知情况时为 null。</returns>
     public static string? NoOpReason(string name, Func<string, bool, bool> config)
     {
+        if (name == "col_convertion") return "Removed in CGMK 1.12.8; custom colors use RGB.";
         if (name == "changeskin" && !config("ENABLE_SKIN_CHANGE", false))
             return "ENABLE_SKIN_CHANGE is false; enable skin change in the event inspector to preview and export this callback.";
         if (name == "scorealph") return "Source InitMisc registers and initializes scorealph, but no active score or HUD draw reads it.";
@@ -35,7 +36,7 @@ public static class CustomScope
         if (name is "df_sideline" or "df_sideline2" or "df_sideline_alpha" or "df_whitebg" or "df_grid_alpha" or "df_grid_top" or "df_grid_bottom"
             && !config("ENABLE_DF_GRID_AND_SIDELINE", true)) return "ENABLE_DF_GRID_AND_SIDELINE is false; these drawing controls are not registered.";
         if (Stars.Contains(name) && !config("ENABLE_STARPARTICLE", false)) return "ENABLE_STARPARTICLE is false; original Custom Gimmick does not register star controls.";
-        if (ChartPlaybackMap.MusicControlName(name) is "playspeed" or "jumpto_beat" or "jumpto_s" && !config("ENABLE_MUSIC_CONTROL", true)) return "ENABLE_MUSIC_CONTROL is false; original music-control callback does nothing.";
+        if (name is "playspeed" or "jumpto_beat" or "jumpto_s" && !config("ENABLE_MUSIC_CONTROL", true)) return "ENABLE_MUSIC_CONTROL is false; original music-control callback does nothing.";
         return null;
     }
 }

@@ -8,13 +8,8 @@ public sealed class ChartPlaybackMap
     /// <summary>音乐控制所需的输入。Beat 为拍数，Order 保留同拍的作者顺序。</summary>
     public readonly record struct MusicEvent(double Beat, int Order, int SourceLine, string Name, double From, double To);
 
-    /// <summary>解析显式支持的 playspeed 和 jumpto_beat 感叹号别名。</summary>
-    public static string MusicControlName(string name) => name switch
-    {
-        "!playspeed" => "playspeed",
-        "!jumpto_beat" => "jumpto_beat",
-        _ => name
-    };
+    /// <summary>保留原名；感叹号前缀禁用事件，不是音乐回调别名。</summary>
+    public static string MusicControlName(string name) => name;
     /// <summary>谱面时间与播放时间的换算分段，Rate 为该段的倍速；两个时间轴都按秒且同时升序。</summary>
     /// <param name="ChartTime">谱面起始秒数。</param>
     /// <param name="PlaybackTime">对应的播放秒数。</param>
@@ -46,8 +41,7 @@ public sealed class ChartPlaybackMap
     {
         double rate = 1;
         var musicEvents = commands
-            .Where(e => MusicControlName(e.Name) is "playspeed" or "jumpto_beat" or "jumpto_s")
-            .Select(e => e with { Name = MusicControlName(e.Name) })
+            .Where(e => e.Name is "playspeed" or "jumpto_beat" or "jumpto_s")
             .OrderBy(e => e.Beat).ThenBy(e => e.Order).ToArray();
         // 按拍、再按声明顺序取事件：同一拍上的多条控制必须保持作者顺序，乘法不可交换到别的结果。
         // 事件的拍在此处经 BPM map 换算成秒，之后整条链路都用秒。

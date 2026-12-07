@@ -11,8 +11,7 @@ public static class ChartModNames
         Supported.Add("fx_film");
         foreach (string name in new[] { "fx_twirl", "sg_endblip", "sg_endblip_destroy", "df_sideline2" }) Supported.Add(name);
         Supported.Add("playspeed");
-        Supported.Add("!playspeed");
-        Supported.Add("!jumpto_beat");
+        Supported.Add("prtrD");
         Supported.Add("prtrX");
         Supported.Add("prtrY");
         // 谱面侧 HUD 读数开关；隐藏 combo、判定信息及 combo 命中钻尘。

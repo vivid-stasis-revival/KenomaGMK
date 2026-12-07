@@ -7,6 +7,7 @@ internal static class MusicChecks
     {
         var chart = new Chart();
         chart.Mods.Add(new(0,0,"linear",0,.5,"!playspeed",-1,0));
+        chart.Mods.Add(new(0,0,"linear",0,.5,"playspeed",-1,1));
         chart.Mods.Add(new(4,0,"linear",1,1,"jumpto_s",-1,1));
         var bpm = new BpmMap(chart,120,0);
         var music = new ChartPlaybackMap(chart,bpm,true);

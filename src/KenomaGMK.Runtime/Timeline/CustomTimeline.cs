@@ -76,6 +76,7 @@ public sealed class CustomTimeline
         List<Segment> freezes = [];
         foreach (var (e, i) in mods.Select((e, i) => (e, i)).OrderBy(item => item.e.Beat).ThenBy(item => item.e.Order))
         {
+            if (e.Name.StartsWith('!')) continue;
             if (CustomScope.NoOpReason(e.Name, readSwitch) is { } reason)
             {
                 NoOps.Add(new(e.Name, e.SourceLine, e.Beat, reason));
