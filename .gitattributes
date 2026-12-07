@@ -1,0 +1,9 @@
+# Shader manifests hash the on-disk bytes, including line endings.
+assets/shaders/source/*.vert text eol=lf
+assets/shaders/source/*.frag text eol=lf
+assets/shaders/compiled/**/*.hlsl text eol=lf
+assets/shaders/compiled/**/*.metal text eol=lf
+tools/build_proxy_platform.py text eol=lf
+assets/shaders/compiled/*.spv binary
+assets/shaders/compiled/**/*.dxil binary
+assets/shaders/compiled/**/*.metallib binary
