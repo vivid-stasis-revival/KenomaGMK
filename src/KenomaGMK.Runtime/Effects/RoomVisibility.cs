@@ -27,3 +27,19 @@ public static class RoomVisibility
         };
     }
 }
+
+/// <summary>Resolve only the named public posterize pass. Native rooms apply their
+/// declared filter at room depth before Draw_74 samples the application surface.</summary>
+public static class CommonPostOrder
+{
+    public const string PosterizeLayer = "FX_posterize";
+    public enum PosterizePass { None, AtRoomDepth, AfterShaderRoom, AfterShaderFallback }
+
+    // null means absent. A present but hidden/disabled layer never activates the fallback.
+    public static PosterizePass ResolvePosterize(bool customObject, bool? roomActive, double fallbackVisibility) => roomActive switch
+    {
+        true => customObject ? PosterizePass.AfterShaderRoom : PosterizePass.AtRoomDepth,
+        false => PosterizePass.None,
+        null => fallbackVisibility != 0 ? PosterizePass.AfterShaderFallback : PosterizePass.None
+    };
+}

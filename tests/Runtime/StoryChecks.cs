@@ -37,6 +37,10 @@ internal static class StoryChecks
         Check(reverse.Lines.SequenceEqual(named.Lines) && reverse.Speaker == named.Speaker, "Reverse seek changed source story state");
 
         // 已禁用的层不能读取轨道；前景范围与严格门限分别对应两端已验证的渲染入口。
+        Check(CommonPostOrder.ResolvePosterize(false, true, 1) == CommonPostOrder.PosterizePass.AtRoomDepth, "6222 native room depth");
+        Check(CommonPostOrder.ResolvePosterize(true, true, 1) == CommonPostOrder.PosterizePass.AfterShaderRoom, "CGMK terminal room pass");
+        Check(CommonPostOrder.ResolvePosterize(true, false, 1) == CommonPostOrder.PosterizePass.None, "hidden profile blocks fallback");
+        Check(CommonPostOrder.ResolvePosterize(true, null, 1) == CommonPostOrder.PosterizePass.AfterShaderFallback, "unprofiled fallback");
         Check(!RoomVisibility.Active("FX_red", false, true, -1, "fx_red", false, true, true, true,
             _ => throw new Exception("禁用层不应查询轨道")), "禁用层");
         Check(RoomVisibility.Enabled(Math.BitDecrement(.5)) && !RoomVisibility.Enabled(Math.BitDecrement(.5), tolerance: 0), "门限舍入");
