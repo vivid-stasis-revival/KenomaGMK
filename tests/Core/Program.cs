@@ -86,6 +86,7 @@ try
     catch (InvalidDataException) { }
     MusicChecks.Run();
     CoreSyntaxChecks.Run();
+    TimingAndScoreChecks.Run();
     Console.WriteLine("Core regression checks passed.");
 }
 finally { dir.Delete(true); }

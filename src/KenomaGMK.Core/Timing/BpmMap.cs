@@ -25,6 +25,9 @@ public sealed class BpmMap : IBeatClock
         IsFixed = isFixed;
     }
 
+    /// <summary>原生加速库注册的变速表快速构造器；仅在未使用对象级 nativePoints 时调用。</summary>
+    public static Func<Chart, double, double, double?, List<Segment>?>? NativeSegmentBuilder { get; set; }
+
     /// <summary>依据固定速度、对象覆盖或谱内变速构建拍秒映射。</summary>
     /// <param name="chart">提供音符、演出事件及诊断的谱面。</param>
     /// <param name="bpm">初始每分钟拍数。</param>
@@ -34,7 +37,18 @@ public sealed class BpmMap : IBeatClock
     /// <exception cref="InvalidDataException">BPM 或偏移量超限，或变速点的顺序、起点或数值无效。</exception>
     public BpmMap(Chart chart, double bpm, double offsetMs, double? fixedBpm = null,
         IReadOnlyList<GimmickBpmPoint>? nativePoints = null)
-        : this(Changes(chart), bpm, offsetMs, fixedBpm, nativePoints) { }
+    {
+        ValidateArguments(bpm, offsetMs, fixedBpm);
+        IsFixed = fixedBpm.HasValue;
+        offset = offsetMs / 1000;
+        if ((IsFixed || nativePoints is not { Count: > 0 })
+            && NativeSegmentBuilder?.Invoke(chart, bpm, offsetMs, fixedBpm) is { } native)
+        {
+            Segments.AddRange(native);
+            return;
+        }
+        BuildManaged(Changes(chart), bpm, fixedBpm, nativePoints);
+    }
 
     static IEnumerable<(double Time, object Value)> Changes(Chart chart)
     {
@@ -55,6 +69,12 @@ public sealed class BpmMap : IBeatClock
         IsFixed = fixedBpm.HasValue;
         // offset 只在这里从毫秒转成秒并保存一次，Time/Beat 各自加减一次，别处不得重复应用。
         offset = offsetMs / 1000;
+        BuildManaged(changes, bpm, fixedBpm, nativePoints);
+    }
+
+    void BuildManaged(IEnumerable<(double Time, object Value)> changes, double bpm, double? fixedBpm,
+        IReadOnlyList<GimmickBpmPoint>? nativePoints)
+    {
         // 2. 未锁定 BPM 时优先展开来源对象的变速表。
         if (!fixedBpm.HasValue && nativePoints is { Count: > 0 })
         {

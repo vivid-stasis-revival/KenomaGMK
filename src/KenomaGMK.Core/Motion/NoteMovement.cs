@@ -81,4 +81,23 @@ public static class NoteMovement
     public static double CustomBoost(double distance, double boostTime, double boostDistance)
         => boostDistance == 0 ? 0 : -boostDistance + (distance < boostTime && boostTime > 0
             ? boostDistance * Math.Pow((boostTime - distance) / boostTime, 3) : 0);
+
+    /// <summary>由轨道求值委托直接采样横向位移；避免宿主再包一层 NoteMotion 包装。</summary>
+    public static double X(Func<string, double, double> track, IBeatClock bpm, double time, int lane, double distance) =>
+        XFromValues(bpm.Beat(time), distance, track("xoffset", time) + track("xoffsetind" + lane, time), track("beat", time));
+
+    /// <summary>由轨道求值委托直接采样纵坐标并叠加全局/分轨 boost。</summary>
+    public static double Y(Func<string, double, double> track, IBeatClock bpm, double time, int lane, double distance)
+    {
+        double scroll = ScrollMultiplier(track("scrollspeed", time), track("scrollind" + lane, time), track("velocity", time));
+        double y = YFromScroll(distance, track("yoffset", time) + track("yoffsetind" + lane, time), track("driven", time),
+            bpm.BpmAtBeat(bpm.Beat(time)) / 60, scroll, track("wave", time));
+        double boostDistance = track("boost_distance", time);
+        if (boostDistance != 0)
+        {
+            y += CustomBoost(distance, track("boost_time", time) + track("boost_timeind" + lane, time),
+                boostDistance + track("boost_distanceind" + lane, time));
+        }
+        return y;
+    }
 }

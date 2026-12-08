@@ -115,6 +115,7 @@ internal static class MpfLanguageChecks
         PresentationChecks.Run();
         DefinitionChecks.Run();
         CatalogProfileChecks.Run();
+        GimmickRuntimeChecks.Run();
         int files = 0;
         foreach (string root in args)
         foreach (string file in Directory.EnumerateFiles(root, "*.vsmpf", SearchOption.AllDirectories))

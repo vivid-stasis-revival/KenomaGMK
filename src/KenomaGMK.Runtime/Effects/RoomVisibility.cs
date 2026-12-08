@@ -1,3 +1,5 @@
+using KenomaGMK.Runtime.Profiles;
+
 namespace KenomaGMK.Runtime.Effects;
 
 /// <summary>声明式房间 FX 的开关。仅离散开关使用指定容差，连续 shader 参数由渲染端直接传入。</summary>
@@ -26,6 +28,12 @@ public static class RoomVisibility
             _ => (!foregroundOnly || depth < 0) && visible
         };
     }
+
+    /// <summary>按 GameFxProfile 图层判断前景滤镜启用条件。</summary>
+    public static bool IsForegroundActive(GameFxProfile.Layer layer, bool customObject, bool nonBaseFxEnabled,
+        bool nativeColorControls, Func<string, double> mod) =>
+        Active(layer.Name, layer.Enabled, layer.Visible, layer.Depth, layer.VisibilityMod,
+            customObject, nonBaseFxEnabled, nativeColorControls, true, mod);
 }
 
 /// <summary>Resolve only the named public posterize pass. Native rooms apply their

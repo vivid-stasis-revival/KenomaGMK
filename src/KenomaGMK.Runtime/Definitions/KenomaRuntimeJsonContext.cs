@@ -2,7 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using KenomaGMK.Core;
 using KenomaGMK.Runtime.Profiles;
+using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Definitions;
 
@@ -19,6 +21,9 @@ namespace KenomaGMK.Runtime.Definitions;
 [JsonSerializable(typeof(GameFxProfile.RoomFile))]
 [JsonSerializable(typeof(GameFxProfile.RoomFile[]))]
 [JsonSerializable(typeof(RoomAssociations.Catalog))]
+[JsonSerializable(typeof(CustomTimeline.Ignored[]))]
+[JsonSerializable(typeof(ChartPlaybackMap.Segment[]))]
+[JsonSerializable(typeof(ChartPlaybackMap.Control[]))]
 public partial class KenomaRuntimeJsonContext : JsonSerializerContext;
 
 /// <summary>无反射 JSON 读写助手。</summary>

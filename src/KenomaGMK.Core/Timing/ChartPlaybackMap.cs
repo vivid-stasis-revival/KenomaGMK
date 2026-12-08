@@ -32,8 +32,8 @@ public sealed class ChartPlaybackMap
     /// <param name="chart">提供音符、演出事件及诊断的谱面。</param>
     /// <param name="bpm">在歌曲秒数与拍数之间转换的 BPM 映射。</param>
     /// <param name="enabled">是否应用音乐控制事件。</param>
-    public ChartPlaybackMap(Chart chart, BpmMap bpm, bool enabled)
-        : this(enabled ? chart.Mods.Select(e => new MusicEvent(e.Beat,e.Order,e.SourceLine,e.Name,e.From,e.To)) : [],
+    public ChartPlaybackMap(Chart chart, IBeatClock bpm, bool enabled)
+        : this(enabled ? chart.Mods.Select(e => new MusicEvent(e.Beat, e.Order, e.SourceLine, e.Name, e.From, e.To)) : [],
             bpm.Time, chart.Diagnostics.Add) { }
 
     /// <summary>宿主在加载时投影音乐事件，timeAtBeat 返回谱面秒，report 接收无效速度或跳转的诊断。</summary>

@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using KenomaGMK.Core;
+using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Skins;
 
@@ -56,6 +58,18 @@ public class PartialSkinBlendState
             states.Add(current = new(time, value, true, false));
         }
     }
+
+    /// <summary>基于 GimmickTimeline 身份缓存的皮肤混合采样。</summary>
+    static readonly ConditionalWeakTable<GimmickTimeline, PartialSkinBlendState> TimelineCache = new();
+
+    public PartialSkinBlendState(GimmickTimeline timeline)
+        : this(timeline.End, timeline.IsCustomGimmick,
+            timeline.CustomSkinChangeEnabled && timeline.Tracks.TryGetValue(("changeskin", -1), out var changes)
+                ? changes.Select(static s => s.Time) : [],
+            time => timeline.Get("chorus_greenleft_overlay", time)) { }
+
+    public static State At(GimmickTimeline timeline, double time) =>
+        TimelineCache.GetValue(timeline, static key => new(key)).Sample(time);
 
     /// <summary>查询当前时刻最后生效的皮肤状态。</summary>
     /// <param name="time">采样时刻，单位为秒。</param>

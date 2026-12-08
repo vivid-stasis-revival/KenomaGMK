@@ -1,5 +1,8 @@
 // 按固定步长预计算自定义星体的出生、移动与可见状态。
 
+using KenomaGMK.Core;
+using KenomaGMK.Runtime.Timeline;
+
 namespace KenomaGMK.Runtime.Particles;
 
 /// <summary>有界的 60 Hz 源模拟；禁用期间死亡状态与遮罩状态都保持冻结，不会被重新推进。</summary>
@@ -48,6 +51,15 @@ public class CustomStarTimeline
         maskFade = source.maskFade;
         colorTravel = source.colorTravel;
     }
+    /// <summary>直接接入 GimmickTimeline 采样与谱面诊断。</summary>
+    public CustomStarTimeline(GimmickTimeline timeline, Chart chart, double duration, bool enabled, bool sourceStars = false)
+        : this((name, time) => timeline.Get(name, time),
+            message => chart.Diagnostics.Add(new("stars", 0, message, true)),
+            duration, enabled, sourceStars) { }
+
+    /// <summary>创建与原星体轨道共享数据但绑定到克隆时间轴的视图。</summary>
+    public CustomStarTimeline ForkForRender(GimmickTimeline owner) => new(this, (name, time) => owner.Get(name, time));
+
     /// <summary>按有界的 60 Hz 时间网格预计算星体运动和淡出状态。</summary>
     /// <param name="sample">按属性名和秒数读取最终轨道值。</param>
     /// <param name="report">星数达到上限时记录诊断，保留已生成的粒子。</param>
