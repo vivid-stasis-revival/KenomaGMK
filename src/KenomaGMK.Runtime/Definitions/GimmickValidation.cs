@@ -246,7 +246,7 @@ public static class GimmickValidation
         foreach (var (_, mode) in ShaderModes(definition))
         {
             Require(mode != null && !string.IsNullOrWhiteSpace(mode.Shader)
-                && (definition.Shaders.ContainsKey(mode.Shader) || definition.Shaders.Count == 0 && mode.Shader.StartsWith("shader_", StringComparison.Ordinal))
+                && (definition.Shaders.ContainsKey(mode.Shader) || definition.Shaders.Count == 0 && IsImplicitHostShader(mode.Shader))
                 && mode.Uniforms != null && mode.Uniforms.Count <= 64
                 && mode.Samplers != null && mode.Samplers.Count <= 8 && mode.LinearSamplers != null
                 && mode.LinearSamplers.All(n => n != null && mode.Samplers.ContainsKey(n)) &&
@@ -269,6 +269,12 @@ public static class GimmickValidation
                 && emitter.Lifetime is > 0 and <= 60 && emitter.Margin is >= 0 and <= 4096, "Invalid particle emitter.");
         }
     }
+
+    static bool IsImplicitHostShader(string shader) =>
+        shader.StartsWith("shader_", StringComparison.Ordinal)
+        || shader.StartsWith("sh_", StringComparison.Ordinal)
+        || shader.StartsWith("_filter_", StringComparison.Ordinal)
+        || shader is "cg-local" or "extendnova-cg";
 
     static bool HasSprite(GimmickDefinition definition, string name) =>
         !string.IsNullOrWhiteSpace(name) && (definition.Sprites.ContainsKey(name) || definition.RequiredSprites.ContainsKey(name));
