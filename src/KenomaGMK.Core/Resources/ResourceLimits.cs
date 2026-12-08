@@ -20,8 +20,14 @@ public static class ResourceLimits
 
     static readonly AsyncLocal<bool?> scopedUnlimited = new();
 
+    /// <summary>宿主环境是否允许放开限制（移动端或主机平台可永久锁定为 false）。</summary>
+    public static bool AllowUnlimited { get; set; } = true;
+
+    /// <summary>宿主未在当前异步作用域显式覆盖时查询的无限制策略提供器。</summary>
+    public static Func<bool>? DefaultUnlimitedProvider { get; set; }
+
     /// <summary>当前异步上下文是否启用了无限制大小策略。</summary>
-    public static bool Unlimited => scopedUnlimited.Value ?? false;
+    public static bool Unlimited => AllowUnlimited && (scopedUnlimited.Value ?? DefaultUnlimitedProvider?.Invoke() ?? false);
 
     /// <summary>检查当前策略下大小是否超出限制。</summary>
     public static bool Exceeds(long size, long limit, bool? unlimited = null) =>
