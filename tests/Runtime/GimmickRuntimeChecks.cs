@@ -37,6 +37,10 @@ internal static class GimmickRuntimeChecks
             Callbacks = new()
             {
                 ["flash"] = [new() { Sprite = "sp_flash", Stage = GimmickStages.BeforePost, Depth = 0, Lifetime = 1, LatestOnly = true }]
+            },
+            Sequence = new()
+            {
+                Mods = new() { ["slash"] = "seq_slash", ["gun"] = "seq_gun" }
             }
         };
         string defDir = Path.Combine(Path.GetTempPath(), "kenoma-gmk-rt-" + Guid.NewGuid().ToString("N"));
@@ -49,6 +53,8 @@ internal static class GimmickRuntimeChecks
         chart.Mods.Add(new(1, 0, "linear", 0, 2, "pburstleft", -1, 3));
         chart.Mods.Add(new(0.5, 0, "linear", 0, 1, "flash", -1, 4));
         chart.Mods.Add(new(0.75, 0, "linear", 0, 1, "flash", -1, 5));
+        chart.Mods.Add(new(1.5, 0.05, "linear", 0, 0, "seq_slash", -1, 6));
+        chart.Mods.Add(new(1.6, 0, "linear", 0, 0, "seq_gun", -1, 7));
         chart.PerFrame.Add(new(0, 2, "orbit"));
         try
         {
@@ -77,6 +83,8 @@ internal static class GimmickRuntimeChecks
         Near(forked.Get("alias_x", 1), 10, "ForkForRender preserves evaluation");
         Check(timeline.Particles.Any(static p => p.Burst && p.FollowPower && p.Saturation > 0.99f),
             "side burst preserves rainbow saturation (e34cef6)");
+        Near(timeline.Callbacks.Single(c => c.Name == "seq_slash").Value, 51, "sequence slash callback records duration-derived instance count");
+        Near(timeline.Callbacks.Single(c => c.Name == "seq_gun").Value, 1, "sequence gun callback records single instance count");
 
         var scheduler = new GimmickDrawScheduler(def);
         var cmds = scheduler.At(timeline, 0.8, GimmickStages.BeforePost, notes: true);

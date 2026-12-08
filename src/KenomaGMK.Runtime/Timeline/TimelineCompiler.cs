@@ -219,7 +219,11 @@ internal static class TimelineCompiler
             {
                 double count = e.Name == seq.Mod("slash") ? Math.Max(0, Math.Round(1 + span * 1000, MidpointRounding.ToEven)) : 1;
                 if (count > 4096) diagnostic(new("native-sequence", e.SourceLine, "Slash callback exceeds 4096 instances; skipped.", true));
-                else Emit(1);
+                else
+                {
+                    callbacks.Add(new(start, e.Name, count, sequence++));
+                    currentEnd = Math.Max(currentEnd, start + 1);
+                }
                 continue;
             }
 

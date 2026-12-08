@@ -317,10 +317,8 @@ public sealed class NoteSkinProfile
         {
             var p = Load(assetsRoot);
             var b = p.Bumper(0)!;
-            var skins = new JsonArray();
-            foreach (string s in p.SkinNames) skins.Add(s);
-            var warnings = new JsonArray();
-            foreach (string w in p.Warnings) warnings.Add(w);
+            var skins = new JsonArray(p.SkinNames.Select(static s => (JsonNode?)JsonValue.Create(s)).ToArray());
+            var warnings = new JsonArray(p.Warnings.Select(static w => (JsonNode?)JsonValue.Create(w)).ToArray());
             return new JsonObject
             {
                 ["format"] = p.Format,
@@ -334,7 +332,7 @@ public sealed class NoteSkinProfile
                     ["drawHeight"] = b.Height,
                     ["localX"] = b.LocalX,
                     ["localY"] = b.LocalY,
-                    ["uv"] = new JsonArray { b.UvX, b.UvY, b.UvW, b.UvH }
+                    ["uv"] = new JsonArray(JsonValue.Create(b.UvX), JsonValue.Create(b.UvY), JsonValue.Create(b.UvW), JsonValue.Create(b.UvH))
                 }
             };
         }
@@ -346,7 +344,7 @@ public sealed class NoteSkinProfile
                 ["root"] = null,
                 ["exactLaneFrames"] = false,
                 ["skins"] = new JsonArray(),
-                ["warnings"] = new JsonArray { ex.GetBaseException().Message }
+                ["warnings"] = new JsonArray(JsonValue.Create(ex.GetBaseException().Message))
             };
         }
     }
