@@ -61,12 +61,36 @@ public sealed record NativeSongContext(int? SongId, string Source)
         && item.TryGetProperty("song_id", out var value)
         && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int id) && id >= 0 ? id : null;
 
+    public bool? KnownObscureInfo { get; init; }
+    public bool? KnownDisablePause { get; init; }
+    public bool? KnownPlauditeTrueEnding { get; init; }
+    public bool? KnownInBetweenspace { get; init; }
+    public bool SkipUnknownVariables { get; init; }
+
+    /// <summary>构造允许未知字段留空（不触发 contextRules 匹配并上报 unknown-context）的运行时上下文。</summary>
+    public static NativeSongContext FromOptional(string? room = null, int? songId = null, string? songName = null,
+        bool? trueEnding = null, bool? disablePause = null, bool? obscureInfo = null, bool? inBetweenspace = null) =>
+        new(songId, "runtime")
+        {
+            Room = room,
+            SongName = songName,
+            PlauditeTrueEnding = trueEnding ?? false,
+            DisablePause = disablePause ?? false,
+            ObscureInfo = obscureInfo ?? false,
+            InBetweenspace = inBetweenspace ?? false,
+            KnownPlauditeTrueEnding = trueEnding,
+            KnownDisablePause = disablePause,
+            KnownObscureInfo = obscureInfo,
+            KnownInBetweenspace = inBetweenspace,
+            SkipUnknownVariables = true
+        };
+
     public void ApplyDefaults(GimmickDefinition definition)
     {
         if (ObscureInfo && !definition.Defaults.ContainsKey("uialpha")) definition.Defaults["uialpha"] = 0;
     }
 
-    public GimmickDefinition ApplyDefinition(GimmickDefinition definition)
+    public GimmickDefinition ApplyDefinition(GimmickDefinition definition, Action<string>? onUnknownContext = null)
     {
         ApplyDefaults(definition);
         if (definition.ContextRules.Count == 0) return definition;
@@ -74,17 +98,40 @@ public sealed record NativeSongContext(int? SongId, string Source)
         string identity = definition.ObjectName;
         bool Matches(GimmickContextCondition condition)
         {
-            JsonNode? actual = condition.Key switch
+            JsonNode? actual;
+            if (SkipUnknownVariables)
             {
-                "songId" => JsonValue.Create(SongId),
-                "songName" => JsonValue.Create(SongName),
-                "room" => JsonValue.Create(Room ?? definition.SourceRoom),
-                "obscureInfo" => JsonValue.Create(ObscureInfo),
-                "disablePause" => JsonValue.Create(DisablePause),
-                "trueEnding" => JsonValue.Create(PlauditeTrueEnding),
-                "inBetweenspace" => JsonValue.Create(InBetweenspace),
-                _ => Variables.TryGetValue(condition.Key, out var custom) ? JsonNode.Parse(custom.GetRawText()) : null
-            };
+                actual = condition.Key switch
+                {
+                    "songId" => SongId is int id ? JsonValue.Create(id) : null,
+                    "songName" => SongName is { } s ? JsonValue.Create(s) : null,
+                    "room" => JsonValue.Create(Room ?? definition.SourceRoom ?? "scene_gameplay"),
+                    "obscureInfo" => KnownObscureInfo is bool ob ? JsonValue.Create(ob) : null,
+                    "disablePause" => KnownDisablePause is bool dp ? JsonValue.Create(dp) : null,
+                    "trueEnding" => KnownPlauditeTrueEnding is bool te ? JsonValue.Create(te) : null,
+                    "inBetweenspace" => KnownInBetweenspace is bool ib ? JsonValue.Create(ib) : null,
+                    _ => Variables.TryGetValue(condition.Key, out var custom) ? JsonNode.Parse(custom.GetRawText()) : null
+                };
+                if (actual == null)
+                {
+                    onUnknownContext?.Invoke(condition.Key);
+                    return false;
+                }
+            }
+            else
+            {
+                actual = condition.Key switch
+                {
+                    "songId" => JsonValue.Create(SongId),
+                    "songName" => JsonValue.Create(SongName),
+                    "room" => JsonValue.Create(Room ?? definition.SourceRoom),
+                    "obscureInfo" => JsonValue.Create(ObscureInfo),
+                    "disablePause" => JsonValue.Create(DisablePause),
+                    "trueEnding" => JsonValue.Create(PlauditeTrueEnding),
+                    "inBetweenspace" => JsonValue.Create(InBetweenspace),
+                    _ => Variables.TryGetValue(condition.Key, out var custom) ? JsonNode.Parse(custom.GetRawText()) : null
+                };
+            }
             return JsonNode.DeepEquals(actual, JsonNode.Parse(condition.Value.GetRawText())) != condition.Not;
         }
         foreach (var rule in definition.ContextRules)

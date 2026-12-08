@@ -173,6 +173,27 @@ internal static class CatalogProfileChecks
             && profile.Sprites.TryGetValue("sp_virt", out var sp) && sp.Frames.SequenceEqual(["virtual://sp_virt"])
             && profile.Supports("m0"),
             "NativeGimmickProfile resolves virtual host sprites and capabilities");
+
+        // NVS SkipUnknownVariables 模式验证
+        var ctxDef = GimmickDefinitionReader.Read("""
+            {
+              "version": 2,
+              "objectName": "obj_ctx_demo",
+              "sourceRoom": "scene_custom",
+              "behaviors": [{ "type": "checker-tint" }],
+              "contextRules": [
+                { "all": [{ "key": "disablePause", "value": true, "not": false }], "patch": { "defaults": { "x": 1 } } },
+                { "all": [{ "key": "room", "value": "scene_custom", "not": true }], "patch": { "defaults": { "y": 2 } } }
+              ]
+            }
+            """);
+        var unknownKeys = new List<string>();
+        var optCtx = NativeSongContext.FromOptional(); // room=null => defaults to sourceRoom "scene_custom"; disablePause unknown
+        var applied = optCtx.ApplyDefinition(ctxDef, unknownKeys.Add);
+        Check(unknownKeys.SequenceEqual(["disablePause"])
+            && !applied.Defaults.ContainsKey("x") && !applied.Defaults.ContainsKey("y")
+            && applied.CheckerMode == null,
+            "NativeSongContext.FromOptional skips unknown variables and keeps null CheckerMode");
     }
 
     static void CheckCheckerboardAndJackets(string root)

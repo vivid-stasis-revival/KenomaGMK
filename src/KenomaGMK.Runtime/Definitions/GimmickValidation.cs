@@ -109,7 +109,7 @@ public static class GimmickValidation
         Require(definition.CallbackConstraints != null && definition.CallbackConstraints.Count <= 128 && definition.CallbackFades != null
             && definition.CallbackFades.Count <= 128 && definition.PerFrameBindings != null && definition.PerFrameBindings.Count <= 32,
             "Invalid timeline bindings.");
-        Require(definition.PostModes != null && definition.PostModes.Count <= 16 && definition.PostPasses != null && definition.PostPasses.Count <= 16 && definition.CheckerMode is >= 0 and <= 2,
+        Require(definition.PostModes != null && definition.PostModes.Count <= 16 && definition.PostPasses != null && definition.PostPasses.Count <= 16 && definition.CheckerMode is null or (>= 0 and <= 2),
             "Invalid shader modes/checkerboard mode.");
         ValidateBpm(definition.InitialBpm);
         Require(definition.TextOverlays != null && definition.TextOverlays.Count <= 32, "Invalid text overlay count.");

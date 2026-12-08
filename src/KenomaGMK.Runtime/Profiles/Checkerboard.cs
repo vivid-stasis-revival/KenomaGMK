@@ -24,7 +24,7 @@ public sealed class Checkerboard
         {
             Enabled = (objectName == "obj_custom_gimmick" && enabledInCustom) || native?.Data?.Checkerboard == true
         };
-        if (native?.Data?.Checkerboard == true) result.FixedMode = native.Data.CheckerMode;
+        if (native?.Data?.Checkerboard == true) result.FixedMode = native.Data.CheckerMode ?? 1;
         if (!result.Enabled) return result;
 
         if (requireTiles && readImageSize != null)

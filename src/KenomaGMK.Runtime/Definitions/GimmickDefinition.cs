@@ -123,7 +123,7 @@ public sealed class GimmickDefinition
     public bool AmbientParticles { get; set; }
     public bool BurstAfterJacket { get; set; }
     public bool Checkerboard { get; set; }
-    public int CheckerMode { get; set; } = 1;
+    public int? CheckerMode { get; set; }
     public bool DisableJacketMultiply { get; set; }
     public bool ReplaceJudgmentOverlay { get; set; }
     public bool ClearProxyFooter { get; set; } = true;

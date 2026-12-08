@@ -14,51 +14,65 @@ public sealed record BuiltInGimmickEntry(string Name, string Json, GimmickDefini
 public static partial class GimmickCatalog
 {
     static readonly object BuiltInGate = new();
-    static IReadOnlyList<BuiltInGimmickEntry> registeredBuiltIns = [];
+    static Lazy<IReadOnlyList<BuiltInGimmickEntry>> registeredBuiltIns = new(() => []);
 
     [GeneratedRegex(@"^[A-Za-z0-9_]+$", RegexOptions.CultureInvariant)]
     private static partial Regex SafeObjectNameRegex();
 
-    /// <summary>清空或替换为从嵌入 manifest 清单读取的内置定义（由宿主启动时注册）。</summary>
-    public static void RegisterBuiltInManifests(Assembly assembly, string resourcePrefix, string resourceSuffix = ".manifest.json")
+    /// <summary>惰性注册宿主内置对象提供器；在首次查询 BuiltIns/Resolve/ReadExtraMods 时加载。</summary>
+    public static void RegisterBuiltInProvider(Func<IReadOnlyList<BuiltInGimmickEntry>> provider)
     {
-        var list = new List<BuiltInGimmickEntry>();
-        foreach (string name in assembly.GetManifestResourceNames()
-            .Where(n => n.StartsWith(resourcePrefix, StringComparison.Ordinal) && n.EndsWith(resourceSuffix, StringComparison.Ordinal))
-            .Order(StringComparer.Ordinal))
-        {
-            using Stream stream = assembly.GetManifestResourceStream(name)
-                ?? throw new InvalidDataException("Embedded definition is unavailable: " + name);
-            using var reader = new StreamReader(stream);
-            string json = reader.ReadToEnd();
-            var data = GimmickDefinitionReader.Read(json);
-            GimmickValidation.Validate(data);
-            list.Add(new(name, json, data));
-        }
-        lock (BuiltInGate) registeredBuiltIns = list;
+        var lazy = new Lazy<IReadOnlyList<BuiltInGimmickEntry>>(provider, LazyThreadSafetyMode.ExecutionAndPublication);
+        lock (BuiltInGate) registeredBuiltIns = lazy;
     }
 
-    /// <summary>从数组 JSON 字符串（例如编译期汇总目录）注册内置对象定义。</summary>
-    public static void RegisterBuiltInCatalogJson(string jsonArray, string originPrefix = "catalog")
-    {
-        using var doc = System.Text.Json.JsonDocument.Parse(jsonArray);
-        if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array)
-            throw new InvalidDataException("Built-in gimmick catalog must be a JSON array.");
-        var list = new List<BuiltInGimmickEntry>();
-        foreach (var element in doc.RootElement.EnumerateArray())
+    /// <summary>从宿主嵌入 manifest 清单惰性注册内置定义（由宿主启动时注册）。</summary>
+    public static void RegisterBuiltInManifests(Assembly assembly, string resourcePrefix, string resourceSuffix = ".manifest.json") =>
+        RegisterBuiltInProvider(() =>
         {
-            string itemJson = element.GetRawText();
-            var data = GimmickDefinitionReader.Read(itemJson);
-            GimmickValidation.Validate(data);
-            list.Add(new(originPrefix + "/" + data.ObjectName, itemJson, data));
-        }
-        lock (BuiltInGate) registeredBuiltIns = list;
-    }
+            var list = new List<BuiltInGimmickEntry>();
+            foreach (string name in assembly.GetManifestResourceNames()
+                .Where(n => n.StartsWith(resourcePrefix, StringComparison.Ordinal) && n.EndsWith(resourceSuffix, StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal))
+            {
+                using Stream stream = assembly.GetManifestResourceStream(name)
+                    ?? throw new InvalidDataException("Embedded definition is unavailable: " + name);
+                using var reader = new StreamReader(stream);
+                string json = reader.ReadToEnd();
+                var data = GimmickDefinitionReader.Read(json);
+                GimmickValidation.Validate(data);
+                list.Add(new(name, json, data));
+            }
+            return list;
+        });
+
+    /// <summary>从数组 JSON 字符串（例如编译期汇总目录）惰性注册内置对象定义。</summary>
+    public static void RegisterBuiltInCatalogJson(string jsonArray, string originPrefix = "catalog") =>
+        RegisterBuiltInProvider(() =>
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(jsonArray);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array)
+                throw new InvalidDataException("Built-in gimmick catalog must be a JSON array.");
+            var list = new List<BuiltInGimmickEntry>();
+            foreach (var element in doc.RootElement.EnumerateArray())
+            {
+                string itemJson = element.GetRawText();
+                var data = GimmickDefinitionReader.Read(itemJson);
+                GimmickValidation.Validate(data);
+                list.Add(new(originPrefix + "/" + data.ObjectName, itemJson, data));
+            }
+            return list;
+        });
 
     /// <summary>获取当前已注册的内置对象定义列表快照。</summary>
     public static IReadOnlyList<BuiltInGimmickEntry> BuiltIns
     {
-        get { lock (BuiltInGate) return registeredBuiltIns; }
+        get
+        {
+            Lazy<IReadOnlyList<BuiltInGimmickEntry>> lazy;
+            lock (BuiltInGate) lazy = registeredBuiltIns;
+            return lazy.Value;
+        }
     }
 
     /// <summary>解析匹配的对象定义来源；文件存在时视为权威来源。</summary>

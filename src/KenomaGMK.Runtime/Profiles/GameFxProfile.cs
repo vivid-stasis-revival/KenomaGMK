@@ -45,15 +45,19 @@ public sealed class GameFxProfile
     }
 
     static readonly object BuiltInGate = new();
-    static IReadOnlyDictionary<string, RoomFile> registeredRooms = new Dictionary<string, RoomFile>(StringComparer.Ordinal);
+    static Lazy<IReadOnlyDictionary<string, RoomFile>> registeredRooms =
+        new(() => new Dictionary<string, RoomFile>(StringComparer.Ordinal));
 
-    /// <summary>注册预编译的内置房间目录 JSON 数组（如 NVS 内嵌目录）。</summary>
+    /// <summary>惰性注册预编译的内置房间目录 JSON 数组（如 NVS 内嵌目录）。</summary>
     public static void RegisterBuiltInCatalogJson(string jsonArray)
     {
-        var files = KenomaJson.Deserialize<RoomFile[]>(jsonArray)
-            ?? throw new InvalidDataException("Empty built-in room FX catalog.");
-        var map = files.ToDictionary(r => r.Room, StringComparer.Ordinal);
-        lock (BuiltInGate) registeredRooms = map;
+        var lazy = new Lazy<IReadOnlyDictionary<string, RoomFile>>(() =>
+        {
+            var files = KenomaJson.Deserialize<RoomFile[]>(jsonArray)
+                ?? throw new InvalidDataException("Empty built-in room FX catalog.");
+            return files.ToDictionary(r => r.Room, StringComparer.Ordinal);
+        }, LazyThreadSafetyMode.ExecutionAndPublication);
+        lock (BuiltInGate) registeredRooms = lazy;
     }
 
     public string? Path { get; private set; }
@@ -175,8 +179,9 @@ public sealed class GameFxProfile
             }
         }
 
-        IReadOnlyDictionary<string, RoomFile> builtIns;
-        lock (BuiltInGate) builtIns = registeredRooms;
+        Lazy<IReadOnlyDictionary<string, RoomFile>> builtInLazy;
+        lock (BuiltInGate) builtInLazy = registeredRooms;
+        IReadOnlyDictionary<string, RoomFile> builtIns = builtInLazy.Value;
 
         if (result.Path != null && File.Exists(result.Path))
         {
