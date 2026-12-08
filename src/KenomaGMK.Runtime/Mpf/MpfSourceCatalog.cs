@@ -51,4 +51,13 @@ public static class MpfSourceCatalog
         }
         return new(root, difficulty, files, errors);
     }
+
+    /// <summary>同时收集按难度生效及被覆盖前的 GLOBAL 脚本路径，供工程封装和独立导出使用。</summary>
+    public static IEnumerable<string> FindProjectFiles(string root, string difficulty)
+    {
+        var specific = FindFiles(root, difficulty);
+        var global = FindFiles(root, "GLOBAL");
+        if (specific.Errors.Concat(global.Errors).FirstOrDefault() is { } error) throw new IOException(error);
+        return specific.Files.Values.Concat(global.Files.Values).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+    }
 }

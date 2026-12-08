@@ -295,20 +295,6 @@ public sealed class MpfScriptLanguage
         readonly List<Token> tokens;
         readonly HashSet<string> declared;
         readonly string section, risk;
-        static readonly HashSet<string> allowed = new(StringComparer.Ordinal)
-        {
-            "sin", "cos", "tan", "abs", "floor", "ceil", "min", "max", "clamp",
-            "to_str", "str_cat", "array_create", "array_sort", "array_length", "array_push",
-            "array_pop", "array_insert", "array_contains", "random", "irandom", "random_set_seed",
-            "struct_create", "struct_get", "struct_set", "struct_exists", "struct_get_names",
-            "add_judge_cnt", "get_judge_cnt", "get_combo", "get_max_combo", "set_judge_timing",
-            "reset_judge_timing", "register_mod", "set_mod_val", "set_mod_val_at", "get_mod_val",
-            "tween_mod_val", "tween_mod_val_at", "call_callback_mod", "call_callback_mod_at",
-            "write_log", "short_msg", "ease", "get_score", "get_score_ex",
-            "input_lane_check_pressed", "input_lane_check_released", "input_lane_check",
-            "input_keyboard_check_key", "input_check_mouse", "mouse_wheel_up", "mouse_wheel_down", "get_mouse_pos",
-            "get_game_var_global", "get_game_var_instance"
-        };
         int pos, loopDepth, parseDepth;
         Token Current => tokens[Math.Min(pos, tokens.Count - 1)];
         bool Is(string s) => Current.Kind is "id" or "operator" && Current.Value == s;
@@ -520,14 +506,8 @@ public sealed class MpfScriptLanguage
                 string name = Identifier();
                 if (Match("("))
                 {
-                    if (!allowed.Contains(name)) throw Error("NameError: unknown function '" + name + "'.");
-                    if (name == "register_mod" && section != "::Init::")
-                        throw Error("PermissionError: register_mod is Init only.");
-                    if ((name is "add_judge_cnt" or "set_judge_timing" or "reset_judge_timing")
-                        && risk is not ("HIGH_RISK" or "CRITICAL_RISK"))
-                        throw Error("PermissionError: function '" + name + "' needs a higher RISK_LEVEL.");
-                    if (name is "get_game_var_global" or "get_game_var_instance" && risk == "SAFE")
-                        throw Error("PermissionError: function '" + name + "' needs RISK or higher RISK_LEVEL.");
+                    if (MpfFunctionCatalog.SyntaxViolation(name, section, risk) is { } violation)
+                        throw Error(violation);
                     var args = new List<Expr>();
                     if (!Is(")"))
                     {

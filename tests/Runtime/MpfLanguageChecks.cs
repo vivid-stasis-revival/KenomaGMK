@@ -102,6 +102,7 @@ internal static class MpfLanguageChecks
         library.Run(state, "main");
         Check(Equals(state.Variables["result"], "v9"), "builtins share mutable containers and numeric formatting");
         MpfPlaybackChecks.Run();
+        MpfOfflineRuntimeChecks.Run();
         MpfCatalogChecks.Run();
         CallbackFadeChecks.Run();
         MpfScheduleChecks.Run();

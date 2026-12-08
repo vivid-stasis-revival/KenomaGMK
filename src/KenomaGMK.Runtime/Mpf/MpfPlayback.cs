@@ -50,6 +50,52 @@ public sealed class MpfPlayback
     MpfFrame frame;
     int tick = -1, consumedTick = -1;
 
+    sealed class SessionHostBridge : IMpfHost
+    {
+        readonly IMpfSessionHost inner;
+        readonly MpfModCommands commands;
+
+        internal SessionHostBridge(IMpfSessionHost inner)
+        {
+            this.inner = inner;
+            commands = new(inner.Clock, inner.ProxyCount, inner.Schedule,
+                (name, proxy, value) => inner.WriteMod(name, proxy, value, null),
+                (name, proxy, seconds) => inner.ReadMod(name, proxy, seconds, currentFrame),
+                inner.QueueSetAtByBeat, inner.ExtendEnd);
+        }
+
+        MpfFrame currentFrame;
+
+        public double BeatAt(double seconds) => inner.Clock.Beat(seconds);
+        public void ResetSimulation() => inner.ResetSimulation();
+
+        public object? Invoke(string script, MpfFrame frame, MpfScriptLanguage.Context context, string function, object?[] arguments)
+        {
+            currentFrame = frame;
+            inner.BeginPhase(frame);
+            return MpfCommonDispatch.Invoke(script, frame, context, inner.Session, commands,
+                (name, proxy, seconds) => inner.ReadMod(name, proxy, seconds, currentFrame),
+                function, arguments);
+        }
+
+        public void EndTick(MpfFrame frame)
+        {
+            currentFrame = frame;
+            inner.BeginPhase(frame);
+            inner.Schedule.Advance(frame.Seconds, frame.Beat);
+            inner.AfterScheduleAdvance(frame);
+        }
+
+        public void ReportError(string script, MpfFrame frame, Exception error) => inner.ReportError(script, frame, error);
+    }
+
+    /// <summary>直接接入结构化宿主适配器与公共指令/变量分派，不再要求宿主自建解释器。</summary>
+    public MpfPlayback(IReadOnlyDictionary<string, MpfScriptLanguage> programs, IEnumerable<MpfRange> ranges,
+        IMpfSessionHost host, bool realtime, Action? randomUsed = null)
+        : this(programs, ranges, new SessionHostBridge(host), realtime, randomUsed)
+    {
+    }
+
     /// <summary>绑定已解析的脚本和区间。realtime 为 false 时所有调用均使用模拟副作用策略。</summary>
     public MpfPlayback(IReadOnlyDictionary<string, MpfScriptLanguage> programs, IEnumerable<MpfRange> ranges,
         IMpfHost host, bool realtime, Action? randomUsed = null)
