@@ -24,6 +24,29 @@ public sealed class Chart
     {
     }
 
+    /// <summary>复用音符等只读记录创建独立副本，使会话单独持有列表、标识符集合、诊断与元数据字典。</summary>
+    public Chart CopyForSession()
+    {
+        var copy = new Chart
+        {
+            BinaryPayloadLength = BinaryPayloadLength,
+            Title = Title,
+            ObjectName = ObjectName,
+            Proxies = Proxies,
+            ProxyCountDeclared = ProxyCountDeclared,
+            UsesSharedNotes = UsesSharedNotes,
+            VscDialect = VscDialect
+        };
+        copy.Notes.AddRange(Notes);
+        copy.Mods.AddRange(Mods);
+        copy.PerFrame.AddRange(PerFrame);
+        copy.Diagnostics.AddRange(Diagnostics);
+        copy.ImageNames.UnionWith(ImageNames);
+        copy.TextNames.UnionWith(TextNames);
+        foreach (var entry in Metadata) copy.Metadata.Add(entry.Key, entry.Value);
+        return copy;
+    }
+
     /// <summary>VSB 的 FF 结束标记之后的字节位置，供宿主从源文件读取签名等尾部数据。</summary>
     public long? BinaryPayloadLength { get; internal set; }
     /// <summary>谱面标题，未指定时为 UNTITLED。</summary>

@@ -33,7 +33,12 @@ public static class VsbReader
     public static VsbDocument ReadRaw(ReadOnlySpan<byte> bytes) => DecodeSnapshot(bytes.ToArray());
 
     /// <summary>直接读取文件并移交缓冲区给原始文档，避免读取后再复制一次。</summary>
-    public static VsbDocument LoadRaw(string path) => DecodeSnapshot(File.ReadAllBytes(path));
+    public static VsbDocument LoadRaw(string path)
+    {
+        var document = DecodeSnapshot(File.ReadAllBytes(path));
+        document.SourcePath = Path.GetFullPath(path);
+        return document;
+    }
 
     static VsbDocument DecodeSnapshot(byte[] snapshot)
     {

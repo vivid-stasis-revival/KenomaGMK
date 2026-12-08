@@ -1,13 +1,26 @@
+using System.Globalization;
 using System.Security.Cryptography;
 
 namespace KenomaGMK.Core;
 
 /// <summary>VSB 的有类型原始字段。Offset 指向类型标记；同键字段按源顺序全部保留。</summary>
-public sealed record VsbField(int Offset, byte Key, byte Type, object Value);
+public sealed record VsbField(int Offset, byte Key, byte Type, object Value)
+{
+    /// <summary>将数字、Half 或字符串字段值按 InvariantCulture 转为双精度浮点。</summary>
+    public double AsNumber() => Value switch
+    {
+        Half half => (double)half,
+        string text => double.Parse(text, CultureInfo.InvariantCulture),
+        _ => Convert.ToDouble(Value, CultureInfo.InvariantCulture)
+    };
+}
 
 /// <summary>原始音符。时间以文件内单精度毫秒表示，Index 为读取顺序。</summary>
 public sealed record VsbNote(int Index, int Offset, float TimeMs, byte Type, byte Lane, IReadOnlyList<VsbField> Extras)
 {
+    /// <summary>单精度时间字段的 IEEE 754 位模式。</summary>
+    public int TimeBits => BitConverter.SingleToInt32Bits(TimeMs);
+
     /// <summary>按原版覆盖规则查找最后一个匹配字段。</summary>
     public VsbField? LastField(byte key)
     {
@@ -70,6 +83,8 @@ public sealed class VsbDocument
             callbacks = [];
         }
     }
+    /// <summary>来源文件路径或内存标识。</summary>
+    public string SourcePath { get; internal set; } = "<memory>";
     /// <summary>包含结束标记与尾随签名的完整文件。</summary>
     public ReadOnlyMemory<byte> Bytes { get; }
     /// <summary>完整文件的 SHA-256 小写十六进制摘要。</summary>
@@ -84,4 +99,67 @@ public sealed class VsbDocument
     public IReadOnlyList<VsbBlock> Blocks { get; }
     /// <summary>原版游玩选择最后声明的对象块。</summary>
     public VsbBlock? ActiveBlock => Blocks.Count == 0 ? null : Blocks[^1];
+
+    /// <summary>将无损 VSB 文档投影为运行用 <see cref="Chart"/>，执行与严格读取一致的数值/轨道校验与扩展表映射。</summary>
+    public Chart ToChart(Func<string, IReadOnlyList<string>>? resolveExtraMods = null, int maxEvents = 1_000_000)
+    {
+        var chart = new Chart
+        {
+            Title = SourcePath is "<memory>" ? "UNTITLED" : Path.GetFileNameWithoutExtension(SourcePath),
+            BinaryPayloadLength = PayloadLength
+        };
+        foreach (var note in Notes)
+        {
+            if (!float.IsFinite(note.TimeMs)) throw new InvalidDataException("Non-finite number in VSB.");
+            Dictionary<int, object>? extra = null;
+            if (note.Extras.Count > 0)
+            {
+                extra = new Dictionary<int, object>(note.Extras.Count);
+                foreach (var field in note.Extras)
+                {
+                    if (field.Value is float f32 && !float.IsFinite(f32)) throw new InvalidDataException("Non-finite number in VSB.");
+                    if (field.Value is string s && s.Length > 65536) throw new InvalidDataException("Unterminated VSB string.");
+                    extra[field.Key] = field.Value switch
+                    {
+                        Half h => (double)h,
+                        float single => (double)single,
+                        _ => field.Value
+                    };
+                }
+            }
+            double start = note.TimeMs / 1000d;
+            double end = note.Type == 2 && extra != null && extra.TryGetValue(1, out var e) ? Convert.ToDouble(e) / 1000d : start;
+            if (note.Type == 2 && end < start) throw new InvalidDataException("Hold ends before its start.");
+            if ((note.Type is 0 or 2 or 6 && note.Lane > 3) || (note.Type is 1 or 7 or 8 && note.Lane > 2))
+                throw new InvalidDataException($"Invalid lane {note.Lane} for note type {note.Type}.");
+            chart.Notes.Add(new Note(start, note.Type, note.Lane, end, extra ?? Note.EmptyExtra));
+        }
+        foreach (var block in Blocks)
+        {
+            if (block.ProxyCount > 64) throw new InvalidDataException("At most 64 proxies are supported.");
+            chart.Proxies = block.ProxyCount;
+            chart.ProxyCountDeclared = true;
+            chart.ObjectName = block.ObjectName;
+            IReadOnlyList<string> extraMods = resolveExtraMods?.Invoke(block.ObjectName) ?? [];
+            foreach (var mod in block.Mods)
+            {
+                if (!float.IsFinite(mod.StartBeat) || !float.IsFinite(mod.DurationBeats) || !float.IsFinite(mod.From) || !float.IsFinite(mod.To))
+                    throw new InvalidDataException("Non-finite number in VSB.");
+                if ((long)chart.Mods.Count + chart.PerFrame.Count >= maxEvents)
+                    throw new InvalidDataException("Too many gimmick events.");
+                chart.Mods.Add(new(mod.StartBeat, mod.DurationBeats, Easings.BinaryName(mod.EaseId),
+                    mod.From, mod.To, ModCatalog.Decode(mod.ModId, block.ObjectName, extraMods), mod.Proxy, chart.Mods.Count));
+            }
+            foreach (var cb in block.Callbacks)
+            {
+                if (!float.IsFinite(cb.BeginBeat) || !float.IsFinite(cb.EndBeat))
+                    throw new InvalidDataException("Non-finite number in VSB.");
+                if ((long)chart.Mods.Count + chart.PerFrame.Count >= maxEvents)
+                    throw new InvalidDataException("Too many gimmick events.");
+                chart.PerFrame.Add(new(cb.BeginBeat, cb.EndBeat, cb.Name));
+            }
+        }
+        chart.Notes.StableSortByTime();
+        return chart;
+    }
 }

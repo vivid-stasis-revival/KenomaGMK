@@ -6,6 +6,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../KenomaGMK.Core/KenomaGMK.Core.csproj" />
+    <EmbeddedResource Include="../../assets/catalog/legacy-per-frame-bindings.json" LogicalName="KenomaGMK.LegacyPerFrameBindings.json" />
+    <EmbeddedResource Include="../../assets/catalog/room-associations.json" LogicalName="KenomaGMK.RoomAssociations.json" />
+    <EmbeddedResource Include="../../assets/catalog/jackets.json" LogicalName="KenomaGMK.JacketCatalog.json" />
     <InternalsVisibleTo Include="Runtime.Tests" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,240 @@
+using System.Buffers.Binary;
+using System.Text;
+using KenomaGMK.Core;
+
+/// <summary>覆盖编码、VSM/VSP 语法、ModWeights、SongStats、SongInfo、NoteSkinProfile 与 VsbDocument 投影的单元测试。</summary>
+internal static class CoreSyntaxChecks
+{
+    static void Check(bool condition, string label)
+    {
+        if (!condition) throw new InvalidDataException(label);
+    }
+
+    internal static void Run()
+    {
+        var dir = Directory.CreateTempSubdirectory("kenoma-core-syntax-");
+        try
+        {
+            CheckEncoding(dir.FullName);
+            CheckVsmSyntax();
+            CheckVspSyntax();
+            CheckModWeights(dir.FullName);
+            CheckSongStats();
+            CheckSongInfo(dir.FullName);
+            CheckNoteSkinProfile(dir.FullName);
+            CheckVsbProjection(dir.FullName);
+            Console.WriteLine("PASS Core syntax, encoding, metadata & projection checks");
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    static void CheckEncoding(string root)
+    {
+        (Encoding Encoding, byte[] Preamble, string Name)[] specs =
+        [
+            (new UTF8Encoding(false, true), [], "utf8-nobom"),
+            (new UTF8Encoding(false, true), [0xEF, 0xBB, 0xBF], "utf8-bom"),
+            (new UnicodeEncoding(false, false, true), [0xFF, 0xFE], "utf16-le"),
+            (new UnicodeEncoding(true, false, true), [0xFE, 0xFF], "utf16-be"),
+            (new UTF32Encoding(false, false, true), [0xFF, 0xFE, 0, 0], "utf32-le"),
+            (new UTF32Encoding(true, false, true), [0, 0, 0xFE, 0xFF], "utf32-be"),
+        ];
+        const string sample = "// 测试文本 Test αβγ\r\n0,1,linear,0,1,prx,0\n";
+        foreach (var (enc, bom, name) in specs)
+        {
+            string path = Path.Combine(root, name + ".vsm");
+            byte[] encoded = SourceEncoding.EncodeWithPreamble(new(enc, bom), sample);
+            File.WriteAllBytes(path, encoded);
+            var (detected, text) = SourceEncoding.ReadAllText(path, ResourceLimits.VsmBytes);
+            Check(detected.Preamble.SequenceEqual(bom) && text == sample, "BOM round-trip failed: " + name);
+        }
+
+        string invalidUtf8 = Path.Combine(root, "bad-utf8.vsm");
+        File.WriteAllBytes(invalidUtf8, [0xFF, 0xFE & 0x00, 0x80]); // invalid sequence (not UTF-16 LE BOM because 0xFF,0x00)
+        bool threw = false;
+        try { SourceEncoding.ReadAllText(invalidUtf8, ResourceLimits.VsmBytes); }
+        catch (DecoderFallbackException) { threw = true; }
+        Check(threw, "Strict UTF-8 should reject invalid byte sequences");
+    }
+
+    static void CheckVsmSyntax()
+    {
+        Check(VsmSyntax.FormatNumber(-0.0) == "0", "FormatNumber normalizes negative zero");
+        Check(VsmSyntax.FormatNumber(1.23456) == "1.2346", "FormatNumber rounds 4 decimals away from zero");
+        Check(VsmSyntax.FormatValue(VsmSyntax.CurrentValueSentinel) == "_", "Sentinel formats as underscore");
+        Check(VsmSyntax.FormatValue(573613) == "_", "573613 constant matches sentinel");
+        Check(VsmSyntax.ParseEditorNumber("2+1/4") == 2.25, "ParseEditorNumber handles beat+fraction");
+        Check(VsmSyntax.ParseEditorNumber("3/8") == 0.375, "ParseEditorNumber handles fraction");
+        Check(!VsmSyntax.TryParseClip("!obj: obj_base_gimmick", out _), "Directive lines are not clips");
+        Check(VsmSyntax.TryParseClip("1(:2:0.5),0.25,EaseOutQuad,_,100,prx,2 // trail", out var clip), "Parenthesized repeat clip");
+        Check(clip.Beat == 1 && clip.RepeatEnd == 2 && clip.RepeatStep == 0.5 && clip.ParenthesizedRepeat, "Repeat fields");
+        Check(clip.RepeatCount(false) == 3 && clip.LastBeat == 2, "Repeat count & LastBeat");
+        Check(clip.From == "_", "From preserves underscore in clip");
+        Check(VsmSyntax.CanonicalizeClip(clip, true).Ease == "EaseOutQuad", "CanonicalizeClip preserves known ease");
+        string normalized = VsmSyntax.NormalizeClipLine("0,1,Linear,_,0,fx_underwater,-1 // note",
+            new VsmClipRow(0, 1, "Linear", "_", "0", "fx_underwater", -1));
+        Check(normalized == "0,1,Linear,_,0.01,fx_underwater,-1 // note", "NormalizeClipLine enforces 0.01 floor and keeps comment");
+        Check(VsmSyntax.NormalizePerFrameLine(" 2.0000 , 8.5000 , fn ") == " 2 , 8.5 , fn ", "NormalizePerFrameLine");
+
+        var chart = new Chart { ObjectName = "obj_demo", Proxies = 4, ProxyCountDeclared = true };
+        chart.Mods.Add(new(0, 1, "linear", 573613, 100, "prx", -1, 0));
+        chart.PerFrame.Add(new(0, 4, "loop_fn"));
+        string serialized = VsmSyntax.SerializeChart(chart);
+        Check(serialized.Contains("!obj:obj_demo", StringComparison.Ordinal)
+            && serialized.Contains("!proxies:4", StringComparison.Ordinal)
+            && serialized.Contains("0,1,linear,_,100,prx,-1", StringComparison.Ordinal)
+            && serialized.Contains("mpf", StringComparison.Ordinal)
+            && serialized.Contains("0,4,loop_fn", StringComparison.Ordinal), "SerializeChart structure");
+    }
+
+    static void CheckVspSyntax()
+    {
+        string vsp = "#Layer\nA,0\n#Image\nA:\nstatic, hero , img\\hero.png , 0\nanimated,hero_2,sheet.png,0,4\n";
+        var ids = VspSyntax.EnumerateDeclaredIds(vsp).ToArray();
+        Check(ids.SequenceEqual(["hero", "hero_2"]), "VspSyntax enumerates declared IDs");
+        Check(VspSyntax.GenerateUniqueId("99-boss.png", ids) == "image_99_boss", "Digit-prefixed ID normalized");
+        Check(VspSyntax.GenerateUniqueId("hero.png", ids) == "hero_3", "Collision skips existing hero & hero_2");
+        Check(VspSyntax.ReplaceCell("  old.png  ", "new.png") == "  new.png  ", "ReplaceCell preserves padding");
+        string rewritten = VspSyntax.RewritePaths(vsp, static (id, p) => "sub\\" + id + "_" + p);
+        Check(rewritten.Contains("static, hero , sub/hero_img/hero.png , 0", StringComparison.Ordinal), "RewritePaths normalizes slashes and whitespace");
+    }
+
+    static void CheckModWeights(string root)
+    {
+        string custom = "!obj: obj_custom_gimmick\n0(:1:1),1,linear,0,1,lr_slash,0\n0,1,linear,0,1,prx,0\n0,1,linear,0,1,my_unknown,0\nmpf\n0,4,custom_fn\n";
+        var (wCustom, cntCustom, unkCustom) = ModWeights.FromVsm(custom);
+        // lr_slash on obj_custom_gimmick is 0, prx is 2, unknown is 1 => total 3, repeats: 2 + 1 + 1 = 4
+        Check(wCustom == 3 && cntCustom == 4 && unkCustom.SequenceEqual(["my_unknown"]), "ModWeights custom vs unknown");
+
+        string nonCustom = "0,1,linear,0,1,lr_slash,0\n";
+        var (wNative, _, _) = ModWeights.FromVsm(nonCustom);
+        Check(wNative == 1, "lr_slash non-custom weight is 1");
+
+        string chartDir = Directory.CreateDirectory(Path.Combine(root, "weights-song")).FullName;
+        string chartPath = Path.Combine(chartDir, "FINALE.vsc");
+        File.WriteAllText(chartPath, "");
+        File.WriteAllText(Path.Combine(chartDir, "GLOBAL.vsm"), "0,1,linear,0,10,prx,0\n");
+        var fromGlobal = ModWeights.Resolve(chartPath, "FINALE");
+        Check(fromGlobal.Source == "vsm-derived" && fromGlobal.Weight == 2, "Falls back to GLOBAL.vsm");
+        File.WriteAllText(Path.Combine(chartDir, "FINALE.vmv"), "[mods]\nweight=42.5\n");
+        var fromVmv = ModWeights.Resolve(chartPath, "FINALE");
+        Check(fromVmv.Source == "vmv" && fromVmv.Weight == 42.5, ".vmv cached weight takes priority");
+    }
+
+    static void CheckSongStats()
+    {
+        Check(SongStats.Round(1.5) == 2 && SongStats.Round(-1.5) == -2, "Away-from-zero half rounding");
+        var notes = new List<Note>
+        {
+            new(1.0, 3, 0, 1.0, new Dictionary<int, object> { [1] = 120.0 }),
+            new(1.5, 0, 0, 1.5, Note.EmptyExtra),
+            new(1.5, 0, 1, 1.5, Note.EmptyExtra),
+            new(2.0, 2, 2, 3.0, Note.EmptyExtra),
+            new(2.5, 1, 1, 2.5, Note.EmptyExtra),
+        };
+        var counts = SongStats.Measure(notes, 2.0);
+        Check(counts.NormalNotes == 2 && counts.HoldNotes == 1 && counts.HoldPieces == 1 && counts.Bumpers == 1
+            && counts.MultiNoteCount == 1 && counts.NoteCount == 6, "SongStats note counts");
+        var stats = SongStats.Compute(counts, 2.0, "ENCORE", "demo", 10.0);
+        Check(stats.Chip > 0 && stats.Gimmick > 0 && stats.Total > 0, "SongStats Compute");
+    }
+
+    static void CheckSongInfo(string root)
+    {
+        string dir = Directory.CreateDirectory(Path.Combine(root, "song-info")).FullName;
+        File.WriteAllText(Path.Combine(dir, "info.json"), """
+            {
+              "chart_id": "test_chart",
+              "name": "Base Title",
+              "artist": "Composer",
+              "difficulty_constant_3": 14.5,
+              "difficulty_display_3": "14.0",
+              "note_designer_3": "AuthorA",
+              "enc_data": { "name": "Hidden Title", "hide_backstage": false, "audio_id": "enc_bgm" }
+            }
+            """);
+        File.WriteAllText(Path.Combine(dir, "shatterinfo.json"), """
+            { "difficulty_name": "SHATTER", "name": "Shatter Title", "difficulty_number": "15+", "note_designer": "AuthorS" }
+            """);
+        var info = SongInfo.Read(dir)!;
+        var finale = info.Effective("FINALE");
+        Check(finale.Name == "Base Title" && SongInfo.Level(finale) == "14", "Main slot resolution & .0 trimming");
+        var encore = info.Effective("ENCORE");
+        Check(encore.Backstage && encore.UsesEncore && encore.Name == "Hidden Title" && encore.AudioId == "enc_bgm", "ENCORE/BACKSTAGE override");
+        var shatter = info.Effective("SHATTER");
+        Check(shatter.Level == "15+" && shatter.Designer == "AuthorS", "SHATTER sidecar resolution");
+    }
+
+    static void CheckNoteSkinProfile(string root)
+    {
+        string skinDir = Directory.CreateDirectory(Path.Combine(root, "skin", "Notes")).FullName;
+        string[] requiredFiles =
+        [
+            "chip.png", "chip_mine.png", "hold_head.png", "hold_body_L.png", "hold_body_R.png",
+            "bumper_L.png", "bumper_M.png", "bumper_R.png", "bumper_mine.png",
+            "judge_bumper_L.png", "judge_bumper_M.png", "judge_bumper_R.png"
+        ];
+        foreach (string f in requiredFiles) File.WriteAllBytes(Path.Combine(skinDir, f), [1, 2, 3, 4]);
+        File.WriteAllText(Path.Combine(skinDir, "manifest.json"), """
+            { "format": "legacy-vsnotes", "logical_chip_size": [22, 7], "logical_bumper_size": [45, 7] }
+            """);
+        var profile = NoteSkinProfile.LoadDirectory(skinDir);
+        Check(profile.Chip(0)!.Width == 22 && profile.HoldEnd(2) == profile.HoldHead(2), "NoteSkinProfile legacy load & HoldEnd fallback");
+        Check(NoteSkinProfile.Scoped("chip_L", 2) == "2/chip_L", "Scoped note skin naming");
+    }
+
+    static void CheckVsbProjection(string root)
+    {
+        // Build VSB with negative zero time (-0.0f => 0x80000000), mod id 129 -> extra mod "custom_mod", and 2 trailing bytes
+        var ms = new MemoryStream();
+        ms.Write("VSC"u8);
+        ms.WriteByte(1); // ver
+        ms.WriteByte(0);
+        ms.WriteByte(0xC0); // object header
+        ms.WriteByte(0xA0); // note start: chip at lane 2, time = -0.0f
+        ms.WriteByte(0xA4);
+        Span<byte> negZero = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(negZero, 0x8000_0000u);
+        ms.Write(negZero);
+        ms.WriteByte(0xA2); ms.WriteByte(0); // chip
+        ms.WriteByte(0xA3); ms.WriteByte(2); // lane 2
+        ms.WriteByte(0xA1); // note end
+        ms.WriteByte(0xC1); // end object header (blocks start)
+        ms.WriteByte(0xE0); // block start
+        ms.WriteByte(0xE4); ms.WriteByte(3); // 3 proxies
+        ms.WriteByte(0xE5); ms.Write("obj_demo\0"u8); // object name
+        ms.WriteByte(0xE2); // mod list start
+        ms.WriteByte(0xE9); // compact mod record: beat, dur, ease, from, to, id, proxy
+        Span<byte> f32 = stackalloc byte[4];
+        BinaryPrimitives.WriteSingleLittleEndian(f32, 1f); ms.Write(f32);
+        BinaryPrimitives.WriteSingleLittleEndian(f32, 2f); ms.Write(f32);
+        ms.WriteByte(0); // ease 0 = linear
+        BinaryPrimitives.WriteSingleLittleEndian(f32, 0f); ms.Write(f32);
+        BinaryPrimitives.WriteSingleLittleEndian(f32, 10f); ms.Write(f32);
+        ms.WriteByte(129); // extra mod id 129 -> extraMods[0]
+        ms.WriteByte(0xFF); // proxy = -1
+        ms.WriteByte(0xEC); // per-frame callback: start, end, name\0
+        BinaryPrimitives.WriteSingleLittleEndian(f32, 0f); ms.Write(f32);
+        BinaryPrimitives.WriteSingleLittleEndian(f32, 4f); ms.Write(f32);
+        ms.Write("pf_demo\0"u8);
+        ms.WriteByte(0xE3); // mod list end
+        ms.WriteByte(0xE1); // block end
+        ms.WriteByte(0xFF); // EOF marker
+        ms.WriteByte(0xAA); ms.WriteByte(0x55); // trailing bytes
+
+        string path = Path.Combine(root, "proj.vsb");
+        File.WriteAllBytes(path, ms.ToArray());
+        var doc = VsbReader.LoadRaw(path);
+        Check(doc.TrailingData.Span.SequenceEqual(new byte[] { 0xAA, 0x55 }), "VsbDocument keeps trailing bytes");
+        Check(doc.Notes.Single().TimeBits == unchecked((int)0x8000_0000u), "VsbDocument keeps negative zero TimeBits");
+        var chart = doc.ToChart(_ => ["custom_mod"]);
+        Check(chart.ObjectName == "obj_demo" && chart.Proxies == 3
+            && chart.Mods.Single().Name == "custom_mod" && chart.Mods.Single().Proxy == -1
+            && chart.PerFrame.Single().Function == "pf_demo"
+            && chart.BinaryPayloadLength == doc.PayloadLength,
+            "VsbDocument.ToChart projects proxies, extraMods, perFrame and payload length");
+    }
+}

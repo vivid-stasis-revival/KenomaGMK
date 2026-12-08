@@ -1,0 +1,16 @@
+{
+  "aberControl": {
+    "abx": {
+      "beatScale": 0.7853981633974483,
+      "wave": "sin",
+      "multiplyMod": "aberamp",
+      "scale": 0.2
+    },
+    "aby": {
+      "beatScale": 0.7853981633974483,
+      "wave": "cos",
+      "multiplyMod": "aberamp",
+      "scale": -0.4
+    }
+  }
+}

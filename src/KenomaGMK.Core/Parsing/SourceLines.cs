@@ -4,11 +4,13 @@ using System.Text;
 namespace KenomaGMK.Core;
 
 /// <summary>使用有界缓冲读取源码，逐行保留 CRLF、CR 或 LF。</summary>
-internal static class SourceLines
+public static class SourceLines
 {
-    internal readonly record struct Line(string Text, string Ending);
+    /// <summary>保留原始正文及行尾换行符的一行源码。</summary>
+    public readonly record struct Line(string Text, string Ending);
 
-    internal static IEnumerable<Line> Read(TextReader reader)
+    /// <summary>流式逐行读取源码文本，区分 CRLF、CR 与 LF。</summary>
+    public static IEnumerable<Line> Read(TextReader reader)
     {
         char[] buffer = ArrayPool<char>.Shared.Rent(64 * 1024);
         StringBuilder? pending = null;

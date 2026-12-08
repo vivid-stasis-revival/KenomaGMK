@@ -85,6 +85,7 @@ try
     try { VsbReader.Load(path); throw new Exception("截断 VSB 被接受"); }
     catch (InvalidDataException) { }
     MusicChecks.Run();
+    CoreSyntaxChecks.Run();
     Console.WriteLine("Core regression checks passed.");
 }
 finally { dir.Delete(true); }
