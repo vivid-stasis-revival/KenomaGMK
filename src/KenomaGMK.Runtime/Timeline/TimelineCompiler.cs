@@ -9,6 +9,12 @@ namespace KenomaGMK.Runtime.Timeline;
 /// <summary>CustomTimeline 与 GimmickTimeline 共用的唯一 VSM/VSB 谱面事件编译器。</summary>
 internal static class TimelineCompiler
 {
+    internal static int ResolutionAt(IReadOnlyList<(double Time,int Scale)> resolutions,double time,double end,int normalWidth)
+    {
+        int i=SortedSearch.UpperBound(resolutions,time,static item=>item.Time)-1;
+        return i<0 || resolutions[i].Scale<=1 || time>=end ? normalWidth : 320*resolutions[i].Scale;
+    }
+
     internal static void Compile(
         IEnumerable<ModEvent> mods,
         IBeatClock bpm,

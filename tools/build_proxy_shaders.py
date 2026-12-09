@@ -17,7 +17,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def validate(data, stage):
+def validate(data, stage, expected_bindings=None):
     """读取 SPIR-V 的入口、DescriptorSet 和 Binding 装饰。"""
     words = struct.unpack(f"<{len(data)//4}I", data)
     if len(words) < 5 or words[0] != 0x07230203:
@@ -35,6 +35,8 @@ def validate(data, stage):
             (bindings if args[1] == 33 else sets)[args[0]] = args[2]
         pos += size
     model, expected = STAGES[stage]
+    if expected_bindings is not None:
+        expected = expected_bindings
     if entries != [model] or sets.keys() != bindings.keys() or {(s, bindings[k]) for k, s in sets.items()} != expected:
         raise ValueError(f"unexpected {stage} resource layout")
 
@@ -51,11 +53,16 @@ def main():
     result = {"compiler": version, "flags": FLAGS, "stages": {}}
     directory.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=directory) as tmp:
-        for stage in STAGES:
-            source = ROOT / "source" / f"proxy.{stage}"
+        for key_name, program, stage, expected in [
+            ("vert", "proxy", "vert", None),
+            ("frag", "proxy", "frag", None),
+            ("fullscreen.vert", "fullscreen", "vert", None),
+            ("proxy_projective.vert", "proxy_projective", "vert", {(1, 0)}),
+        ]:
+            source = ROOT / "source" / f"{program}.{stage}"
             target = directory / (source.name + ".spv")
             key = digest(source.read_bytes() + json.dumps([version, FLAGS, stage]).encode())
-            previous = prior.get("stages", {}).get(stage, {})
+            previous = prior.get("stages", {}).get(key_name, {})
             if previous.get("key") != key or not target.exists() or digest(target.read_bytes()) != previous.get("sha256"):
                 if args.check:
                     raise ValueError(f"stale shader: {target.name}")
@@ -64,8 +71,8 @@ def main():
             else:
                 dest = target
             data = dest.read_bytes()
-            validate(data, stage)
-            result["stages"][stage] = {"key": key, "sha256": digest(data)}
+            validate(data, stage, expected)
+            result["stages"][key_name] = {"key": key, "sha256": digest(data)}
         if args.check and result != prior:
             raise ValueError("stale manifest")
         if result != prior or any(Path(tmp).iterdir()):

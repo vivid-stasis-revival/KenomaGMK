@@ -1,3 +1,4 @@
+using Slot=KenomaGMK.Graphics.Scene.RenderPipeline.Attachment;
 using System;
 using System.Collections.Generic;
 using KenomaGMK.SDL3;
@@ -49,6 +50,22 @@ internal static class SurfaceChecks
         surfaces.Dispose();
         if (live.Count != 0) throw new Exception("有附件泄漏");
         Console.WriteLine("SurfaceGroup: reuse, lazy growth, rollback, retry and disposal passed");
+
+        var released=new HashSet<int>();
+        int identity=0;
+        using(var frames=new FrameTargets<int>((_,w,h)=>{if(w*9!=h*16)throw new Exception("aspect");return ++identity;},
+                   handle=>{if(!released.Add(handle))throw new Exception("double release");}))
+        {
+            int world=frames[Slot.World], history=frames[Slot.ProxyHistory], mask=frames[Slot.Mask];
+            frames.SetApplication(new(640,360));
+            if(frames[Slot.World]==world||frames[Slot.ProxyHistory]!=history||frames[Slot.Mask]!=mask||!released.SetEquals([world]))
+                throw new Exception("Application resize lost fixed-grid resources or retained old world.");
+            int post=frames.ForPass(Slot.PostA,new(1280,720));
+            int resized=frames.ForPass(Slot.PostA,new(640,360));
+            if(resized==post||!released.Contains(post)||frames[Slot.ProxyHistory]!=history)throw new Exception("Pass grid resize failed.");
+        }
+        if(released.Count!=identity)throw new Exception("Frame attachments leaked.");
+        Console.WriteLine("FrameTargets: source resize, pass grid, stable history/mask, ownership passed");
 
         void Previous()
         {

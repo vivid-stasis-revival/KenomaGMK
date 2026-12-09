@@ -1,0 +1,165 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace KenomaGMK.Graphics.Scene;
+
+public static partial class RenderPipeline
+{
+    /// <summary>XYXY in the logical field; black draws accumulate alpha without sampling a side strip.</summary>
+    public readonly record struct ProxyUnderlay(Vector4 Rect, float Alpha, bool Black);
+
+    /// <summary>32 字节标准 Proxy 顶点数据（逻辑位置、归一化源 UV、RGBA 乘色）。</summary>
+    public readonly record struct ProxyVertex(Vector2 Position, Vector2 TexCoord, Vector4 Color);
+
+    /// <summary>单次 Proxy 或底衬四边形绘制的统一描述，覆盖平面仿射与齐次 W 透视两条路径。</summary>
+    public readonly record struct ProxyQuadDraw(
+        Vector4 SourceRect,
+        Vector4 Color,
+        bool Projective,
+        Matrix3x2 Affine,
+        Matrix4x4 Projection,
+        Vector4 WaveX,
+        Vector4 WaveY,
+        Vector4 MaskStart,
+        Vector4 MaskFade,
+        bool SolidBlack = false);
+
+    public static int ScheduleProxyUnderlay(Span<ProxyUnderlay> draws, double hom, double uiAlpha,
+        bool darkenHistory, bool drawExterior, bool maskFooter)
+    {
+        int n = 0;
+        float exterior = (float)(1 - hom);
+        if (darkenHistory) draws[n++] = new(new(0, 0, 320, 180), exterior, true);
+        if (drawExterior)
+        {
+            draws[n++] = new(new(0, 0, 81, 180), exterior, false);
+            draws[n++] = new(new(239, 0, 320, 180), exterior, false);
+            draws[n++] = new(new(81, 165, 239, 180), exterior, false);
+            if (maskFooter) draws[n++] = new(new(0, 165, 320, 180), (float)Math.Clamp(1 - uiAlpha, 0, 1), true);
+        }
+        return n;
+    }
+
+    /// <summary>将底衬与已求值 Proxy 列表统一编译为绘制序列。支持透明轨道反预乘、反向源裁剪、单 Proxy 检视及齐次透视。</summary>
+    public static void CompileProxyPass(
+        List<ProxyQuadDraw> destination,
+        bool applyProxies,
+        IReadOnlyList<ProxyEffectFrame> proxies,
+        double hom,
+        double uiAlpha,
+        double beat,
+        bool fieldOnly,
+        bool clearFooter,
+        bool drawExterior = true,
+        int? onlyProxy = null,
+        bool? darkenHistory = null)
+    {
+        destination.Clear();
+        float unpremultiply = fieldOnly ? 1f : 0f;
+        Vector4 neutralWaveX = new(.2f, 10f, 0f, (float)beat);
+        Vector4 neutralWaveY = new(.2f, 10f, 0f, unpremultiply);
+
+        if (!applyProxies)
+        {
+            destination.Add(new(
+                new(0, 0, 320, 180),
+                Vector4.One,
+                false,
+                Matrix3x2.Identity,
+                Matrix4x4.Identity,
+                neutralWaveX,
+                neutralWaveY,
+                Vector4.Zero,
+                Vector4.Zero));
+            return;
+        }
+
+        Span<ProxyUnderlay> underlays = stackalloc ProxyUnderlay[5];
+        int count = ScheduleProxyUnderlay(underlays, hom, uiAlpha,
+            darkenHistory: darkenHistory ?? !fieldOnly,
+            drawExterior: drawExterior,
+            maskFooter: clearFooter);
+        for (int i = 0; i < count; i++)
+        {
+            var layer = underlays[i];
+            if (layer.Alpha <= .001f || layer.Rect.Z == layer.Rect.X || layer.Rect.W == layer.Rect.Y) continue;
+            Vector4 color = layer.Black ? new(0, 0, 0, layer.Alpha) : new(1, 1, 1, layer.Alpha);
+            destination.Add(new(
+                layer.Rect,
+                color,
+                false,
+                Matrix3x2.Identity,
+                Matrix4x4.Identity,
+                neutralWaveX,
+                layer.Black ? new(.2f, 10f, 0f, 0f) : neutralWaveY,
+                Vector4.Zero,
+                Vector4.Zero,
+                SolidBlack: layer.Black));
+        }
+
+        for (int i = 0; i < proxies.Count; i++)
+        {
+            var proxy = proxies[i];
+            if (onlyProxy is int only && proxy.Index != only) continue;
+            var r = proxy.SourceRect;
+            if (!proxy.Renderable || proxy.Alpha <= .001f || r.X == r.Z || r.Y == r.W) continue;
+            destination.Add(new(
+                r,
+                new(1, 1, 1, proxy.Alpha),
+                proxy.Projective,
+                proxy.Transform,
+                proxy.Projection,
+                new(proxy.WaveX, (float)beat),
+                new(proxy.WaveY, unpremultiply),
+                proxy.MaskStart,
+                proxy.MaskFade));
+        }
+    }
+
+    /// <summary>生成单个 ProxyQuadDraw 的六个三角形顶点。透视模式保留未变换源坐标交由顶点着色器输出齐次 W。</summary>
+    public static void EmitProxyQuadVertices(in ProxyQuadDraw draw, Span<ProxyVertex> vertices)
+    {
+        if (vertices.Length < 6) throw new ArgumentException("Proxy quad requires six vertices.", nameof(vertices));
+        var r = draw.SourceRect;
+        Vector2 tl = new(r.X, r.Y), tr = new(r.Z, r.Y), bl = new(r.X, r.W), br = new(r.Z, r.W);
+        bool projective = draw.Projective;
+        Matrix3x2 affine = draw.Affine;
+        Vector4 color = draw.Color;
+
+        ProxyVertex V(Vector2 p) => new(
+            projective ? p : Vector2.Transform(p, affine),
+            new(p.X / 320f, p.Y / 180f),
+            color);
+
+        var vTl = V(tl);
+        var vTr = V(tr);
+        var vBl = V(bl);
+        var vBr = V(br);
+        vertices[0] = vTl;
+        vertices[1] = vTr;
+        vertices[2] = vBl;
+        vertices[3] = vBl;
+        vertices[4] = vTr;
+        vertices[5] = vBr;
+    }
+
+    public readonly record struct FeedbackDraw(float AngleDegrees, float Opacity)
+    {
+        public const float Scale = 1.03f;
+        public Vector4 Bounds => new(-4.8f, -2.7f, 329.6f, 185.4f);
+        public Matrix3x2 Transform => Matrix3x2.CreateTranslation(-160, -90) *
+            Matrix3x2.CreateScale(Scale) * Matrix3x2.CreateRotation(AngleDegrees * MathF.PI / 180) *
+            Matrix3x2.CreateTranslation(160, 90);
+    }
+
+    /// <summary>Other_20 captures the current, already-composited proxy image (not the previous
+    /// frame) before scaling it back over itself. Storage may retain the result in place.</summary>
+    public static void ExecuteProxyFeedback<T>(double hom, double beat, Func<T> capture, Action<T, FeedbackDraw> blend)
+    {
+        if (hom <= 0) return;
+        T image = capture();
+        blend(image, new((float)(-2 * Math.Sin(beat * Math.PI / 16)), (float)(hom * .96)));
+    }
+}

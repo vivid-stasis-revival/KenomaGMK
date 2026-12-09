@@ -24,7 +24,9 @@
     <Exec Condition="'$(KenomaShaderPlatform)'!=''"
           Command="python3 &quot;$(MSBuildThisFileDirectory)../../tools/build_proxy_platform.py&quot; &quot;$(KenomaShaderPlatform)&quot; --binary" />
     <ItemGroup>
+      <EmbeddedResource Include="$(ShaderDirectory)/fullscreen.vert.spv" LogicalName="fullscreen.vert.spv" />
       <EmbeddedResource Include="$(ShaderDirectory)/proxy.vert.spv" LogicalName="proxy.vert.spv" />
+      <EmbeddedResource Include="$(ShaderDirectory)/proxy_projective.vert.spv" LogicalName="proxy_projective.vert.spv" />
       <EmbeddedResource Include="$(ShaderDirectory)/proxy.frag.spv" LogicalName="proxy.frag.spv" />
       <!-- 仅显式构建对应 SDK 的离线 Metal 包时内嵌 MetalLib。 -->
       <EmbeddedResource Include="$(ShaderDirectory)/$(KenomaShaderPlatform)/proxy.*.metallib" LogicalName="$(KenomaShaderPlatform).%(Filename)%(Extension)" Condition="'$(KenomaShaderPlatform)'=='ios' or '$(KenomaShaderPlatform)'=='macos'" />

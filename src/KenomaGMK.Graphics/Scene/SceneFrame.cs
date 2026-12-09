@@ -1,18 +1,42 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 namespace KenomaGMK.Graphics.Scene;
+
+/// <summary>单一合成阶段内按 DrawOrder 排序的公共场景命令。</summary>
+public readonly struct SceneStageCommand
+{
+    public int DrawOrder { get; }
+    public NativeSpriteCommand? Sprite { get; }
+    public NativeRectCommand? Rectangle { get; }
+    public NativeLineCommand? Line { get; }
+    public NativeTextCommand? Text { get; }
+    public NativeSurfaceCommand? Surface { get; }
+
+    public SceneStageCommand(NativeSpriteCommand sprite) { DrawOrder = sprite.DrawOrder; Sprite = sprite; }
+    public SceneStageCommand(NativeRectCommand rectangle) { DrawOrder = rectangle.DrawOrder; Rectangle = rectangle; }
+    public SceneStageCommand(NativeLineCommand line) { DrawOrder = line.DrawOrder; Line = line; }
+    public SceneStageCommand(NativeTextCommand text) { DrawOrder = text.DrawOrder; Text = text; }
+    public SceneStageCommand(NativeSurfaceCommand surface) { DrawOrder = surface.DrawOrder; Surface = surface; }
+}
 
 /// <summary>渲染一帧所需的公共命令。时间以毫秒表示；列表按引用传入，生成者应在消费者绘制完成前保持内容有效。</summary>
 public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool ProxyMode00,
     IReadOnlyList<ProxyEffectFrame> Proxies, IReadOnlyDictionary<string, double> Globals,
     IReadOnlyList<NativeSpriteCommand> Sprites, IReadOnlyList<string> Unimplemented)
 {
+    /// <summary>Evaluated application-surface width; the GUI and fixed proxy history have separate grids.</summary>
+    public int ApplicationWidth { get; init; } = 320;
+
     /// <summary>房间各深度层的图像、平铺和独立特效配置。</summary>
     public IReadOnlyList<NativeRoomLayerFrame> RoomLayers { get; init; } = [];
     /// <summary>场景后处理，顺序为提交顺序。</summary>
     public IReadOnlyList<NativeShaderPass> PostPasses { get; init; } = [];
+    public NativeShaderPass? TerminalQuantize { get; init; }
+
     /// <summary>应用目标合成阶段的 shader 列表。</summary>
     public IReadOnlyList<NativeShaderPass> CompositePasses { get; init; } = [];
     /// <summary>独立桌面窗口目标使用的滤镜。</summary>
@@ -29,11 +53,263 @@ public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool Pro
     public IReadOnlyList<NativeTextCommand> Text { get; init; } = [];
     /// <summary>对已命名 Surface 的引用及合成变换。</summary>
     public IReadOnlyList<NativeSurfaceCommand> Surfaces { get; init; } = [];
+
+    /// <summary>将 GameMaker 深度与同层序号统一映射为递增的绘制顺序键。</summary>
+    public static int DrawOrderFromDepth(int depth, int sortOrder = 0) => -depth * 1000 + sortOrder;
+
+    /// <summary>按原版深度降序（数值大先画在底层）及 SortOrder 升序排列精灵命令。</summary>
+    public static NativeSpriteCommand[] SortSprites(IEnumerable<NativeSpriteCommand> sprites) =>
+        sprites.OrderByDescending(static s => s.Depth).ThenBy(static s => s.SortOrder).ToArray();
+
+    /// <summary>按原版深度降序排列房间层。</summary>
+    public static NativeRoomLayerFrame[] SortRoomLayers(IEnumerable<NativeRoomLayerFrame> layers) =>
+        layers.OrderByDescending(static r => r.Depth).ToArray();
+
+    /// <summary>指定阶段是否引用已捕获的 Surface（决定是否在进入阶段前快照应用层）。</summary>
+    public bool HasStageSurfaces(string stage)
+    {
+        for (int i = 0; i < Surfaces.Count; i++)
+            if (Surfaces[i].Stage == stage) return true;
+        return false;
+    }
+
+    /// <summary>收集指定阶段的全部公共绘制命令，按 DrawOrder 稳定排序后写入目标列表。</summary>
+    public void CollectStageCommands(string stage, List<SceneStageCommand> destination)
+    {
+        destination.Clear();
+        for (int i = 0; i < Sprites.Count; i++)
+            if (Sprites[i].Stage == stage) destination.Add(new(Sprites[i]));
+        for (int i = 0; i < Rectangles.Count; i++)
+            if (Rectangles[i].Stage == stage) destination.Add(new(Rectangles[i]));
+        for (int i = 0; i < Lines.Count; i++)
+            if (Lines[i].Stage == stage) destination.Add(new(Lines[i]));
+        for (int i = 0; i < Text.Count; i++)
+            if (Text[i].Stage == stage) destination.Add(new(Text[i]));
+        for (int i = 0; i < Surfaces.Count; i++)
+            if (Surfaces[i].Stage == stage) destination.Add(new(Surfaces[i]));
+        if (destination.Count <= 1) return;
+        // List.Sort 不保证相等键稳定；用索引保持五类命令的原始相对提交次序。
+        var indexed = new (int Order, int Sequence, SceneStageCommand Command)[destination.Count];
+        for (int i = 0; i < destination.Count; i++)
+            indexed[i] = (destination[i].DrawOrder, i, destination[i]);
+        Array.Sort(indexed, static (a, b) =>
+        {
+            int cmp = a.Order.CompareTo(b.Order);
+            return cmp != 0 ? cmp : a.Sequence.CompareTo(b.Sequence);
+        });
+        for (int i = 0; i < indexed.Length; i++)
+            destination[i] = indexed[i].Command;
+    }
 }
 
-/// <summary>目标代理的二维变换、源区域四个端点、透明度、波形及软遮罩。</summary>
+/// <summary>目标代理的二维/齐次变换、有向源区域四个端点、透明度、波形及软遮罩。</summary>
 public sealed record ProxyEffectFrame(int Index, Matrix3x2 Transform, Vector4 SourceRect,
-    float Alpha, Vector3 WaveX, Vector3 WaveY, Vector4 MaskStart, Vector4 MaskFade);
+    float Alpha, Vector3 WaveX, Vector3 WaveY, Vector4 MaskStart, Vector4 MaskFade)
+{
+    private readonly Matrix4x4? projection;
+    private readonly double? rawAlpha;
+
+    /// <summary>将源点变换到齐次空间的 4×4 行向量矩阵；未显式提供时由仿射矩阵提升。</summary>
+    public Matrix4x4 Projection
+    {
+        get => projection ?? new Matrix4x4(Transform);
+        init => projection = value;
+    }
+
+    /// <summary>是否需要保留齐次 W 分量至顶点投影与透视 UV 插值阶段。</summary>
+    public bool Projective { get; init; }
+
+    /// <summary>几何姿态本身是否有限且非退化（即使 pra 为 0，编辑器参考线仍可据此裁剪）。</summary>
+    public bool Renderable { get; init; } = true;
+
+    /// <summary>未经可见性截断的原始 pra 轨道采样值。</summary>
+    public double RawAlpha
+    {
+        get => rawAlpha ?? Alpha;
+        init => rawAlpha = value;
+    }
+
+    /// <summary>变换使用的源空间局部支点。</summary>
+    public Vector2 Origin { get; init; } = new(160, 82);
+    public double X { get; init; }
+    public double Y { get; init; }
+    public float Angle { get; init; }
+    public double ScaleX { get; init; } = 1;
+    public double ScaleY { get; init; } = 1;
+
+    /// <summary>用于投影、逆投影与齐次视口裁剪的几何包装。</summary>
+    public ProxyProjection Geometry => new(Projection, Renderable);
+
+    /// <summary>全画布 UV 遮罩与软边缘。</summary>
+    public ProxyMask Mask => ProxyMask.FromVectors(MaskStart, MaskFade);
+
+    /// <summary>保留方向的有向源裁剪区域。</summary>
+    public ProxyCrop SignedCrop => new(SourceRect.X, SourceRect.Y, SourceRect.Z, SourceRect.W);
+
+    /// <summary>参考线与拾取共用的轨道区域，排除宽裁剪中额外露出的背景和界面。</summary>
+    public ProxyCrop TrackCrop(double waveX = 0, double waveY = 0)
+    {
+        float minX = Math.Min(SourceRect.X, SourceRect.Z), maxX = Math.Max(SourceRect.X, SourceRect.Z);
+        float minY = Math.Min(SourceRect.Y, SourceRect.W), maxY = Math.Max(SourceRect.Y, SourceRect.W);
+        float left = Math.Max(minX, 113 - (float)Math.Abs(waveX));
+        float right = Math.Min(maxX, 208 + (float)Math.Abs(waveX));
+        float top = Math.Max(minY, -(float)Math.Abs(waveY));
+        float bottom = Math.Min(maxY, 165 + (float)Math.Abs(waveY));
+        return new(left, top, Math.Max(left, right), Math.Max(top, bottom));
+    }
+
+    /// <summary>按原版 GML Matrices + obj_base_gimmick Draw_64 / Other_21 及 CGMK 透视规则统一求值单个 Proxy。</summary>
+    public static ProxyEffectFrame Evaluate(int index, bool mode00, bool custom, bool degreeTilt,
+        double rotDir, Func<string, double> mod)
+    {
+        double scale = mod("przm") * mod("przmb") * mod("przmc");
+        double sx = scale * mod("przx") * Math.Cos(mod("prrx") * Math.PI / 180);
+        double sy = scale * mod("przy") * Math.Cos(mod("prry") * Math.PI / 180);
+        double x = mod("prx") + mod("prxb") + mod("prxc") + mod("prxd");
+        double y = mod("pry") + mod("pryb") + mod("pryc") + mod("pryd");
+        double shxa = mod("shxa");
+        var crop = ProxyCrop.Sample(mode00, shxa, mod("prct"), mod("prcb"), mod("prcl"), mod("prcr"));
+        float left = crop.Left, right = crop.Right, top = crop.Top, bottom = crop.Bottom;
+
+        float angle;
+        Vector2 origin;
+        Matrix3x2 affine;
+        bool projective = false;
+        Matrix4x4 proj;
+
+        if (mode00)
+        {
+            angle = (float)(mod("prrz") + mod("prrzb"));
+            origin = new((left + right) / 2f, 82.5f);
+            affine = Matrix3x2.CreateTranslation(-origin)
+                * Matrix3x2.CreateScale((float)sx, (float)sy)
+                * Matrix3x2.CreateRotation(-angle * MathF.PI / 180f)
+                * Matrix3x2.CreateTranslation(160 + (float)x, 82 + (float)y)
+                * new Matrix3x2(1, 0, (float)mod("prsx"), 1, 0, 0);
+            proj = new Matrix4x4(affine);
+        }
+        else
+        {
+            // obj_base_gimmick Create_0 的 MToOrigin=(-47,-82) 配合 Draw_64 的 left-oleft (oleft=113-shxa)
+            // 使源支点恒为 (160-shxa, 82)，MatrixRotateZ 在 M[1] 取 +dsin，与 CGMK 完全同源。
+            angle = (float)((mod("prrz") + mod("prrzb")) * rotDir);
+            origin = new(160 - (float)shxa, 82);
+            float skewX = (float)mod("prsx");
+            float skewY = custom ? (float)mod("prsy") : 0f;
+            affine = Matrix3x2.CreateTranslation(-origin)
+                * Matrix3x2.CreateScale((float)sx, (float)sy)
+                * Matrix3x2.CreateRotation(angle * MathF.PI / 180f)
+                * new Matrix3x2(1, -skewY, -skewX, 1, 0, 0)
+                * Matrix3x2.CreateTranslation(160 + (float)x, 82 + (float)y);
+
+            double tx = custom ? mod("prtrX") : 0, ty = custom ? mod("prtrY") : 0;
+            projective = custom && (tx != 0 || ty != 0);
+            if (projective)
+            {
+                float c = (float)Math.Cos(angle * Math.PI / 180), s = (float)Math.Sin(angle * Math.PI / 180);
+                var rotation = new Matrix4x4(c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+                var trapezoid = Matrix4x4.Identity;
+                if (degreeTilt)
+                {
+                    tx *= Math.PI / 180;
+                    ty *= Math.PI / 180;
+                    double distance = mod("prtrD"), inv = distance == 0 ? 0 : 1 / distance;
+                    trapezoid.M11 = (float)Math.Cos(ty);
+                    trapezoid.M22 = (float)Math.Cos(tx);
+                    trapezoid.M14 = (float)(Math.Sin(ty) * inv);
+                    trapezoid.M24 = (float)(Math.Sin(tx) * inv);
+                }
+                else
+                {
+                    trapezoid.M14 = (float)tx;
+                    trapezoid.M24 = (float)ty;
+                }
+                var skew = Matrix4x4.Identity;
+                skew.M12 = -skewY;
+                skew.M21 = -skewX;
+                proj = Matrix4x4.CreateTranslation(-origin.X, -origin.Y, 0)
+                    * Matrix4x4.CreateScale((float)sx, (float)sy, 1)
+                    * rotation * trapezoid * skew
+                    * Matrix4x4.CreateTranslation((float)(160 + x), (float)(82 + y), 0);
+            }
+            else
+            {
+                proj = new Matrix4x4(affine);
+            }
+        }
+
+        double pra = mod("pra");
+        bool finite = float.IsFinite(left) && float.IsFinite(right) && float.IsFinite(top) && float.IsFinite(bottom)
+            && double.IsFinite(sx) && double.IsFinite(sy)
+            && float.IsFinite(proj.M11) && float.IsFinite(proj.M12) && float.IsFinite(proj.M14)
+            && float.IsFinite(proj.M21) && float.IsFinite(proj.M22) && float.IsFinite(proj.M24)
+            && float.IsFinite(proj.M41) && float.IsFinite(proj.M42) && float.IsFinite(proj.M44);
+        bool nonDegenerate = Math.Abs(sx) > .001 && Math.Abs(sy) > .001;
+        bool renderable = finite && nonDegenerate
+            && (!mode00 || (double.IsFinite(pra) && pra > .001 && Math.Abs(x) < 240 && Math.Abs(y - 8) < 240));
+        bool visible = renderable && double.IsFinite(pra) && pra > .001 && left != right && top != bottom;
+        var mask = ProxyMask.Sample(mod);
+
+        return new ProxyEffectFrame(
+            index,
+            affine,
+            new(left, top, right, bottom),
+            visible ? (float)pra : 0f,
+            new((float)mod("shxs"), (float)mod("shxp"), (float)shxa),
+            new((float)mod("shys"), (float)mod("shyp"), (float)mod("shya")),
+            mask.MaskStart,
+            mask.MaskFade)
+        {
+            Projection = proj,
+            Projective = projective,
+            Renderable = renderable,
+            RawAlpha = pra,
+            Origin = origin,
+            X = x,
+            Y = y,
+            Angle = angle,
+            ScaleX = sx,
+            ScaleY = sy
+        };
+    }
+
+    /// <summary>按原版从大索引到小索引（从后往前）顺序求值全部 Proxy。</summary>
+    public static ProxyEffectFrame[] EvaluateList(int count, bool mode00, bool custom, bool degreeTilt,
+        double rotDir, Func<int, string, double> mod)
+    {
+        if (count <= 0) return [];
+        var result = new ProxyEffectFrame[count];
+        int write = 0;
+        for (int index = count - 1; index >= 0; index--)
+        {
+            int target = index;
+            result[write++] = Evaluate(target, mode00, custom, degreeTilt, rotDir, name => mod(target, name));
+        }
+        return result;
+    }
+
+    /// <summary>按渲染前景优先顺序（小索引在前）逆投影命中检测逻辑坐标。</summary>
+    public static int? Pick(int count, bool mode00, bool custom, bool degreeTilt, double rotDir,
+        Func<int, string, double> mod, Vector2 logical, int? onlyProxy = null)
+    {
+        if (!float.IsFinite(logical.X) || !float.IsFinite(logical.Y)
+            || logical.X < 0 || logical.X >= 320 || logical.Y < 0 || logical.Y >= 180)
+            return null;
+        for (int p = 0; p < count; p++)
+        {
+            if (onlyProxy is int only && p != only) continue;
+            int target = p;
+            var frame = Evaluate(target, mode00, custom, degreeTilt, rotDir, name => mod(target, name));
+            if (!frame.Renderable || frame.Alpha <= 0 || !frame.Geometry.TryUnproject(logical, out var source)) continue;
+            var track = frame.TrackCrop(frame.WaveX.Z, frame.WaveY.Z);
+            if (track.Right <= track.Left || track.Bottom <= track.Top) continue;
+            if (source.X < track.Left || source.X > track.Right || source.Y < track.Top || source.Y > track.Bottom) continue;
+            double alpha = Math.Clamp(frame.RawAlpha, 0, 1) * frame.Mask.AlphaAt(source);
+            if (double.IsFinite(alpha) && alpha > .001) return p;
+        }
+        return null;
+    }
+}
 
 /// <summary>Shader 参数与采样器绑定。字符串键保留源 shader 的大小写。</summary>
 public sealed record NativeShaderPass(string Shader, IReadOnlyDictionary<string, double[]> Uniforms,

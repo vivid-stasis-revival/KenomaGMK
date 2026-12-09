@@ -12,6 +12,14 @@
     "frag": {
       "key": "fb83c7d0ad5a9d9ac6f91282450cee278c55c5cbf1f4e7373a31ae042421c472",
       "sha256": "96a3371f5879c03c54abb596ae45a78320bce8c651a816da35c45bb4202a8483"
+    },
+    "fullscreen.vert": {
+      "key": "5892ca66da87256b77f5da49d5d75737cc70677bd8522823dd823b36f0f6f638",
+      "sha256": "707de5c10e54cdfcf01095ebc013c588405608dce1682342c3bb3a0d431a97c6"
+    },
+    "proxy_projective.vert": {
+      "key": "2766a615ec2879a9e2f1bce00587b4e09bf0dea30c0c503bf79f9be3a6b33240",
+      "sha256": "2513f75b9be3c79bdccbc6d3bd68122ba5481681ec53b608c9a892f416613457"
     }
   }
 }

@@ -330,11 +330,7 @@ public sealed partial class GimmickTimeline
         return time;
     }
 
-    public int CustomResolutionAt(double time, int normalWidth)
-    {
-        int i = SortedSearch.UpperBound(Resolutions, time, static x => x.Time) - 1;
-        return i < 0 || Resolutions[i].Scale <= 1 || time >= End ? normalWidth : 320 * Resolutions[i].Scale;
-    }
+    public int CustomResolutionAt(double time,int normalWidth) => TimelineCompiler.ResolutionAt(Resolutions,time,End,normalWidth);
 
     public double CustomFireworkColor(double time, bool burst) =>
         CustomTimeline.SwapColor(Get(burst ? "scfw_burst_col" : "scfw_star_col", time));

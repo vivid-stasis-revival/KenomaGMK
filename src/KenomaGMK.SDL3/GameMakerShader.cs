@@ -38,6 +38,10 @@ public static class GameMakerShader
         source = source.Replace("((g_Distort1Amount + g_Distort2Amount) * 0.5)", "max(abs((g_Distort1Amount + g_Distort2Amount) * 0.5), 0.000001)");
         // 某些宿主随附的桌面 GLSL 已声明输出；重复声明会使原离线烘焙中止。
         string declarations = Regex.Replace(source, @"/\*[\s\S]*?\*/|//[^\r\n]*", "");
+        // The stock stripes shader declares an unused varying with no matching vertex output.
+        // Do not fabricate a binding for shaders which actually consume it.
+        if (Regex.Matches(declarations,@"\bv_vPosition\b").Count == 1)
+            source = Regex.Replace(source,@"\bin\s+vec2\s+v_vPosition\s*;","");
         bool hasOutput = Regex.IsMatch(declarations, @"\bout\s+vec4\s+fragColor\s*;");
         return (hasOutput ? "#version 450\n" : "#version 450\nout vec4 fragColor;\n") + source;
     }

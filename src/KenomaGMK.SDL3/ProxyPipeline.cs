@@ -22,10 +22,23 @@ public readonly record struct ProxyPipelineDescription(uint TextureFormat, uint 
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct ProxyUniforms(Vector4 WaveX, Vector4 WaveY, Vector4 MaskStart, Vector4 MaskFade);
 
+/// <summary>齐次投影顶点程序使用的三行 4×4 变换向量（X、Y、W）。</summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct ProxyProjectionUniforms(Vector4 RowX, Vector4 RowY, Vector4 RowW)
+{
+    public static ProxyProjectionUniforms FromMatrix(in Matrix4x4 m) => new(
+        new(m.M11, m.M21, m.M31, m.M41),
+        new(m.M12, m.M22, m.M32, m.M42),
+        new(m.M14, m.M24, m.M34, m.M44));
+}
+
 public sealed unsafe partial class ProxyShaders
 {
     /// <summary>为 Proxy 预建或复用与目标描述匹配的管线，句柄由本对象释放。</summary>
     public nint PreparePipeline(ProxyPipelineDescription description) { EnsureReady(); return pipelines.Prepare(description); }
+
+    /// <summary>为齐次透视 Proxy 预建或复用与目标描述匹配的管线，句柄由本对象释放。</summary>
+    public nint PrepareProjectivePipeline(ProxyPipelineDescription description) { EnsureReady(); return projectivePipelines.Prepare(description); }
 
     /// <summary>向宿主已开启的渲染通道写入单次绘制，保留现有 viewport 与 scissor。宿主负责结束通道和提交命令。</summary>
     /// <param name="command">拥有该通道的 SDL_GPUCommandBuffer。</param>
@@ -37,25 +50,47 @@ public sealed unsafe partial class ProxyShaders
     /// <param name="uniforms">当前批次的片段常量，在调用期间按值推入。</param>
     /// <param name="firstVertex">首顶点索引。</param>
     /// <param name="vertexCount">三角形列表的顶点数。</param>
+    /// <param name="vertexOffset">顶点缓冲起始字节偏移。</param>
     public void Draw(nint command, nint pass, ProxyPipelineDescription pipeline, nint vertices,
-        nint texture, nint sampler, in ProxyUniforms uniforms, uint firstVertex, uint vertexCount)
+        nint texture, nint sampler, in ProxyUniforms uniforms, uint firstVertex, uint vertexCount, uint vertexOffset = 0)
     {
-        Bind(pass, pipeline, vertices, texture, sampler);
+        Bind(pass, pipeline, vertices, texture, sampler, vertexOffset);
         DrawBound(command, pass, uniforms, firstVertex, vertexCount);
+    }
+
+    /// <summary>向已开启的渲染通道写入单次齐次透视 Proxy 绘制，保留 W 分量至光栅化与透视 UV 插值。</summary>
+    public void DrawProjective(nint command, nint pass, ProxyPipelineDescription pipeline, nint vertices,
+        nint texture, nint sampler, in ProxyProjectionUniforms projection, in ProxyUniforms uniforms,
+        uint firstVertex, uint vertexCount, uint vertexOffset = 0)
+    {
+        BindProjective(pass, pipeline, vertices, texture, sampler, vertexOffset);
+        DrawProjectiveBound(command, pass, projection, uniforms, firstVertex, vertexCount);
     }
 
     /// <summary>为连续使用同一份顶点、纹理及采样器的 Proxy 批次绑定一次资源。</summary>
     /// <param name="pass">宿主已开启、与描述匹配的 render pass。</param>
     /// <param name="pipeline">已预热或将按需创建的单采样绘制管线。</param>
-    /// <param name="vertices">同设备的顶点缓冲，首个绑定字节为零。</param>
+    /// <param name="vertices">同设备的顶点缓冲。</param>
     /// <param name="texture">源采样纹理；生命周期覆盖本次提交。</param>
     /// <param name="sampler">宿主提供的采样与寻址规则。</param>
-    public void Bind(nint pass, ProxyPipelineDescription pipeline, nint vertices, nint texture, nint sampler)
+    /// <param name="vertexOffset">顶点缓冲绑定字节偏移。</param>
+    public void Bind(nint pass, ProxyPipelineDescription pipeline, nint vertices, nint texture, nint sampler, uint vertexOffset = 0)
+    {
+        BindCore(pass, PreparePipeline(pipeline), vertices, texture, sampler, vertexOffset);
+    }
+
+    /// <summary>绑定齐次透视 Proxy 管线、顶点缓冲及源采样器。</summary>
+    public void BindProjective(nint pass, ProxyPipelineDescription pipeline, nint vertices, nint texture, nint sampler, uint vertexOffset = 0)
+    {
+        BindCore(pass, PrepareProjectivePipeline(pipeline), vertices, texture, sampler, vertexOffset);
+    }
+
+    private static void BindCore(nint pass, nint graphicsPipeline, nint vertices, nint texture, nint sampler, uint vertexOffset)
     {
         if (pass == 0 || vertices == 0 || texture == 0 || sampler == 0)
             throw new ArgumentException("绘制句柄必须有效且属于同一设备。");
-        SDL_BindGPUGraphicsPipeline(pass, PreparePipeline(pipeline));
-        GPUBufferBinding vb = new() { buffer = vertices };
+        SDL_BindGPUGraphicsPipeline(pass, graphicsPipeline);
+        GPUBufferBinding vb = new() { buffer = vertices, offset = vertexOffset };
         GPUTextureSamplerBinding image = new() { texture = texture, sampler = sampler };
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
         SDL_BindGPUFragmentSamplers(pass, 0, &image, 1);
@@ -79,12 +114,24 @@ public sealed unsafe partial class ProxyShaders
         SDL_DrawGPUPrimitives(pass, vertexCount, 1, firstVertex, 0);
     }
 
+    /// <summary>在已 BindProjective 的通道内推入齐次投影矩阵与片段参数并绘制。</summary>
+    public static void DrawProjectiveBound(nint command, nint pass, in ProxyProjectionUniforms projection,
+        in ProxyUniforms uniforms, uint firstVertex, uint vertexCount)
+    {
+        if (command == 0 || pass == 0) throw new ArgumentException("命令及通道句柄必须有效。");
+        var matrix = projection;
+        SDL_PushGPUVertexUniformData(command, 0, &matrix, (uint)sizeof(ProxyProjectionUniforms));
+        DrawBound(command, pass, uniforms, firstVertex, vertexCount);
+    }
+
     [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SDL_BindGPUGraphicsPipeline(nint pass, nint pipeline);
     [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SDL_BindGPUVertexBuffers(nint pass, uint slot, GPUBufferBinding* bindings, uint count);
     [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SDL_BindGPUFragmentSamplers(nint pass, uint slot, GPUTextureSamplerBinding* bindings, uint count);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SDL_PushGPUVertexUniformData(nint command, uint slot, void* data, uint size);
     [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SDL_PushGPUFragmentUniformData(nint command, uint slot, void* data, uint size);
     [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]

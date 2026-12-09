@@ -12,6 +12,20 @@ public readonly record struct LayerRange(double Minimum, double Maximum)
     public static LayerRange FromDescendingDepth(int minimum, int maximum) => new(-(double)maximum, -(double)minimum);
 }
 
+/// <summary>世界层与游玩轨道共用的标准深度/VSP 优先级切分边界（priority = -depth）。</summary>
+public static class PlayfieldLayerBands
+{
+    public const float TrackBottom = 165f;
+    public const double PreFieldMaxPriority = -200;
+    public const double AfterRailsMaxPriority = -100;
+    public const double BeforeHoldOverlayMaxPriority = 0;
+    public const double BeforeSubtitlesMaxPriority = 10;
+    public const double BeforeCheckerMaxPriority = 50;
+    public const double BeforeNotesMaxPriority = 350;
+    public const double BeforeCoversMaxPriority = 400;
+    public const double BeforeHudMaxPriority = 1000;
+}
+
 /// <summary>以图片中心为原点的四个世界坐标。角命名与后端三角形绕序无关。</summary>
 public readonly record struct ImageQuad(Vector2 TopLeft, Vector2 TopRight, Vector2 BottomLeft, Vector2 BottomRight)
 {

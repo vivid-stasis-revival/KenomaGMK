@@ -29,32 +29,43 @@ public sealed unsafe class Texture2D : IDisposable
     public Texture2D(nint device, int width, int height, uint format, bool target,
         int levels = 1, TextureSampling? sampling = null)
     {
+        this.device = device;
+        Handle = CreateHandle(device,width,height,format,target,levels);
+        if (sampling is not { } options) return;
+        try { Sampler = CreateSampler(device,options,levels); }
+        catch { Dispose(); throw; }
+    }
+
+    /// <summary>Creates an independently owned SDL texture. The caller must release it before destroying the device.</summary>
+    public static nint CreateHandle(nint device,int width,int height,uint format,bool target,int levels=1)
+    {
         if (device == 0) throw new ArgumentException("设备句柄必须有效。", nameof(device));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         ArgumentOutOfRangeException.ThrowIfZero(format);
         if (levels < 1 || levels > 1 + BitOperations.Log2((uint)Math.Max(width, height)))
             throw new ArgumentOutOfRangeException(nameof(levels));
-        this.device = device;
         TextureInfo info = new()
         {
             Format = format, Usage = target ? 3u : 1u, Width = (uint)width, Height = (uint)height,
             Layers = 1, Levels = (uint)levels
         };
-        Handle = Check(SDL_CreateGPUTexture(device, &info));
-        if (sampling is not { } options) return;
-        try
+        return Check(SDL_CreateGPUTexture(device, &info));
+    }
+
+    /// <summary>Creates an independently owned sampler, suitable for reuse across images on one device.</summary>
+    public static nint CreateSampler(nint device,TextureSampling options,int levels=1)
+    {
+        if(device==0) throw new ArgumentException("Invalid GPU device.",nameof(device));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(levels);
+        uint filter = options.Linear ? 1u : 0u;
+        uint address = options.Repeat ? 0u : 2u;
+        SamplerInfo sampler = new()
         {
-            uint filter = options.Linear ? 1u : 0u;
-            uint address = options.Repeat ? 0u : 2u;
-            SamplerInfo sampler = new()
-            {
-                MinFilter = filter, MagFilter = filter, MipmapMode = levels > 1 ? 1u : 0u,
-                AddressU = address, AddressV = address, AddressW = address, MaxLod = levels - 1
-            };
-            Sampler = Check(SDL_CreateGPUSampler(device, &sampler));
-        }
-        catch { Dispose(); throw; }
+            MinFilter = filter, MagFilter = filter, MipmapMode = levels > 1 ? 1u : 0u,
+            AddressU = address, AddressV = address, AddressW = address, MaxLod = levels - 1
+        };
+        return Check(SDL_CreateGPUSampler(device, &sampler));
     }
 
     /// <summary>通知 SDL 回收自有资源；调用前宿主须清除尚未记录到命令缓冲的引用。</summary>

@@ -191,6 +191,7 @@ public sealed unsafe class ShaderLibrary
         {
             using var gate = CacheLock.Acquire(root);
             memory.Clear();
+            sourcePrograms.Clear();
             registeredKeys.Clear();
             preparedKeys.Clear();
             RegisteredShaderStages = 0;
@@ -201,6 +202,23 @@ public sealed unsafe class ShaderLibrary
                 foreach (var path in Directory.EnumerateFiles(root,"*.bin",SearchOption.AllDirectories))
                     File.Delete(path);
         }
+    }
+
+    // Stage identity includes the MSL platform, even when source, entry and stage coincide.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<
+        (string Source,bool Vertex,PackedShaderFormat Format,bool Ios), Lazy<PackedShader>> sourcePrograms = new();
+
+    /// <summary>Resolve a source stage once per library, optionally from a packaged resource.
+    /// Failed attempts are evicted so an installed resource or repaired compiler can be retried.</summary>
+    public PackedShader ResolveSource(string source,bool vertex,PackedShaderFormat format,bool iosMsl=false,
+        Func<PackedShader?>? packaged=null,bool requirePackage=false)
+    {
+        var key=(source,vertex,format,iosMsl);
+        var program=sourcePrograms.GetOrAdd(key,_=>new Lazy<PackedShader>(()=>packaged?.Invoke() ??
+            (requirePackage ? throw new FileNotFoundException("Required shader package missing.")
+                            : ShaderSourceCompiler.Compile(source,vertex,format,this,iosMsl))));
+        try {return program.Value;}
+        catch {sourcePrograms.TryRemove(new(key,program));throw;}
     }
 
     /// <summary>从统一 SPIR-V 得到 SDL 可接受的字节。MSL 末尾含 NUL。调用者不得修改返回内存。</summary>

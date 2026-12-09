@@ -9,7 +9,7 @@ namespace KenomaGMK.SDL3;
 public enum ShaderPackKind { Mobile, Switch }
 
 /// <summary>与 SDL_GPUShaderFormat 对应的现有包载荷。</summary>
-public enum PackedShaderFormat : uint { SpirV = 2, Msl = 16 }
+public enum PackedShaderFormat : uint { SpirV = 2, Dxbc = 4, Dxil = 8, Msl = 16 }
 
 /// <summary>原编译器写入的参数名、GLSL 类型及字节偏移。</summary>
 public sealed record ShaderUniform(string Name, string Type, int Offset);

@@ -28,6 +28,11 @@ internal static class GpuSmoke
                         throw new Exception("相同描述未复用管线");
                     PixelFixture.Run(device, shaders, inverse: false);
                     PixelFixture.Run(device, shaders, inverse: true);
+                    PixelFixture.RunProjective(device, shaders);
+                    if (i == 0 && (library.UnexpectedBuiltInShaderPreparations != 0 ||
+                        library.UnexpectedBuiltInShaderCreations != 0 ||
+                        library.UnexpectedBuiltInPipelineCreations != 0))
+                        throw new Exception("启动模式下内置 Proxy 管线出现意外延迟创建");
                     if (shaders.Vertex == 0 || shaders.Fragment == 0) throw new Exception("空 shader 句柄");
                 }
                 Console.WriteLine($"{driver}: 2 cycles, masked source-alpha and inverse RGB frames passed (16 RGBA pixels each)");

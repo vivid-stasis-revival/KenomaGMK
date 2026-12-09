@@ -69,6 +69,8 @@ public sealed class CustomTimeline
         End = end;
     }
 
+    public int CustomResolutionAt(double time,int normalWidth) => TimelineCompiler.ResolutionAt(Resolutions,time,End,normalWidth);
+
     /// <summary>交换输入 RGB 与 GameMaker BGR 的红蓝分量。</summary>
     public static uint SwapColor(double value)
     {

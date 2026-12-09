@@ -1,3 +1,4 @@
+using Pipeline = KenomaGMK.Graphics.Scene.RenderPipeline;
 using System;
 using KenomaGMK.Graphics;
 
@@ -31,7 +32,96 @@ if (projection.TryProject(new(501, 0), out _) || new ProxyProjection(default, tr
     throw new Exception("无效投影应拒绝");
 Console.WriteLine("ProxyProjection: clipping and inverse passed");
 
+{
+    static double DefaultMod(string name) => name switch
+    {
+        "przm" or "przmb" or "przmc" or "przx" or "przy" => 1,
+        "pra" => 1,
+        "prct" => .08,
+        "prcl" or "prcr" => .35,
+        "shxs" or "shys" => .2,
+        "shxp" or "shyp" => 10,
+        "prtrD" => 320,
+        _ => 0
+    };
+    foreach (bool custom in new[] { false, true })
+    {
+        var rotated = KenomaGMK.Graphics.Scene.ProxyEffectFrame.Evaluate(0, false, custom, false, 1,
+            name => name switch { "prrz" => 90, "prx" => 10, "shxa" => 10, _ => DefaultMod(name) });
+        if (!rotated.Geometry.TryProject(new(150, 82), out var pivot)
+            || System.Numerics.Vector2.Distance(pivot, new(170, 82)) > .001f)
+            throw new Exception("Base/Custom shxa 扩展支点应统一为 (160-shxa, 82)");
+        if (!rotated.Geometry.TryProject(new(170, 82), out var tip)
+            || System.Numerics.Vector2.Distance(tip, new(170, 102)) > .001f)
+            throw new Exception("Base/Custom MatrixRotateZ 正角顺时针旋转不一致");
+    }
+    var tilted = KenomaGMK.Graphics.Scene.ProxyEffectFrame.Evaluate(0, false, true, true, 1,
+        name => name switch { "prtrX" => 30, "prtrY" => -30, "prcl" => 220, "prcr" => 100, _ => DefaultMod(name) });
+    if (!tilted.Projective || Math.Abs(tilted.Projection.M14 + .5f / 320f) > .00001f
+        || Math.Abs(tilted.Projection.M24 - .5f / 320f) > .00001f || tilted.Alpha <= 0)
+        throw new Exception("齐次透视或反向裁剪求值错误");
+    var draws = new System.Collections.Generic.List<Pipeline.ProxyQuadDraw>();
+    Pipeline.CompileProxyPass(draws, true, [tilted], .25, 1, 2, fieldOnly: false, clearFooter: true);
+    if (draws.Count != 5 || !draws[4].Projective)
+        throw new Exception("CompileProxyPass 未保留底衬与透视 Proxy 绘制项");
+    if (!tilted.Geometry.TryProject(new(165, 110), out var hit)
+        || KenomaGMK.Graphics.Scene.ProxyEffectFrame.Pick(1, false, true, true, 1,
+            (_, name) => name switch { "prtrX" => 30, "prtrY" => -30, "prcl" => 220, "prcr" => 100, _ => DefaultMod(name) }, hit) != 0)
+        throw new Exception("反向裁剪透视 Proxy 拾取失败");
+    var crossing = KenomaGMK.Graphics.Scene.ProxyEffectFrame.Evaluate(0, false, true, false, 1,
+        name => name switch { "prtrX" => .03, _ => DefaultMod(name) });
+    if (!crossing.Geometry.ClipSegment(new(113, 82), new(208, 82), out var ca, out var cb)
+        || ca.X < -.002f || cb.X > 320.002f || !float.IsFinite(ca.Y) || !float.IsFinite(cb.Y))
+        throw new Exception("跨投影平面裁剪失败");
+    var combined = KenomaGMK.Graphics.Scene.ProxyEffectFrame.Evaluate(0, false, true, true, 1,
+        name => name switch { "prrz" => 25, "shxa" => 12, "prcl" => 220, "prcr" => 100, "prtrX" => 20, "shcl" => .25, _ => DefaultMod(name) });
+    if (!combined.Projective || combined.SignedCrop.Left <= combined.SignedCrop.Right
+        || combined.Origin != new System.Numerics.Vector2(148, 82) || combined.Mask.MaskStart.Z != .25f)
+        throw new Exception("仿射/透视/反向裁剪/波形/遮罩组合求值错误");
+    var stageFrame = new KenomaGMK.Graphics.Scene.SceneFrame(0, 0, false, false, [], new System.Collections.Generic.Dictionary<string, double>(),
+        [new("sp_b", default, System.Numerics.Vector2.One, 0, 1, 0, 0xffffff, "s", 0, 0, false) { DrawOrder = 20 }], [])
+    {
+        Rectangles = [new(new(0, 0, 10, 10), 0xffffff, 1, "s") { DrawOrder = 10 }],
+        Surfaces = [new("application", System.Numerics.Matrix3x2.Identity, new(0, 0, 320, 180), 1, "s") { DrawOrder = 15 }]
+    };
+    var stageCommands = new System.Collections.Generic.List<KenomaGMK.Graphics.Scene.SceneStageCommand>();
+    stageFrame.CollectStageCommands("s", stageCommands);
+    if (!stageFrame.HasStageSurfaces("s") || stageCommands.Count != 3
+        || stageCommands[0].Rectangle == null || stageCommands[1].Surface == null || stageCommands[2].Sprite == null)
+        throw new Exception("SceneFrame 阶段命令排序错误");
+    Console.WriteLine("ProxyEffectFrame & SceneFrame: GML pivot/rotation, projective tilt, reversed crop, picking and stage order passed");
+}
+
 SurfaceChecks.Run();
+{
+    byte[] block = new byte[48];
+    KenomaGMK.Graphics.Scene.UniformBlock.Write<double>(block,16,2,2,false,[1.25,-2,3,4]);
+    KenomaGMK.Graphics.Scene.UniformBlock.Write<float>(block,0,1,1,true,[7]);
+    if (BitConverter.ToInt32(block,0)!=7 || BitConverter.ToSingle(block,16)!=1.25f ||
+        BitConverter.ToSingle(block,20)!=-2 || BitConverter.ToInt32(block,24)!=0 ||
+        BitConverter.ToSingle(block,32)!=3 || BitConverter.ToSingle(block,36)!=4)
+        throw new Exception("Uniform block type, offset or array stride changed.");
+    Console.WriteLine("UniformBlock: integer encoding, vector offset and array stride passed");
+}
+{
+    Span<Pipeline.FrameStep> storage=stackalloc Pipeline.FrameStep[Pipeline.MaxFrameSteps];
+    var frame=new Pipeline.FrameComposition{BackgroundFilters=true,Mask=true,LateProxy=true,RoomFilters=true,
+        ObjectShader=true,PostAfterProxy=true,Quantize=true,AfterEffects=true,UnfilteredProxy=true,
+        Composite=true,CompositeApplication=true,CompositeAfterGui=true,FinalGui=true};
+    var ops=Pipeline.CompileFrame(frame,storage).ToArray();
+    if(!System.Linq.Enumerable.SequenceEqual(System.Linq.Enumerable.Select(ops,x=>x.Pass),new[]{
+        Pipeline.FramePass.Background,Pipeline.FramePass.BackgroundFilters,Pipeline.FramePass.Mask,
+        Pipeline.FramePass.WorldGeometry,Pipeline.FramePass.RoomFilters,Pipeline.FramePass.Quantize,Pipeline.FramePass.SaveProxySource,
+        Pipeline.FramePass.AfterEffects,Pipeline.FramePass.SaveApplication,Pipeline.FramePass.LateProxy,Pipeline.FramePass.ObjectShader,
+        Pipeline.FramePass.PresentWorld,Pipeline.FramePass.Gui,Pipeline.FramePass.GuiComposite,Pipeline.FramePass.FinalGui}))
+        throw new Exception("Frame order changed.");
+    if(Array.Find(ops,x=>x.Pass==Pipeline.FramePass.LateProxy).Input!=Pipeline.FrameImage.ProxySnapshot ||
+        Array.Find(ops,x=>x.Pass==Pipeline.FramePass.GuiComposite).Input!=Pipeline.FrameImage.ApplicationSnapshot)
+        throw new Exception("A snapshot consumer was rebound to current output.");
+    var probe=Pipeline.CompileFrame(frame with{InspectApplication=true},storage);
+    if(probe[^1].Pass!=Pipeline.FramePass.PresentWorld)throw new Exception("Inspection captured GUI content.");
+    Console.WriteLine("RenderPipeline: complete frame order, snapshot fork, final HUD and inspection boundaries passed.");
+}
 
 if (args.Length == 2 && args[0] == "--gpu") GpuSmoke.Run(args[1]);
 

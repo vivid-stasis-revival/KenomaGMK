@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/KenomaGMK.SDL3/KenomaGMK.SDL3.csproj" />
+    <PackageReference Include="Silk.NET.Shaderc.Native" Version="2.23.0"/>
+  </ItemGroup>
+</Project>
