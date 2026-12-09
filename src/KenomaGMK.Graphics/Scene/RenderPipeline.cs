@@ -16,7 +16,9 @@ public static partial class RenderPipeline
 
     public static bool DistortsPresentation(NativeShaderPass pass)
     {
-        return Active("uHDistortAmp") || Active("uFishAmp") || Active("fish");
+        return Active("uHDistortAmp") || Active("uVDistortAmp") || Active("uFishAmp") || Active("fish")
+            || Active("uBarrelAmp") || Active("uHnoise") || Active("glitchAmp")
+            || Active("aberrationx") || Active("aberrationy") || Active("abX") || Active("abY");
         bool Active(string name) => pass.Uniforms.TryGetValue(name,out var values) && values.Length != 0 &&
             double.IsFinite(values[0]) && values[0] != 0;
     }
