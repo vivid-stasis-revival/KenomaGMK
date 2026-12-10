@@ -23,6 +23,7 @@ public static class GimmickStages
     public const string AfterEffects = "after-effects";
     public const string Desktop = "desktop";
     public const string Gui = "gui";
+    public const string Subtitles = "subtitles";
     public const string Cover = "cover";
 
     public static readonly string[] All =

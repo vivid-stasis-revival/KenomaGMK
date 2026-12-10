@@ -54,6 +54,7 @@ public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool Pro
 
     /// <summary>Evaluated application-surface width; the GUI and fixed proxy history have separate grids.</summary>
     public int ApplicationWidth { get; init; } = 320;
+    public bool DrawDefaultHoldOverlay { get; init; } = true;
 
     /// <summary>房间各深度层的图像、平铺和独立特效配置。</summary>
     public IReadOnlyList<NativeRoomLayerFrame> RoomLayers { get; init; } = [];

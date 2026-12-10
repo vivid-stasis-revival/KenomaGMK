@@ -24,6 +24,31 @@ public static class PlayfieldLayerBands
     public const double BeforeNotesMaxPriority = 350;
     public const double BeforeCoversMaxPriority = 400;
     public const double BeforeHudMaxPriority = 1000;
+
+    public enum Layer { Rails, AfterRails, FixedJudgment, HoldOverlay, BeforeNotes, Subtitles, Checker, Notes, Covers }
+
+    /// <summary>Execute the depth bands of the playable field, not the final GUI. Each host
+    /// resolves its own images, input feedback and working target; neither orders these bands.</summary>
+    public static void Draw(System.Action<Layer> draw,System.Action<double,double> images)
+    {
+        draw(Layer.Rails);
+        draw(Layer.AfterRails);
+        images(PreFieldMaxPriority,AfterRailsMaxPriority);
+        draw(Layer.FixedJudgment);
+        images(AfterRailsMaxPriority,BeforeHoldOverlayMaxPriority);
+        draw(Layer.HoldOverlay);
+        draw(Layer.BeforeNotes);
+        images(BeforeHoldOverlayMaxPriority,BeforeSubtitlesMaxPriority);
+        draw(Layer.Subtitles);
+        images(BeforeSubtitlesMaxPriority,BeforeCheckerMaxPriority);
+        draw(Layer.Checker);
+        images(BeforeCheckerMaxPriority,BeforeNotesMaxPriority);
+        draw(Layer.Notes);
+        images(BeforeNotesMaxPriority,BeforeCoversMaxPriority);
+        draw(Layer.Covers);
+        images(BeforeCoversMaxPriority,BeforeHudMaxPriority);
+    }
+
 }
 
 /// <summary>以图片中心为原点的四个世界坐标。角命名与后端三角形绕序无关。</summary>

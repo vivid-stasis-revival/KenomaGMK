@@ -140,6 +140,9 @@ public static class NativeSequenceEmitter
             0xFFFFFF, GimmickStages.Gui, 0, 0, false);
     }
 
+    public static bool DrawDefaultHoldOverlay(GimmickDefinition? definition,bool sequenceReplacesOverlay) =>
+        definition?.ReplaceJudgmentOverlay!=true && definition?.Console==null && !sequenceReplacesOverlay;
+
     public static NativeSpriteCommand? HoldOverlay(NativeSequenceDefinition sequence, Func<string, double> mod) =>
         Read(sequence, mod, "whiteOverlay") >= .5 && sequence.Sprites.TryGetValue("holdOverlay", out var sprite)
             ? new(sprite, Vector2.Zero, Vector2.One, 0, 1, 3, 0xFFFFFF, GimmickStages.BeforeHoldOverlay, 0, 0, false) : null;

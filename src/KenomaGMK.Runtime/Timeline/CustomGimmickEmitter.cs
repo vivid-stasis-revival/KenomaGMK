@@ -105,7 +105,7 @@ public static class CustomGimmickEmitter
             uint bgr = Color.RgbToBgr(rgb);
             foreach (string row in rows)
             {
-                output.Add(new(row, 0, top, font, 1, bgr, (float)alpha, alignH, GimmickStages.Gui) { Transform = matrix });
+                output.Add(new(row, 0, top, font, 1, bgr, (float)alpha, alignH, GimmickStages.Subtitles) { Transform = matrix });
                 top += step;
             }
         }
