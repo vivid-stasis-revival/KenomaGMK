@@ -24,6 +24,9 @@ public sealed class NativeSteppedBehaviors
         public bool Intro, Automatic, Red, Front;
     }
 
+    ObjectParticleStream objectEmitter = new();
+    readonly List<DustParticle> objectBirths=[];
+    int objectTick;
     readonly List<EffectParticle> particles = [];
     readonly List<(double Time, double X, double Y, bool Red)> centerRects = [];
     readonly List<(double Time, double X, double EndY, bool Burst)> fireworks = [];
@@ -54,6 +57,7 @@ public sealed class NativeSteppedBehaviors
 
     public void Reset(GimmickSteppedEngine engine)
     {
+        objectEmitter=new(); objectBirths.Clear(); objectTick=0;
         particles.Clear();
         centerRects.Clear();
         fireworks.Clear();
@@ -137,6 +141,23 @@ public sealed class NativeSteppedBehaviors
     {
         if (definition == null) return;
         double seconds = timeMs / 1000.0;
+        if(definition.ParticleEmitter is {} emitter && dt>0)
+        {
+            int tick=(int)Math.Floor(seconds*60+1e-8);
+            if(tick>objectTick)
+            {
+                objectBirths.RemoveAll(p=>p.Death<=seconds);
+                int frames=definition.Sprites.GetValueOrDefault(emitter.Sprite)?.EffectiveFrameCount
+                    ?? definition.RequiredSprites.GetValueOrDefault(emitter.Sprite)?.Frames ?? 0;
+                while(objectTick<tick && !objectEmitter.Exhausted)
+                {
+                    double birth=++objectTick/60d;
+                    objectEmitter.Tick(emitter,frames,birth,engine.Value(emitter.IntervalMod),
+                        emitter.SaturationMod is {} mod ? engine.Value(mod) : 0,objectBirths,warnings.Add);
+                }
+                objectTick=tick;
+            }
+        }
         int Count(int count) => ParticleMotion.Count(count, particleDivisor);
 
         foreach (var e in engine.Events)
@@ -385,6 +406,8 @@ public sealed class NativeSteppedBehaviors
         double seconds = timeMs / 1000.0;
         double M(string name) => engine.Value(name);
 
+        if(definition.ParticleEmitter is {} emitter)
+            NativeBehaviorEmitter.EmitObjectParticles(emitter,objectBirths,seconds,sprites,ref order);
         foreach (var behavior in definition.Behaviors)
         {
             switch (behavior.Type)

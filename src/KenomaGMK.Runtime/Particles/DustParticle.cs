@@ -48,7 +48,6 @@ public static class AmbientDust
 internal static class AmbientParticleBuilder
 {
     const int LogicTicksPerSecond = 60;
-    const int MaximumObjectParticles = 100_000;
 
     // Equal-time children blend in emission order. List.Sort(time) is not stable and can
     // reverse just one sibling pair when a later stream is appended to a long ambient list.
@@ -161,56 +160,73 @@ internal static class AmbientParticleBuilder
     internal static void BuildObjectParticles(Chart chart, NativeGimmickProfile native, double duration,
         GimmickParticleEmitter emitter, Func<string, double, double> get, List<DustParticle> objectParticles)
     {
-        double timer = 0;
-        int emissionIndex = 0;
-        bool invalidIntervalReported = false;
-        int frameCount = native.Sprites[emitter.Sprite].Frames.Count;
-        for (int tick = 1; tick <= Math.Ceiling(duration * LogicTicksPerSecond); tick++)
+        var stream = new ObjectParticleStream();
+        int frames = native.Sprites[emitter.Sprite].Frames.Count;
+        void Report(string message) => chart.Diagnostics.Add(new("native-gimmick/particles",0,message,true));
+        for (int tick=1; tick<=Math.Ceiling(duration*60) && !stream.Exhausted; tick++)
         {
-            double time = tick / (double)LogicTicksPerSecond;
-            double interval = get(emitter.IntervalMod, time);
-            if (!double.IsFinite(interval) || interval <= 0)
+            double time=tick/60d;
+            stream.Tick(emitter,frames,time,get(emitter.IntervalMod,time),
+                emitter.SaturationMod is {} mod ? get(mod,time) : 0,objectParticles,Report);
+        }
+    }
+}
+
+/// <summary>One authored emitter's 60 Hz counter and source RNG ordinal. Offline stores all births;
+/// a live consumer can release expired births without changing the session limit or the next seed.</summary>
+internal sealed class ObjectParticleStream
+{
+    const int LogicTicksPerSecond=60, MaximumObjectParticles=100_000;
+    double timer;
+    int emissionIndex,total;
+    bool invalidIntervalReported;
+    public bool Exhausted {get;private set;}
+
+    public void Tick(GimmickParticleEmitter emitter,int frameCount,double time,double interval,
+        double birthSaturation,List<DustParticle> objectParticles,Action<string> report)
+    {
+        if(Exhausted || frameCount<=0) return;
+        float saturation=(float)Math.Clamp(birthSaturation,0,1);
+        if (!double.IsFinite(interval) || interval <= 0)
+        {
+            if (!invalidIntervalReported)
+                report("Emission interval must be positive; emission pauses while the value is invalid.");
+            invalidIntervalReported = true;
+            timer = 0;
+            return;
+        }
+        timer++;
+        while (timer >= interval)
+        {
+            if (total + emitter.ParticlesPerEmission > MaximumObjectParticles)
             {
-                if (!invalidIntervalReported)
-                    chart.Diagnostics.Add(new("native-gimmick/particles", 0,
-                        "Emission interval must be positive; emission pauses while the value is invalid.", true));
-                invalidIntervalReported = true;
-                timer = 0;
-                continue;
+                report("Particle emission exceeds 100000 particles/session; later particles are omitted.");
+                Exhausted = true;
+                return;
             }
-            timer++;
-            while (timer >= interval)
+            total += emitter.ParticlesPerEmission;
+            timer -= interval;
+            uint seed = unchecked((uint)emissionIndex++ * 31 + emitter.Seed);
+            float x = MathF.Floor(ParticleMotion.Hash(seed) * (float)(emitter.Width + 1));
+            float y = MathF.Floor(ParticleMotion.Hash(seed + 1) * (float)(emitter.Height + 1));
+            for (uint index = 0; index < emitter.ParticlesPerEmission; index++)
             {
-                if (objectParticles.Count + emitter.ParticlesPerEmission > MaximumObjectParticles)
+                uint particle = seed + 2 + index * 5;
+                float vx = (ParticleMotion.Hash(particle) * 2 - 1) * (float)emitter.Speed;
+                float vy = (ParticleMotion.Hash(particle + 1) * 2 - 1) * (float)emitter.Speed;
+                double death = time + emitter.Lifetime;
+                for (int step = 1; step <= Math.Ceiling(emitter.Lifetime * LogicTicksPerSecond); step++)
                 {
-                    chart.Diagnostics.Add(new("native-gimmick/particles", 0,
-                        "Particle emission exceeds 100000 particles/session; later particles are omitted.", true));
-                    return;
-                }
-                timer -= interval;
-                uint seed = unchecked((uint)emissionIndex++ * 31 + emitter.Seed);
-                float x = MathF.Floor(ParticleMotion.Hash(seed) * (float)(emitter.Width + 1));
-                float y = MathF.Floor(ParticleMotion.Hash(seed + 1) * (float)(emitter.Height + 1));
-                for (uint index = 0; index < emitter.ParticlesPerEmission; index++)
-                {
-                    uint particle = seed + 2 + index * 5;
-                    float vx = (ParticleMotion.Hash(particle) * 2 - 1) * (float)emitter.Speed;
-                    float vy = (ParticleMotion.Hash(particle + 1) * 2 - 1) * (float)emitter.Speed;
-                    double death = time + emitter.Lifetime;
-                    for (int step = 1; step <= Math.Ceiling(emitter.Lifetime * LogicTicksPerSecond); step++)
+                    float px = x + vx * step, py = y + vy * step;
+                    if (px < -emitter.Margin || px > emitter.Width + emitter.Margin
+                        || py < -emitter.Margin || py > emitter.Height + emitter.Margin)
                     {
-                        float px = x + vx * step, py = y + vy * step;
-                        if (px < -emitter.Margin || px > emitter.Width + emitter.Margin
-                            || py < -emitter.Margin || py > emitter.Height + emitter.Margin)
-                        {
-                            death = Math.Min(death, time + step / (double)LogicTicksPerSecond);
-                            break;
-                        }
+                        death = Math.Min(death, time + step / (double)LogicTicksPerSecond);
+                        break;
                     }
-                    float saturation = emitter.SaturationMod == null ? 0 : (float)Math.Clamp(get(emitter.SaturationMod, time), 0, 1);
-                    objectParticles.Add(new(time, x, y, vx, vy, Math.Min(frameCount - 1, (int)(ParticleMotion.Hash(particle + 2) * frameCount)),
-                        MathF.Floor(ParticleMotion.Hash(particle + 3) * 256) / 255, saturation, death, Life: emitter.Lifetime));
                 }
+                objectParticles.Add(new(time, x, y, vx, vy, Math.Min(frameCount - 1, (int)(ParticleMotion.Hash(particle + 2) * frameCount)),
+                    MathF.Floor(ParticleMotion.Hash(particle + 3) * 256) / 255, saturation, death, Life: emitter.Lifetime));
             }
         }
     }

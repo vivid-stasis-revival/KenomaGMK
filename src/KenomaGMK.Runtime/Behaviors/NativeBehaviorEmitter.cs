@@ -529,6 +529,19 @@ public static class NativeBehaviorEmitter
             AddSprite(sprites, ref order, sprite, side.X, side.Y, side.Direction, 1, side.Alpha, side.Frame, stage: GimmickStages.BeforeRails);
     }
 
+    public static void EmitObjectParticles(GimmickParticleEmitter emitter,IReadOnlyList<DustParticle> births,
+        double time,List<NativeSpriteCommand> sprites,ref int order)
+    {
+        for(int i=SortedSearch.LowerBound(births,time-emitter.Lifetime,static p=>p.Time);i<births.Count && births[i].Time<=time;i++)
+        {
+            var p=births[i];
+            if(time>=p.Death) continue;
+            double age=time-p.Time;
+            AddSprite(sprites,ref order,emitter.Sprite,p.X+p.Vx*(float)age*60,p.Y+p.Vy*(float)age*60,
+                alpha:1-age/p.Life,frame:p.Frame,colorBgr:Color.HsvToBgr(p.Hue,p.Saturation),stage:GimmickStages.BeforeJacket);
+        }
+    }
+
     public static void EmitNativeSlashes(string type, IReadOnlyList<NativeEffectEvent> events, double timeMs,
         List<NativeLineCommand> lines, ref int order)
     {

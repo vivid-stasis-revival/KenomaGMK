@@ -18,14 +18,12 @@ public static class NativeOfflineBehaviorEmitter
     {
         if (callbacks.Count == 0) return [];
         var events = new NativeEffectEvent[callbacks.Count];
-        for (int i = 0; i < callbacks.Count; i++)
-        {
-            var cb = callbacks[i];
-            int order = cb.SourceOrder >= 0 ? cb.SourceOrder : cb.Index;
-            events[i] = new(cb.Name, cb.Time * 1000.0, 0, 0, cb.Value, 1, order);
-        }
+        for (int i=0;i<callbacks.Count;i++) events[i]=ToEffectEvent(callbacks[i]);
         return events;
     }
+
+    public static NativeEffectEvent ToEffectEvent(CustomTimeline.Callback cb) =>
+        new(cb.Name,cb.Time*1000,0,0,cb.Value,1,cb.SourceOrder>=0?cb.SourceOrder:cb.Index);
 
     public static void EmitMaskedStarFieldBehindMask(
         MaskedStarFieldState state,
