@@ -63,7 +63,10 @@ internal static class MpfOfflineRuntimeChecks
                 && Path.GetFileName(projectFiles[2]).Equals("encore.wave.vsmpf", StringComparison.OrdinalIgnoreCase),
                 "FindProjectFiles keeps active overrides and shadowed GLOBAL sources sorted");
 
+            File.WriteAllText(Path.Combine(cmpf, "GLOBAL.bad.vsmpf"), "::Main::\nset_mod_val(\"cover1\", );");
             var chart = new Chart { Proxies = 2 };
+            chart.PerFrame.Add(new(0, 1, "bad"));
+            chart.PerFrame.Add(new(2, 3, "bad"));
             chart.PerFrame.Add(new(0, 3, "wave"));
             chart.PerFrame.Add(new(0, 2, "native_bound"));
             var bpm = new BpmMap(chart, 60, 0);
@@ -83,6 +86,8 @@ internal static class MpfOfflineRuntimeChecks
 
             Check(runtime != null && runtime.HasProxyWrites && runtime.Supports("wave") && !runtime.Supports("native_bound"),
                 "loads script ranges, respects native-bound skip, and tracks proxy writes");
+            Check(chart.Diagnostics.Count(d => d.Error && d.Message.Contains("Invalid MPF bad", StringComparison.Ordinal)) == 1,
+                "one broken script referenced twice reports once without disabling the valid script");
             Near(runtime!.End, 4, "timeline End respected");
             Near(runtime.TryValue("cover1", 1, -1, out double v1) ? v1 : -1, 0.302, "MPF score computation via IMpfSessionHost");
             Check(!runtime.TryValue("cover1", 3.6, -1, out _), "native write at t=3.5 shadows earlier direct MPF write");

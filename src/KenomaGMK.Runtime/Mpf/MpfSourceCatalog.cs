@@ -25,6 +25,7 @@ public static class MpfSourceCatalog
         var files = catalog.Files;
         var scripts = new Dictionary<string, LoadedScript>(StringComparer.Ordinal);
         var ranges = new List<MpfRange>();
+        var invalid = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in perFrame)
         {
             if (isSkipped?.Invoke(source.Function) == true) continue;
@@ -33,6 +34,7 @@ public static class MpfSourceCatalog
                 if (reportMissingScript) diagnostic(dir, "Missing MPF " + source.Function, true);
                 continue;
             }
+            if (invalid.Contains(source.Function)) continue;
             if (!scripts.TryGetValue(source.Function, out var script))
             {
                 try
@@ -46,6 +48,7 @@ public static class MpfSourceCatalog
                 }
                 catch (Exception e) when (!throwOnInvalidOrOversized && (e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException))
                 {
+                    invalid.Add(source.Function);
                     diagnostic(file, "Invalid MPF " + source.Function + ": " + e.Message, true);
                     continue;
                 }
