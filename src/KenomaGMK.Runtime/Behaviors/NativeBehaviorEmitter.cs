@@ -131,7 +131,7 @@ public static class NativeBehaviorEmitter
         double fallingAlpha,
         List<NativeSpriteCommand> sprites,
         List<NativeTextCommand> texts,
-        ref int order)
+        ref int order, bool bodyAbovePrices = false)
     {
         AddSprite(sprites, ref order, "sp_af2024_multi_dialogue", 160, 78, 1, mod("dialogue_size"));
         var table = definition.DialogueTable;
@@ -145,8 +145,12 @@ public static class NativeBehaviorEmitter
         for (int row = 0; row < 5; row++)
             AddText(texts, ref order, "$" + PriceDialogueState.Format(prices[row]), px + offsets[row], 54 + row * 10);
 
-        if (bodyIndex is { } idx && idx >= 0 && idx < table.Count)
-            AddText(texts, ref order, table[idx].Text, 160, 63, alpha: mod("text_alpha"), align: 1, wrapWidth: 248);
+        void Body(ref int drawOrder)
+        {
+            if (bodyIndex is { } idx && idx >= 0 && idx < table.Count)
+                AddText(texts, ref drawOrder, table[idx].Text, 160, 63, alpha: mod("text_alpha"), align: 1, wrapWidth: 248);
+        }
+        if (!bodyAbovePrices) Body(ref order);
 
         if (fallingAlpha > 0 && double.IsFinite(fallingY))
         {
@@ -157,6 +161,7 @@ public static class NativeBehaviorEmitter
                     alpha: fallingAlpha, align: 1, scale: .75);
             }
         }
+        if (bodyAbovePrices) Body(ref order);
     }
 
     public static void EmitSideStarField(
