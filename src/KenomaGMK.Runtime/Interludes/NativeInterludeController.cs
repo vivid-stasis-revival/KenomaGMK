@@ -177,20 +177,32 @@ public static class NativeInterludeEmitter
         List<NativeTextCommand> text)
     {
         if (state == null || state.Resumed) return;
-        rects.Add(new(new(0, 0, 320, 180), 0, 1, GimmickStages.Gui) { DrawOrder = 899000 });
-        if (state.BackgroundSprite is { } bg)
+        AppendScene(state, sprites, rects);
+        var story = NativeStoryState.Sample(state.Sequence, state.Age, _ => true, measureStoryWidth, storyContext);
+        NativeSequenceEmitter.AppendStoryBox(story, measureStoryWidth, sprites, text);
+    }
+
+    /// <summary>Emit background, portraits and tint without the separate story/HUD atlas.</summary>
+    public static void AppendScene(NativeInterludeState state, List<NativeSpriteCommand> sprites,
+        List<NativeRectCommand> rects)
+    {
+        // After resume KG may composite the residual tint on live gameplay without replacing its background.
+        if (!state.Resumed)
         {
-            sprites.Add(new(bg, Vector2.Zero, Vector2.One, 0, 1, 0, 0xFFFFFF, GimmickStages.Gui, 900, 0, false)
-            { StretchToScreen = true, DrawOrder = 899500 });
-        }
-        foreach (var p in state.Portraits)
-        {
-            sprites.Add(new(p.Sprite, new((float)p.X, (float)p.Y), new((float)(p.Scale * (p.Mirror ? -1 : 1)), (float)p.Scale),
-                0, (float)p.Alpha, p.Frame, 0xFFFFFF, GimmickStages.Gui, -2000, 0, false) { DrawOrder = 900000 });
+            rects.Add(new(new(0, 0, 320, 180), 0, 1, GimmickStages.Gui) { DrawOrder = 899000 });
+            if (state.BackgroundSprite is { } bg)
+            {
+                sprites.Add(new(bg, Vector2.Zero, Vector2.One, 0, 1, 0, 0xFFFFFF, GimmickStages.Gui, 900, 0, false)
+                { StretchToScreen = true, DrawOrder = 899500 });
+            }
+            foreach (var p in state.Portraits)
+            {
+                sprites.Add(new(p.Sprite, new((float)p.X, (float)p.Y), new((float)(p.Scale * (p.Mirror ? -1 : 1)), (float)p.Scale),
+                    0, (float)p.Alpha, p.Frame, 0xFFFFFF, GimmickStages.Gui, -2000, 0, false) { DrawOrder = 900000 });
+            }
         }
         if (state.TintAlpha > 0)
             rects.Add(new(new(0, 0, 320, 180), state.TintColorBgr, (float)state.TintAlpha, GimmickStages.Gui) { DrawOrder = 910000 });
-        var story = NativeStoryState.Sample(state.Sequence, state.Age, _ => true, measureStoryWidth, storyContext);
-        NativeSequenceEmitter.AppendStoryBox(story, measureStoryWidth, sprites, text);
+
     }
 }
