@@ -23,7 +23,7 @@ public static class NativeBehaviorEmitter
     public readonly record struct FireworkRocketPose(double X, double EndpointY, double Age);
     public readonly record struct FireworkFragmentPose(double X, double Y, double Direction, double Speed, double Age, int Frame);
     public readonly record struct InverseDustPose(double X, double Y, int Frame);
-    public readonly record struct PlauditeDustPose(double X, double Y, double Alpha, int Frame, double Hue, bool Red, bool Front);
+    public readonly record struct PlauditeDustPose(double X, double Y, double Alpha, int Frame, double Hue, bool Red, bool Front, float? BirthSaturation = null);
     public readonly record struct PictureCubePose(double X, double Y, int Frame);
 
     public static double Clamp01(double value) => Math.Clamp(value, 0, 1);
@@ -566,7 +566,7 @@ public static class NativeBehaviorEmitter
         List<NativeSpriteCommand> sprites,
         List<NativeRectCommand> rects,
         List<NativeLineCommand> lines,
-        ref int order)
+        ref int order, bool emitSlashes = true, bool emitEnding = true)
     {
         double seconds = timeMs / 1000.0;
         double rainbow = Clamp01(mod("rainbow")), invertAlpha = mod("plaudite_sect7bg");
@@ -574,14 +574,14 @@ public static class NativeBehaviorEmitter
         {
             string stage = p.Front ? GimmickStages.AfterJacket : GimmickStages.Background;
             AddSprite(sprites, ref order, "pt_diamonddust", p.X, p.Y, alpha: p.Alpha, frame: p.Frame,
-                colorBgr: p.Red ? 255 : Color.HsvToBgr(p.Hue, rainbow), stage: stage);
+                colorBgr: p.Red ? 255 : Color.HsvToBgr(p.Hue, p.BirthSaturation ?? rainbow), stage: stage);
             AddSprite(sprites, ref order, "pt_invertdiamond", p.X, p.Y, alpha: invertAlpha, frame: p.Frame, stage: stage);
         }
         foreach (var e in events)
         {
             double age = (timeMs - e.TimeMs) / 1000.0;
             if (age < 0) continue;
-            if (e.Name is "plaudite_slash_saturday" or "plaudite_slash_dawn" or "plaudite_slash_neutral" && age < 1)
+            if (emitSlashes && age < 1 && e.Name is ("plaudite_slash_saturday" or "plaudite_slash_dawn" or "plaudite_slash_neutral"))
             {
                 uint seed = unchecked((uint)e.SourceOrder * 65537 + 9127);
                 lines.Add(new(
@@ -594,13 +594,14 @@ public static class NativeBehaviorEmitter
                     e.Name == "plaudite_slash_neutral" ? "alpha" : "inverse-destination-zero")
                 { DrawOrder = ++order });
             }
-            if (e.Name == "plaudite_ending_event" && age < 7)
+            if (emitEnding && e.Name == "plaudite_ending_event" && age < 7)
             {
                 double eased = OutExpo(age / 4), alpha = age < 3 ? 1 : 1 - (age - 3) / 4;
                 AddSprite(sprites, ref order, "sp_plaudite_finalplay1", 114 - 45 * eased, 6 * eased, alpha: alpha, stage: GimmickStages.Gui);
                 AddSprite(sprites, ref order, "sp_plaudite_finalplay2", 114 + 37 * eased, 82 - 5 * eased, alpha: alpha, stage: GimmickStages.Gui);
             }
         }
+        if (!emitEnding) return;
         if (seconds >= endingParticleTimeSeconds)
         {
             AddRect(rects, ref order, 0, 0, 320, 180, 0xFFFFFF, 1, GimmickStages.Scene);

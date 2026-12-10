@@ -184,72 +184,18 @@ public static class NativeOfflineBehaviorEmitter
                     var offset = currentOffset - timeline.ParticleOffset(p.Time);
                     double x = p.X + p.Vx * age * 60 + offset.X;
                     double y = p.Y + p.Vy * age * 60 + offset.Y;
-                    visibleDust.Add(new(x, y, 1 - age / p.Life, p.Frame, p.Hue, colorState.Red, colorState.Front));
+                    visibleDust.Add(new(x, y, 1 - age / p.Life, p.Frame, p.Hue, colorState.Red, colorState.Front, p.Saturation));
                 }
             }
             Collect(timeline.Particles);
             Collect(state.Bursts);
         }
 
-        double rainbow = NativeBehaviorEmitter.Clamp01(timeline.Get("rainbow", time));
-        double invertAlpha = timeline.Get("plaudite_sect7bg", time);
-        foreach (var p in visibleDust)
-        {
-            string stage = p.Front ? GimmickStages.AfterJacket : GimmickStages.Background;
-            NativeBehaviorEmitter.AddSprite(sprites, ref order, "pt_diamonddust", p.X, p.Y, alpha: p.Alpha, frame: p.Frame,
-                colorBgr: p.Red ? 255 : Color.HsvToBgr(p.Hue, rainbow), stage: stage);
-            NativeBehaviorEmitter.AddSprite(sprites, ref order, "pt_invertdiamond", p.X, p.Y, alpha: invertAlpha, frame: p.Frame, stage: stage);
-        }
-
-        if (emitSlashes)
-        {
-            foreach (var e in events)
-            {
-                double age = time - e.TimeMs / 1000.0;
-                if (age < 0 || age >= 1) continue;
-                if (e.Name is "plaudite_slash_saturday" or "plaudite_slash_dawn" or "plaudite_slash_neutral")
-                {
-                    uint seed = unchecked((uint)e.SourceOrder * 65537 + 9127);
-                    lines.Add(new(
-                        new(-6, (float)(ParticleMotion.Hash(seed) * 180)),
-                        new(326, (float)(ParticleMotion.Hash(seed + 1) * 180)),
-                        (float)(12 * Math.Pow(1 - age, 2)),
-                        e.Name == "plaudite_slash_saturday" ? 14418175u : e.Name == "plaudite_slash_dawn" ? 16711731u : 0,
-                        1,
-                        e.Name == "plaudite_slash_neutral" ? GimmickStages.AfterJacket : GimmickStages.Background,
-                        e.Name == "plaudite_slash_neutral" ? "alpha" : "inverse-destination-zero")
-                    { DrawOrder = ++order });
-                }
-            }
-        }
-
-        if (emitEnding)
-        {
-            foreach (var e in events)
-            {
-                double age = time - e.TimeMs / 1000.0;
-                if (e.Name != "plaudite_ending_event" || age < 0 || age >= 7) continue;
-                double eased = NativeBehaviorEmitter.OutExpo(age / 4), alpha = age < 3 ? 1 : 1 - (age - 3) / 4;
-                NativeBehaviorEmitter.AddSprite(sprites, ref order, "sp_plaudite_finalplay1", 114 - 45 * eased, 6 * eased, alpha: alpha, stage: GimmickStages.Gui);
-                NativeBehaviorEmitter.AddSprite(sprites, ref order, "sp_plaudite_finalplay2", 114 + 37 * eased, 82 - 5 * eased, alpha: alpha, stage: GimmickStages.Gui);
-            }
-            if (time >= state.EndingTime)
-            {
-                NativeBehaviorEmitter.AddRect(rects, ref order, 0, 0, 320, 180, 0xFFFFFF, 1, GimmickStages.Scene);
-                double age = time - state.EndingTime;
-                if (age < 2)
-                    lines.Add(new(new(-8, 109), new(328, 65), (float)(12 * Math.Pow(1 - age / 2, 2)), 0, 1, GimmickStages.Scene)
-                    { DrawOrder = ++order });
-            }
-            double transition = Math.Max(behavior?.Number("transitionTime", 0) ?? 0, timeline.SequenceTriggerTime("setup_co_end")) + 1;
-            if (time >= transition)
-            {
-                double age = NativeBehaviorEmitter.Clamp01(time - transition);
-                NativeBehaviorEmitter.AddSprite(sprites, ref order, "sp_transition_diamond", 160, 90,
-                    1 + 319 * (1 - Math.Pow(1 - age, 2)), 1 + 179 * (1 - Math.Pow(1 - age, 2)),
-                    stage: GimmickStages.Cover, angle: 360 * NativeBehaviorEmitter.OutExpo(age));
-            }
-        }
+        double transition = emitEnding
+            ? Math.Max(behavior?.Number("transitionTime", 0) ?? 0, timeline.SequenceTriggerTime("setup_co_end"))
+            : double.PositiveInfinity;
+        NativeBehaviorEmitter.EmitJacketParticles(behavior, visibleDust, events, time * 1000, state.EndingTime,
+            transition, name => timeline.Get(name, time), sprites, rects, lines, ref order, emitSlashes, emitEnding);
     }
 
     public static void EmitSpriteDialogueForeground(
