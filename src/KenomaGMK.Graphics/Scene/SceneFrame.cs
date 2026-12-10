@@ -372,7 +372,22 @@ public sealed record NativeFireworkBatch(uint Rgb, IReadOnlyList<NativeSpriteCom
 /// <summary>独立房间层的深度、平铺方式、位移和可选滤镜。</summary>
 public sealed record NativeRoomLayerFrame(string Name, string? Sprite, int Depth, Vector2 Offset,
     float Alpha, int Frame, uint ColorBgr, bool Stretch, bool TileHorizontal, bool TileVertical,
-    bool FilterOnly, NativeShaderPass? Effect);
+    bool FilterOnly, NativeShaderPass? Effect)
+{
+    public RoomFilterBand FilterBand {get;init;}
+}
+
+public enum RoomFilterBand { ByDepth, BackdropAfterJacket, AfterChecker }
+
+public static class RoomFilterOrder
+{
+    public static RoomFilterBand Band(string name,int depth) => depth<0 ? RoomFilterBand.ByDepth : name switch
+    {
+        "Effect_1" or "glow" => RoomFilterBand.BackdropAfterJacket,
+        "FX_zoom" => RoomFilterBand.AfterChecker,
+        _ => RoomFilterBand.ByDepth
+    };
+}
 
 /// <summary>变换后的自定义图片帧。File 由宿主资源提供者解析。</summary>
 public sealed record NativeCustomImage(string File, int Width, int Height, int Frames, int Frame,

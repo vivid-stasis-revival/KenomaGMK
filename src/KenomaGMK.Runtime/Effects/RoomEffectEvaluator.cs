@@ -114,7 +114,7 @@ public static class RoomEffectEvaluator
                 terminal = pass;
                 continue;
             }
-            output.Add(new(layer.Name, null, layer.Depth, Vector2.Zero, 1, 0, 0xFFFFFF, false, false, false, true, pass));
+            output.Add(new(layer.Name, null, layer.Depth, Vector2.Zero, 1, 0, 0xFFFFFF, false, false, false, true, pass){FilterBand=RoomFilterOrder.Band(layer.Name,layer.Depth)});
         }
         return true;
     }
