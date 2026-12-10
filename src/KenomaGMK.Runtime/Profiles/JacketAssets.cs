@@ -14,25 +14,10 @@ public sealed partial class JacketAssets
     /// <summary>从 Catalog/jackets.json 或内嵌资源读取曲绘目录表，外置存在时优先。</summary>
     public static string[] LoadCatalog(string key, string? assetsRoot = null)
     {
-        string? path = null;
-        if (!string.IsNullOrEmpty(assetsRoot))
-        {
-            try { path = ResourcePaths.ContainedFile(assetsRoot, "Catalog/jackets.json"); }
-            catch (FileNotFoundException) { path = null; }
-        }
-        Dictionary<string, string[]> catalogs;
-        if (path != null)
-        {
-            catalogs = KenomaJson.Deserialize<Dictionary<string, string[]>>(ResourcePaths.ReadText(path))
-                ?? throw new InvalidDataException("Empty catalog: " + path);
-        }
-        else
-        {
-            using Stream stream = typeof(JacketAssets).Assembly.GetManifestResourceStream("KenomaGMK.JacketCatalog.json")
-                ?? throw new InvalidDataException("Missing embedded catalog: KenomaGMK.JacketCatalog.json");
-            catalogs = KenomaJson.Deserialize<Dictionary<string, string[]>>(stream)
-                ?? throw new InvalidDataException("Empty embedded catalog: KenomaGMK.JacketCatalog.json");
-        }
+        string json = HostCatalogSource.Read("jackets.json",assetsRoot)
+            ?? throw new InvalidDataException("Missing host jacket catalog: "+key);
+        var catalogs = KenomaJson.Deserialize<Dictionary<string,string[]>>(json)
+            ?? throw new InvalidDataException("Empty host jacket catalog.");
         return catalogs.TryGetValue(key, out var names) && names != null && names.Length <= 4096
             ? names : throw new InvalidDataException("Missing or invalid jacket catalog: " + key);
     }

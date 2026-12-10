@@ -32,6 +32,13 @@ internal static class CatalogProfileChecks
         var dir = Directory.CreateTempSubdirectory("kenoma-rt-catalog-");
         try
         {
+            // Supply only the fixture fields needed for these tests. Never embed the private pack in Runtime.
+            HostCatalogSource.Register(name => name switch
+            {
+                "room-associations.json" => """{"presets":{"acta est fabula, plaudite":"plaudite"}}""",
+                "legacy-per-frame-bindings.json" => """{"aberControl":{"abx":{"constant":2}}}""",
+                _ => null
+            });
             CheckCompactRequiredSpritesAndCycles();
             CheckCatalogPriority(dir.FullName);
             CheckGameFxCatalogAndAssociations(dir.FullName);
@@ -41,6 +48,7 @@ internal static class CatalogProfileChecks
         }
         finally
         {
+            HostCatalogSource.Register(null);
             GimmickCatalog.RegisterBuiltInCatalogJson("[]");
             GameFxProfile.RegisterBuiltInCatalogJson("[]");
             dir.Delete(true);

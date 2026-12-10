@@ -11,29 +11,11 @@ public static class RoomAssociations
         public string[] Unassociated { get; set; } = [];
     }
 
-    static readonly Lazy<Catalog> DefaultData = new(() => Read(null));
-
     static Catalog Read(string? assetsRoot)
     {
-        string? path = null;
-        if (!string.IsNullOrEmpty(assetsRoot))
-        {
-            try { path = ResourcePaths.ContainedFile(assetsRoot, "Catalog/room-associations.json"); }
-            catch (FileNotFoundException) { path = null; }
-        }
-        Catalog catalog;
-        if (path != null)
-        {
-            catalog = KenomaJson.Deserialize<Catalog>(ResourcePaths.ReadText(path))
-                ?? throw new InvalidDataException("Empty catalog: " + path);
-        }
-        else
-        {
-            using Stream stream = typeof(RoomAssociations).Assembly.GetManifestResourceStream("KenomaGMK.RoomAssociations.json")
-                ?? throw new InvalidDataException("Missing embedded catalog: KenomaGMK.RoomAssociations.json");
-            catalog = KenomaJson.Deserialize<Catalog>(stream)
-                ?? throw new InvalidDataException("Empty embedded catalog: KenomaGMK.RoomAssociations.json");
-        }
+        // Without a host song mapping the default room is gameplay; explicit room presets remain available.
+        if (HostCatalogSource.Read("room-associations.json", assetsRoot) is not { } json) return new();
+        var catalog = KenomaJson.Deserialize<Catalog>(json) ?? throw new InvalidDataException("Empty room associations.");
         if (catalog.Presets == null || catalog.Unassociated == null || catalog.Presets.Count > 4096 ||
             catalog.Unassociated.Length > 4096 ||
             catalog.Presets.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)))
@@ -42,8 +24,8 @@ public static class RoomAssociations
     }
 
     public static string PresetFor(string songName, string? assetsRoot = null) =>
-        (assetsRoot == null ? DefaultData.Value : Read(assetsRoot)).Presets.GetValueOrDefault(songName, "gameplay");
+        Read(assetsRoot).Presets.GetValueOrDefault(songName, "gameplay");
 
     public static bool IsUnassociated(string songName, string? assetsRoot = null) =>
-        (assetsRoot == null ? DefaultData.Value : Read(assetsRoot)).Unassociated.Contains(songName, StringComparer.Ordinal);
+        Read(assetsRoot).Unassociated.Contains(songName, StringComparer.Ordinal);
 }
