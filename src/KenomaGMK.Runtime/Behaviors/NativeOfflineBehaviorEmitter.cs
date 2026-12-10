@@ -36,7 +36,6 @@ public static class NativeOfflineBehaviorEmitter
         List<NativeRectCommand> rects)
     {
         double qTime = Math.Floor(Math.Max(0, time) * 60 + 1e-8) / 60.0;
-        int nowTick = Math.Max(0, (int)Math.Floor(qTime * 60 + 1e-8));
         var checker = state.CheckerAt(qTime);
         int order = 10000;
         double checkerAlpha = timeline.Get("lasthours_checker_alpha", qTime);
@@ -48,6 +47,13 @@ public static class NativeOfflineBehaviorEmitter
                         NativeBehaviorEmitter.AddRect(rects, ref order, x * 8, y * 8, 8, 8, 255, checkerAlpha, GimmickStages.BehindMask);
         }
 
+        EmitCenterRects(state, definition, qTime, sprites, ref order);
+    }
+
+    public static void EmitCenterRects(MaskedStarFieldState state,GimmickDefinition? definition,double qTime,
+        List<NativeSpriteCommand> sprites,ref int order)
+    {
+        int nowTick = Math.Max(0, (int)Math.Floor(qTime * 60 + 1e-8));
         int firstRect = MaskedStarFieldState.FirstBornAtOrAfter(state.CenterRects, nowTick - 60, static r => r.Birth);
         var specs = definition?.Sprites;
         for (int i = firstRect; i < state.CenterRects.Count; i++)

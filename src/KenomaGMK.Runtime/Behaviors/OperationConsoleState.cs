@@ -55,6 +55,9 @@ public static class OperationConsoleState
             .ToArray();
 
     public static IReadOnlyList<Command> Commands(OperationConsoleDefinition definition, GimmickTimeline timeline, double time)
+        => Commands(definition,ActiveCommandIndices(timeline,time));
+
+    public static IReadOnlyList<int> ActiveCommandIndices(GimmickTimeline timeline,double time)
     {
         var active = new List<int>();
         int current = 0;
@@ -63,6 +66,6 @@ public static class OperationConsoleState
             if (e.Name == "sm_killcommand") active.Clear();
             if (e.Name == "sm_pushcommand") active.Add(current++);
         }
-        return Commands(definition, active);
+        return active;
     }
 }

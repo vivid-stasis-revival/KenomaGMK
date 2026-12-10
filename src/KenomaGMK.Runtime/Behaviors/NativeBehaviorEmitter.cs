@@ -177,6 +177,14 @@ public static class NativeBehaviorEmitter
         List<NativeRectCommand> rects,
         ref int order)
     {
+        EmitSideBackground(definition,sgBgAlpha,checkerOffset,checkerSpriteHeight,sprites,ref order);
+        EmitSideStars(stars,hasProxies,sprites,ref order);
+        EmitEndBlip(endBlipBirth, seconds, sprites, rects, ref order);
+    }
+
+    public static void EmitSideBackground(GimmickDefinition? definition,double sgBgAlpha,double checkerOffset,double checkerSpriteHeight,
+        List<NativeSpriteCommand> sprites,ref int order)
+    {
         AddBox(sprites, definition?.Sprites, ref order, "sp_stargazers_bg", 0, 0, 320, 180,
             sgBgAlpha * .5, stage: GimmickStages.AfterJacket);
         double checkerHeight = checkerSpriteHeight > 0 ? checkerSpriteHeight : 180;
@@ -184,6 +192,10 @@ public static class NativeBehaviorEmitter
         for (; cy < 180; cy += checkerHeight)
             AddSprite(sprites, ref order, "sp_stargazers_checkers", 0, cy, stage: GimmickStages.AfterJacket);
 
+    }
+
+    public static void EmitSideStars(IEnumerable<SideStarFieldState.Pose> stars,bool hasProxies,List<NativeSpriteCommand> sprites,ref int order)
+    {
         foreach (var p in stars)
         {
             if (p.FromSpawner && hasProxies) continue;
@@ -191,7 +203,6 @@ public static class NativeBehaviorEmitter
                 colorBgr: Color.HsvToBgr(p.Hue, 128d / 255),
                 stage: p.FromSpawner ? GimmickStages.EarlyGui : GimmickStages.Gui, angle: p.Angle);
         }
-        EmitEndBlip(endBlipBirth, seconds, sprites, rects, ref order);
     }
 
     public static void EmitCustomStars(IEnumerable<CustomStarTimeline.Pose> stars, List<NativeSpriteCommand> sprites, ref int order)
@@ -301,6 +312,15 @@ public static class NativeBehaviorEmitter
         List<NativeTextCommand> texts,
         ref int order)
     {
+        EmitConsoleScene(definition,behavior,mod,activeCommandIndices,events,timeMs,sprites,texts,ref order);
+        EmitConsoleBackdrop(behavior,events,timeMs,sprites,ref order);
+        if (emitHoldOverlay) EmitConsoleHold(events,timeMs,mod,sprites,ref order);
+    }
+
+    public static void EmitConsoleScene(GimmickDefinition? definition,GimmickBehaviorDefinition behavior,Func<string,double> mod,
+        IReadOnlyList<int> activeCommandIndices,IReadOnlyList<NativeEffectEvent> events,double timeMs,
+        List<NativeSpriteCommand> sprites,List<NativeTextCommand> texts,ref int order)
+    {
         var data = definition?.Console;
         if (data == null) return;
         int bar = (int)mod("sm_bar_show") - 1;
@@ -323,22 +343,7 @@ public static class NativeBehaviorEmitter
             foreach (var cmd in OperationConsoleState.Commands(data, activeCommandIndices))
                 AddText(texts, ref order, cmd.Text, 3, cmd.Y, 0x00FF00, 1, 0, font, 1, GimmickStages.Scene);
 
-            bool story1 = OperationConsoleState.HasEvent(events, timeMs, "storycheck1");
-            bool story2 = OperationConsoleState.HasEvent(events, timeMs, "storycheck2");
-            if (story1 && !story2)
-                AddSprite(sprites, ref order, "bg_placeholder", 0, 0, stage: GimmickStages.BeforeNotes);
         }
-
-        if (emitHoldOverlay)
-        {
-            bool destroyed = OperationConsoleState.HasEvent(events, timeMs, "storycheck1");
-            bool restored = OperationConsoleState.HasEvent(events, timeMs, "storycheck2");
-            if (!destroyed)
-                AddSprite(sprites, ref order, "sp_holdnote_overlay_stopmotion", 0, 0, stage: GimmickStages.BeforeNotes);
-            else if (restored)
-                AddSprite(sprites, ref order, "sp_holdnote_overlay", 0, 0, alpha: mod("holdoverlayalpha"), stage: GimmickStages.BeforeNotes);
-        }
-
         if (behavior.Flag("grave"))
         {
             foreach (var e in events)
@@ -348,6 +353,23 @@ public static class NativeBehaviorEmitter
                 AddSprite(sprites, ref order, "sp_self_grave", 0, 90, .25, .25 * scale);
             }
         }
+    }
+
+    public static void EmitConsoleBackdrop(GimmickBehaviorDefinition behavior,IReadOnlyList<NativeEffectEvent> events,double timeMs,
+        List<NativeSpriteCommand> sprites,ref int order)
+    {
+        if (behavior.Flag("commands") && OperationConsoleState.HasEvent(events,timeMs,"storycheck1") &&
+            !OperationConsoleState.HasEvent(events,timeMs,"storycheck2"))
+            AddSprite(sprites,ref order,"bg_placeholder",0,0,stage:GimmickStages.BeforeNotes);
+    }
+
+    public static void EmitConsoleHold(IReadOnlyList<NativeEffectEvent> events,double timeMs,Func<string,double> mod,
+        List<NativeSpriteCommand> sprites,ref int order)
+    {
+        if (!OperationConsoleState.HasEvent(events,timeMs,"storycheck1"))
+            AddSprite(sprites,ref order,"sp_holdnote_overlay_stopmotion",0,0,stage:GimmickStages.BeforeNotes);
+        else if (OperationConsoleState.HasEvent(events,timeMs,"storycheck2"))
+            AddSprite(sprites,ref order,"sp_holdnote_overlay",0,0,alpha:mod("holdoverlayalpha"),stage:GimmickStages.BeforeNotes);
     }
 
     public static void EmitMaskedStarField(
