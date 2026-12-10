@@ -118,6 +118,19 @@ SurfaceChecks.Run();
     if(Array.Find(ops,x=>x.Pass==Pipeline.FramePass.LateProxy).Input!=Pipeline.FrameImage.ProxySnapshot ||
         Array.Find(ops,x=>x.Pass==Pipeline.FramePass.GuiComposite).Input!=Pipeline.FrameImage.ApplicationSnapshot)
         throw new Exception("A snapshot consumer was rebound to current output.");
+    // Distinct symbolic images expose accidental source reuse even if the pass list is correct.
+    var result = Pipeline.ExecuteFrame(frame, "scene", new Pipeline.FrameOperations<string>
+    {
+        BackgroundFilters = x => x + "/bg", RoomFilters = x => x + "/room",
+        Quantize = (x, _) => x + "/quant", Geometry = (_, _) => true,
+        Capture = (x, slot) => x + "/" + slot, WritableWorld = x => x + "/written",
+        Proxy = (x, late) => late && x == "scene/bg/room/quant/UnfilteredProxySource" ? "proxy" : throw new Exception("proxy input: " + x),
+        ObjectShader = (x, _) => x + "/fx", Present = x => x + "/present",
+        Composite = (current, source, kind, afterGui) =>
+            current == "proxy/fx/present" && source == "scene/bg/room/quant/written/CompositeApplication" &&
+            kind == Pipeline.FrameImage.ApplicationSnapshot && afterGui ? "composited" : throw new Exception("composite input")
+    });
+    if (result != "composited") throw new Exception("Incorrect surviving image");
     var probe=Pipeline.CompileFrame(frame with{InspectApplication=true},storage);
     if(probe[^1].Pass!=Pipeline.FramePass.PresentWorld)throw new Exception("Inspection captured GUI content.");
     Console.WriteLine("RenderPipeline: complete frame order, snapshot fork, final HUD and inspection boundaries passed.");
