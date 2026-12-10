@@ -36,6 +36,20 @@ internal static class NoteGeometryChecks
         var depth=LayerRange.FromDescendingDepth(int.MinValue,300);
         Check(depth.Includes(-300)&&!depth.Includes(-301)&&!depth.Includes(-(double)int.MinValue),
             "深度边界及取负溢出");
+        // Track a single crossing pixel: a line between notes and feedback cannot cover an opaque hit,
+        // while a genuinely higher-priority decoration is still allowed to cover it.
+        static (int pixel,int visits) Crossing(double priority)
+        {
+            int pixel=0, visits=0;
+            PlayfieldLayerBands.Draw(layer=>{
+                if(layer==PlayfieldLayerBands.Layer.Rails) pixel=0xFFFFFF;
+                if(layer==PlayfieldLayerBands.Layer.Notes) pixel=0xAAAAFF;
+                if(layer==PlayfieldLayerBands.Layer.HitFeedback) pixel=0xFFFF00;
+            },(low,high)=>{if(new LayerRange(low,high).Includes(priority)) {pixel=0xFFFFFF;visits++;}});
+            return (pixel,visits);
+        }
+        Check(Crossing(360)==(0xFFFF00,1) && Crossing(374.999)==(0xFFFF00,1) &&
+            Crossing(375)==(0xFFFFFF,1) && Crossing(390)==(0xFFFFFF,1),"6222 命中反馈深度及半开区间");
         var quad=ImageQuad.Transform(Matrix3x2.CreateScale(4,8)*Matrix3x2.CreateTranslation(10,20));
         Check(quad.TopLeft==new Vector2(8,16)&&quad.BottomRight==new Vector2(12,24)&&
             quad.BottomLeft==new Vector2(8,24)&&quad.TopRight==new Vector2(12,16),"VSP 归一化四角");

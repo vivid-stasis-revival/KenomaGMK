@@ -22,10 +22,12 @@ public static class PlayfieldLayerBands
     public const double BeforeSubtitlesMaxPriority = 10;
     public const double BeforeCheckerMaxPriority = 50;
     public const double BeforeNotesMaxPriority = 350;
+    // 6222 handle_judgement_normal/wide create both the outline and its particles at depth -375.
+    public const double BeforeHitFeedbackMaxPriority = 375;
     public const double BeforeCoversMaxPriority = 400;
     public const double BeforeHudMaxPriority = 1000;
 
-    public enum Layer { Rails, AfterRails, FixedJudgment, HoldOverlay, BeforeNotes, Subtitles, Checker, Notes, Covers }
+    public enum Layer { Rails, AfterRails, FixedJudgment, HoldOverlay, BeforeNotes, Subtitles, Checker, Notes, Covers, HitFeedback }
 
     /// <summary>Execute the depth bands of the playable field, not the final GUI. Each host
     /// resolves its own images, input feedback and working target; neither orders these bands.</summary>
@@ -44,7 +46,9 @@ public static class PlayfieldLayerBands
         draw(Layer.Checker);
         images(BeforeCheckerMaxPriority,BeforeNotesMaxPriority);
         draw(Layer.Notes);
-        images(BeforeNotesMaxPriority,BeforeCoversMaxPriority);
+        images(BeforeNotesMaxPriority,BeforeHitFeedbackMaxPriority);
+        draw(Layer.HitFeedback);
+        images(BeforeHitFeedbackMaxPriority,BeforeCoversMaxPriority);
         draw(Layer.Covers);
         images(BeforeCoversMaxPriority,BeforeHudMaxPriority);
     }
