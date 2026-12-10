@@ -45,6 +45,21 @@ public static class RoomEffectEvaluator
             mode.LinearSamplers,
             mode.ClampSamplers);
 
+    /// <summary>Evaluate uniforms with one source color convention. The recolor script passes
+    /// GameMaker color_get_* byte components, not normalized shader vertex tint channels.</summary>
+    public static RoomMaterial EvaluateLayer(GameFxProfile.Layer layer, double seconds, bool customObject,
+        bool nonBaseEffects, bool nativeColors, bool useRecolorTint, Func<string,double> readMod)
+    {
+        Vector4? tint = null;
+        if (layer.Name == "FX_red" && (customObject || useRecolorTint))
+        {
+            var c = Color.Hsv((float)readMod("curcolor") / 255, 1);
+            tint = new(c.R * 255, c.G * 255, c.B * 255, c.A);
+        }
+        return RoomMaterial.Evaluate(layer, seconds, new(customObject, nonBaseEffects, nativeColors, tint),
+            (name, fallback) => { double value=readMod(name); return double.IsFinite(value)?value:fallback; });
+    }
+
     /// <summary>根据房间 FX 目录求值内置房间层与终止 Posterize pass；返回是否找到对应房间配置。</summary>
     public static bool AppendRoomEffects(
         List<NativeRoomLayerFrame> output,
@@ -68,7 +83,7 @@ public static class RoomEffectEvaluator
         if (!resolved || profile == null) return false;
 
         double seconds = timeMs / 1000.0;
-        bool nativeColors = definition?.UseNativeColorControls ?? definition != null;
+        bool nativeColors = definition?.UseNativeColorControls ?? definition?.CompleteObject == true;
         foreach (var layer in profile.Layers.OrderByDescending(l => l.Depth))
         {
             if (!includeSequenceEffects && definition?.Sequence is { } sequence
@@ -82,16 +97,8 @@ public static class RoomEffectEvaluator
                 layer.VisibilityMod, customObject, true, nativeColors, false, readMod, tolerance: 0);
             if (!active) continue;
 
-            Vector4? tint = null;
-            if (layer.Name == "FX_red" && (customObject || definition?.UseRecolorTint == true))
-            {
-                var c = Color.Hsv((float)(readMod("curcolor") / 255.0), 1f);
-                tint = new(c.R, c.G, c.B, 1f);
-            }
-
-            var material = RoomMaterial.Evaluate(layer, seconds,
-                new(customObject, true, nativeColors, tint),
-                (name, fallback) => double.IsFinite(readMod(name)) ? readMod(name) : fallback);
+            var material = EvaluateLayer(layer, seconds, customObject, true, nativeColors,
+                definition?.UseRecolorTint == true, readMod);
             PopulateNoiseSamplerMetadata(material.Uniforms, material.Samplers);
             var pass = new NativeShaderPass(
                 material.Shader,

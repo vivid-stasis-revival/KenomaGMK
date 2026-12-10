@@ -98,6 +98,14 @@ internal static class UnifiedEmitterChecks
         if (RoomLayerGeometry.Tiles(sampledRoom with { Offset = new(400, 0), TileHorizontal = false }, 16, 16).Any())
             throw new Exception("Fully clipped room sprite was emitted");
 
+        var redLayer = new GameFxProfile.Layer { Name="FX_red", Filter="_filter_colourise" };
+        redLayer.Parameters["g_Intensity"] = System.Text.Json.JsonSerializer.SerializeToElement(.8);
+        double RedTrack(string name) => name switch { "fx_red_intensity" => .2, _ => 0 };
+        var nativeRed=RoomEffectEvaluator.EvaluateLayer(redLayer,1,false,true,true,true,RedTrack);
+        var customRed=RoomEffectEvaluator.EvaluateLayer(redLayer,1,true,true,false,false,RedTrack);
+        if(nativeRed.Uniforms["g_Intensity"][0]!=.8 || customRed.Uniforms["g_Intensity"][0]!=.2 ||
+            nativeRed.Uniforms["g_TintCol"][0]!=255 || customRed.Uniforms["g_TintCol"][0]!=255)
+            throw new Exception("Source tint units or native room intensity overridden by custom controls");
         // 4. Stepped engine + NativeSteppedBehaviors smoke checks across key behaviors
         var stepped = new GimmickSteppedEngine(null, [new TestBpm(0, 0, 120)], 0, 2, "OPENING", def);
         stepped.Events.Add(new("lwtext", 100, 0, 0, 2, 1, 0));
