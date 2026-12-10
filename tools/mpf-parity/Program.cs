@@ -11,7 +11,11 @@ bool sampleImages = args.Contains("--images");
 bool sampleTimeline = args.Contains("--timeline");
 foreach (string path in args.Skip(1).Where(path => path is not ("--images" or "--timeline")))
 {
+#if MERGED
+    var chart = TextChartReader.Load(path);
+#else
     var chart = Path.GetExtension(path).Equals(".vsb",StringComparison.OrdinalIgnoreCase) ? VsbChartReader.Load(path) : TextChartReader.Load(path);
+#endif
     var game = new RhythmSession(chart, 120);
     var custom = new CustomGimmickPlayback(game, 5, 0);
     var diagnostics = new List<string>();

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <KGOutput Condition="'$(KGOutput)'==''">$(MSBuildThisFileDirectory)../../../KuroakiGimmick-v0.1.1/bin/Release/net10.0</KGOutput>
+    <NvsOutput Condition="'$(NvsOutput)'==''">$(MSBuildThisFileDirectory)../../../ReVS/src/NullifiedVS/bin/Release/net10.0</NvsOutput>
+  </PropertyGroup>
+  <!-- This verification executable consumes actual built hosts, not copies of their source. No host dependency in the engine. -->
+  <ItemGroup>
+    <Reference Include="KuroakiGimmick" HintPath="$(KGOutput)/KuroakiGimmick.dll" />
+    <Reference Include="NullifiedVS" HintPath="$(NvsOutput)/NullifiedVS.dll" />
+    <Reference Include="KenomaGMK.Core" HintPath="$(KGOutput)/KenomaGMK.Core.dll" />
+    <Reference Include="KenomaGMK.Runtime" HintPath="$(KGOutput)/KenomaGMK.Runtime.dll" />
+    <Reference Include="KenomaGMK.Graphics" HintPath="$(KGOutput)/KenomaGMK.Graphics.dll" />
+    <Reference Include="KenomaGMK.Native" HintPath="$(KGOutput)/KenomaGMK.Native.dll" />
+  </ItemGroup>
+</Project>

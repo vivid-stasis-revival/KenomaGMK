@@ -27,9 +27,12 @@ def capture(host, temporary, original):
     items = ET.SubElement(project, "ItemGroup")
     for name in ("Gameplay", "RhythmRendering"):
         ET.SubElement(items, "Compile", Include=str(host.resolve() / "src/NullifiedVS" / name / "**/*.cs"))
-    imports = ET.parse(host / "tests/GameplayChecks/GameplayChecks.csproj").getroot().findall("Import")
-    for entry in imports:
-        ET.SubElement(project, "Import", Project=str((host / "tests/GameplayChecks" / entry.attrib["Project"]).resolve()))
+    old_project = host / "tests/GameplayChecks/GameplayChecks.csproj"
+    if old_project.exists():
+        for entry in ET.parse(old_project).getroot().findall("Import"):
+            ET.SubElement(project, "Import", Project=str((old_project.parent / entry.attrib["Project"]).resolve()))
+    else:
+        ET.SubElement(project, "Import", Project=str((host / "integrations/KuroakiRuntime.props").resolve()))
     ET.ElementTree(project).write(temporary / "Capture.csproj", encoding="utf-8")
     shutil.copyfile(Path(__file__).with_name("Program.cs"), temporary / "Program.cs")
     env = {**os.environ, "KG_RUST_ENGINE": "off", "MSBUILDDISABLENODEREUSE": "1"}
