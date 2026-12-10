@@ -198,7 +198,7 @@ public static class NativeInterludeEmitter
             foreach (var p in state.Portraits)
             {
                 sprites.Add(new(p.Sprite, new((float)p.X, (float)p.Y), new((float)(p.Scale * (p.Mirror ? -1 : 1)), (float)p.Scale),
-                    0, (float)p.Alpha, p.Frame, 0xFFFFFF, GimmickStages.Gui, -2000, 0, false) { DrawOrder = 900000 });
+                    0, (float)p.Alpha, p.Frame, 0xFFFFFF, GimmickStages.Gui, -2000, 0, false) { DrawOrder = 900000, LinearSampling=true });
             }
         }
         if (state.TintAlpha > 0)

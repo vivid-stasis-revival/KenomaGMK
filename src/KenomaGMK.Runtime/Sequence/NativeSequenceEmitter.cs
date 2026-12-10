@@ -110,7 +110,7 @@ public static class NativeSequenceEmitter
                     b = new(326, (float)(ParticleMotion.Hash(seed + 2) * 180));
                 }
                 lines.Add(new(a, b, width, color, 1,
-                    sequence.SlashesBeforeJacket ? Definitions.GimmickStages.BeforeRails : Definitions.GimmickStages.BeforePlayfield,
+                    sequence.SlashesBeforeJacket ? Definitions.GimmickStages.BeforeJacket : Definitions.GimmickStages.BeforePlayfield,
                     "inverse-destination-zero"));
             }
         }
@@ -177,7 +177,7 @@ public static class NativeSequenceEmitter
         {
             sprites.Add(new(p.Sprite, new((float)p.X, (float)p.Y), new((float)(p.Scale * (p.Mirror ? -1 : 1)), (float)p.Scale),
                 0, (float)p.Alpha, p.Frame, 0xFFFFFF, Definitions.GimmickStages.Gui, -2000, 0, false)
-            { DrawOrder = 900000 });
+            { DrawOrder = 900000, LinearSampling=true });
         }
         double tint = scene.TintAt(seconds);
         if (tint > 0)

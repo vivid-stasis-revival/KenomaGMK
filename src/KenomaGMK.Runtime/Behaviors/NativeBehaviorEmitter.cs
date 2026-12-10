@@ -592,9 +592,11 @@ public static class NativeBehaviorEmitter
             if (definition?.Sprites.TryGetValue(sprite, out var spec) == true && spec.EffectiveFrameCount > 0)
                 index = (index % spec.EffectiveFrameCount + spec.EffectiveFrameCount) % spec.EffectiveFrameCount;
         }
+        int before=sprites.Count;
         AddBox(sprites, definition?.Sprites, ref order, sprite,
             behavior.Number("x", 0), behavior.Number("y", 0), behavior.Number("width", 320), behavior.Number("height", 180),
             frame: index, stage: GimmickStages.Multiply);
+        if(sprites.Count!=before) sprites[^1]=sprites[^1] with { LinearSampling=behavior.Flag("linear",true) };
     }
 
     public static void EmitJacketParticles(

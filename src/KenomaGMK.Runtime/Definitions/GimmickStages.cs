@@ -8,6 +8,7 @@ public static class GimmickStages
     public const string SceneInvert = "scene-invert";
     public const string Mask = "mask";
     public const string MaskInvert = "mask-invert";
+    public const string BeforeJacket = "before-jacket";
     public const string Multiply = "multiply";
     public const string AfterJacket = "after-jacket";
     public const string BeforeRails = "before-rails";

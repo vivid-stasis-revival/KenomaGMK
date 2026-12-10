@@ -350,6 +350,7 @@ public sealed record NativeShaderPass(string Shader, IReadOnlyDictionary<string,
 public sealed record NativeSpriteCommand(string Sprite, Vector2 Position, Vector2 Scale,
     float Angle, float Alpha, int Frame, uint ColorBgr, string Stage, int Depth, int SortOrder, bool NotesOnly)
 {
+    public bool LinearSampling { get; init; }
     /// <summary>该精灵的局部滤镜。</summary>
     public NativeShaderPass? Effect { get; init; }
     /// <summary>按全屏尺寸伸缩图像。</summary>
