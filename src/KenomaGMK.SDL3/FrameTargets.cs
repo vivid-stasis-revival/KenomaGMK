@@ -33,6 +33,33 @@ public sealed class FrameTargets<T> : IDisposable
         ? Acquire(image,extent)
         : throw new ArgumentException("Frame-domain attachment must use its declared grid.",nameof(image));
 
+    public delegate bool LayerFilter(T source, T destination, out T sample);
+
+    /// <summary>Accumulate one isolated layer on a fresh transparent surface, optionally run
+    /// its material, then blend the resulting image into the existing world exactly once.
+    /// Firework masks have a fixed logical grid; filtered room layers use the application grid.</summary>
+    public bool ExecuteLayer(RenderPipeline.Attachment sourceSlot, T world, Action<T> drawCleared,
+        Action<T,T> composite, LayerFilter? filter = null)
+    {
+        if (sourceSlot != (filter == null ? RenderPipeline.Attachment.FireworkMask : RenderPipeline.Attachment.IsolatedLayer))
+            throw new ArgumentException("Invalid scratch role for layer pass.",nameof(sourceSlot));
+        var equal = System.Collections.Generic.EqualityComparer<T>.Default;
+        var source = this[sourceSlot];
+        if (equal.Equals(world,source)) throw new InvalidOperationException("Layer cannot overwrite its world input.");
+        T sample = source;
+        if (filter != null)
+        {
+            var result = this[RenderPipeline.Attachment.IsolatedResult];
+            if (equal.Equals(result,world) || equal.Equals(result,source)) throw new InvalidOperationException("Isolated material targets alias.");
+            drawCleared(source);
+            if (!filter(source,result,out sample)) return false;
+        }
+        else drawCleared(source);
+        if (equal.Equals(sample,world)) throw new InvalidOperationException("Layer cannot composite onto itself.");
+        composite(world,sample);
+        return true;
+    }
+
     T Acquire(RenderPipeline.Attachment image,RenderPipeline.Extent extent)
     {
         ObjectDisposedException.ThrowIf(disposed,this);
