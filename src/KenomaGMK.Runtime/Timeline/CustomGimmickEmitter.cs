@@ -171,6 +171,25 @@ public static class CustomGimmickEmitter
         }
     }
 
+    public static IReadOnlyList<NativeFireworkBatch> FireworkBatches(double time,
+        IReadOnlyList<CustomTimeline.Firework> fireworks, Func<double,bool,double> colorAt)
+    {
+        var groups = EvaluateFireworkGroups(time, fireworks, colorAt);
+        if (groups.Count == 0) return [];
+        var batches = new List<NativeFireworkBatch>(groups.Count);
+        foreach (var group in groups)
+        {
+            List<NativeSpriteCommand> sprites = new(group.Rockets.Count + group.Fragments.Count);
+            int order = 0;
+            foreach (var r in group.Rockets)
+                NativeBehaviorEmitter.AddSprite(sprites,ref order,"sp_sc_firework_star",r.X,r.Y,r.Size/14,r.Size/14,angle:-r.Angle);
+            foreach (var f in group.Fragments)
+                NativeBehaviorEmitter.AddSprite(sprites,ref order,"sp_sc_firework_particle",f.X,f.Y,frame:f.Frame);
+            batches.Add(new((uint)Math.Clamp(group.Rgb,0,0xFFFFFF),sprites));
+        }
+        return batches;
+    }
+
     public static IReadOnlyList<FireworkGroup> EvaluateFireworkGroups(
         double time,
         IReadOnlyList<CustomTimeline.Firework> fireworks,

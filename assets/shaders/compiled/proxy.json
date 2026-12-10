@@ -17,6 +17,14 @@
       "key": "5892ca66da87256b77f5da49d5d75737cc70677bd8522823dd823b36f0f6f638",
       "sha256": "707de5c10e54cdfcf01095ebc013c588405608dce1682342c3bb3a0d431a97c6"
     },
+    "firework_cutout.frag": {
+      "key": "c89d8a009c52e7ef4f7ed560c3e5224fc2c30fc3bd01c9715ffea9c8c07586b6",
+      "sha256": "71004521cbe25c8dda7c15bda87d6e7e8a82ff8aec7b4bfb4ec55681b42f7e2b"
+    },
+    "firework_composite.frag": {
+      "key": "5c1efa73ad2c5874c5374d5683d85c11e9148545cf8ff82ae735d79faf03d4b4",
+      "sha256": "b6a2c3b7e527f3ae7cf0ce7eec329173f4be7e1de5de5bb487940aa33ce4f61e"
+    },
     "proxy_projective.vert": {
       "key": "2766a615ec2879a9e2f1bce00587b4e09bf0dea30c0c503bf79f9be3a6b33240",
       "sha256": "2513f75b9be3c79bdccbc6d3bd68122ba5481681ec53b608c9a892f416613457"

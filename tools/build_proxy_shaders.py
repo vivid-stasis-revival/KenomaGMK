@@ -57,11 +57,14 @@ def main():
             ("vert", "proxy", "vert", None),
             ("frag", "proxy", "frag", None),
             ("fullscreen.vert", "fullscreen", "vert", None),
+            ("firework_cutout.frag", "firework_cutout", "frag", {(2, 0), (2, 1)}),
+            ("firework_composite.frag", "firework_composite", "frag", {(2, 0), (3, 0)}),
             ("proxy_projective.vert", "proxy_projective", "vert", {(1, 0)}),
         ]:
             source = ROOT / "source" / f"{program}.{stage}"
             target = directory / (source.name + ".spv")
-            key = digest(source.read_bytes() + json.dumps([version, FLAGS, stage]).encode())
+            extra = (source.parent / "firework.glsl").read_bytes() if program.startswith("firework_") else b""
+            key = digest(source.read_bytes() + extra + json.dumps([version, FLAGS, stage]).encode())
             previous = prior.get("stages", {}).get(key_name, {})
             if previous.get("key") != key or not target.exists() or digest(target.read_bytes()) != previous.get("sha256"):
                 if args.check:

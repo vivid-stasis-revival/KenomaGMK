@@ -11,7 +11,7 @@ public static partial class RenderPipeline
         LayerBlurA,LayerBlurB,LayerAccumA,LayerAccumB,UnfilteredProxySource,
         ApplicationCapture,WindowFiltered,Mask,IsolatedLayer,IsolatedResult,CompositeApplication,
         ProxyHistory,FeedbackSample,MenuSource,BackgroundA,BackgroundB,UnderwaterInput,PreQuantize,PostA,PostB,FilterA,FilterB,ContentCapture,
-        PostBlurA,PostBlurB,PostAccumA,PostAccumB
+        PostBlurA,PostBlurB,PostAccumA,PostAccumB,FireworkMask
     }
 
     /// <summary>The source width is an evaluated chart/project setting, not the window width.
@@ -30,7 +30,7 @@ public static partial class RenderPipeline
     public static Extent LogicalExtent => new(320,180);
     public static Extent AttachmentExtent(Attachment image,Extent application) => image switch
     {
-        Attachment.ProxyHistory or Attachment.FeedbackSample or Attachment.MenuSource or Attachment.Mask => LogicalExtent,
+        Attachment.ProxyHistory or Attachment.FeedbackSample or Attachment.MenuSource or Attachment.Mask or Attachment.FireworkMask => LogicalExtent,
         _ => application
     };
 }

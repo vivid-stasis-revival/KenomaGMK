@@ -35,6 +35,7 @@ public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool Pro
     public IReadOnlyList<NativeRoomLayerFrame> RoomLayers { get; init; } = [];
     /// <summary>场景后处理，顺序为提交顺序。</summary>
     public IReadOnlyList<NativeShaderPass> PostPasses { get; init; } = [];
+    public IReadOnlyList<NativeFireworkBatch> Fireworks { get; init; } = [];
     public NativeShaderPass? TerminalQuantize { get; init; }
 
     /// <summary>应用目标合成阶段的 shader 列表。</summary>
@@ -364,6 +365,9 @@ public sealed record NativeSpriteCommand(string Sprite, Vector2 Position, Vector
     /// <summary>局部特效先绘制到不透明黑底。</summary>
     public bool EffectOpaqueBlack { get; init; }
 }
+
+/// <summary>All sprites of one source color share a cleared, logical 320x180 XOR mask.</summary>
+public sealed record NativeFireworkBatch(uint Rgb, IReadOnlyList<NativeSpriteCommand> Sprites);
 
 /// <summary>独立房间层的深度、平铺方式、位移和可选滤镜。</summary>
 public sealed record NativeRoomLayerFrame(string Name, string? Sprite, int Depth, Vector2 Offset,
