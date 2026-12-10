@@ -69,7 +69,7 @@ public static class RoomEffectEvaluator
         double timeMs,
         Func<string, double> readMod,
         out NativeShaderPass? terminal,
-        bool includeSequenceEffects = false)
+        bool includeSequenceEffects = false, bool nonBaseEffects = true)
     {
         terminal = null;
         string roomName = GameFxProfile.ResolveRoomProfileName(roomPresetOrName);
@@ -80,6 +80,8 @@ public static class RoomEffectEvaluator
         {
             terminal = BuiltinMaterial.Quantize(readMod("fx_posterize"));
         }
+        // An explicit empty room profile is a resolved choice, not a missing catalog that should run stock filters.
+        if (roomPresetOrName == "none") return true;
         if (!resolved || profile == null) return false;
 
         double seconds = timeMs / 1000.0;
@@ -94,10 +96,10 @@ public static class RoomEffectEvaluator
                 continue;
 
             bool active = RoomVisibility.Active(layer.Name, layer.Enabled, layer.Visible, layer.Depth,
-                layer.VisibilityMod, customObject, true, nativeColors, false, readMod, tolerance: 0);
+                layer.VisibilityMod, customObject, nonBaseEffects, nativeColors, false, readMod, tolerance: 0);
             if (!active) continue;
 
-            var material = EvaluateLayer(layer, seconds, customObject, true, nativeColors,
+            var material = EvaluateLayer(layer, seconds, customObject, nonBaseEffects, nativeColors,
                 definition?.UseRecolorTint == true, readMod);
             PopulateNoiseSamplerMetadata(material.Uniforms, material.Samplers);
             var pass = new NativeShaderPass(
