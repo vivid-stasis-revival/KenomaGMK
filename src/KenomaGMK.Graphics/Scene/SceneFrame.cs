@@ -451,7 +451,12 @@ public sealed record NativeSkinFrame(string Name, bool HideTimingBumpers)
 public sealed record NativeSkinBlendFrame(double Alpha, bool Active, bool Direct);
 
 /// <summary>公共步进/演出信号与回调事件；时间与时长以毫秒计。</summary>
-public sealed record NativeEffectEvent(string Name, double TimeMs, double DurationMs, double From, double Value, int EaseId, int SourceOrder);
+public sealed record NativeEffectEvent(string Name, double TimeMs, double DurationMs, double From, double Value, int EaseId, int SourceOrder)
+{
+    // Do not use the VSB mod ordinal as a PRNG stream position. Non-callback mods do not spawn instances.
+    public int? EmissionIndex {get;init;}
+    public int VisualSeed => EmissionIndex ?? SourceOrder;
+}
 
 /// <summary>剧情触发的音效事件。</summary>
 public sealed record NativeAudioCue(double TimeMs, string Path, float Gain);

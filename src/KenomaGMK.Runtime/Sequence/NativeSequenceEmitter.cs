@@ -79,6 +79,10 @@ public static class NativeSequenceEmitter
     static double Read(NativeSequenceDefinition sequence, Func<string, double> mod, string role, double fallback = 0) =>
         sequence.Mods.TryGetValue(role, out var name) ? mod(name) : fallback;
 
+    public static double? SlashCount(NativeSequenceDefinition? sequence,string name,double durationMs) =>
+        sequence == null ? null : name == sequence.Mod("slash") ? Math.Max(0,Math.Round(1+durationMs,MidpointRounding.ToEven)) :
+        name == sequence.Mod("gun") ? 1 : null;
+
     public static void AppendSlashes(NativeSequenceDefinition sequence, IReadOnlyList<NativeEffectEvent> events,
         double timeMs, List<NativeLineCommand> lines)
     {
@@ -93,7 +97,7 @@ public static class NativeSequenceEmitter
             int count = (int)Math.Min(50000, Math.Max(0, e.Value));
             for (int i = 0; i < count; i++)
             {
-                uint seed = unchecked((uint)e.SourceOrder * 65537 + (uint)i * 127 + 3127);
+                uint seed = unchecked((uint)e.VisualSeed * 65537 + (uint)i * 127 + 3127);
                 Vector2 a, b;
                 if (ParticleMotion.Hash(seed) < .5)
                 {

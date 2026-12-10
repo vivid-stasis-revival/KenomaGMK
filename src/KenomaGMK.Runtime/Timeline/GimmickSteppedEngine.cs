@@ -299,14 +299,20 @@ public sealed class GimmickSteppedEngine
                 else
                 {
                     Events.Add(new(route.Signal, scheduledTween.Start, scheduledTween.Duration,
-                        scheduledTween.Source.From, scheduledTween.Source.To, scheduledTween.Source.EaseId, scheduledTween.Source.Index));
+                        scheduledTween.Source.From, scheduledTween.Source.To, scheduledTween.Source.EaseId, scheduledTween.Source.Index) {EmissionIndex=Events.Count});
                 }
                 continue;
             }
             if (definition?.CallbackMods.Contains(scheduledTween.Name) == true)
             {
+                double value=scheduledTween.Source.To;
+                if (KenomaGMK.Runtime.Sequence.NativeSequenceEmitter.SlashCount(definition.Sequence,scheduledTween.Name,scheduledTween.Duration) is {} count)
+                {
+                    if(count>4096){reportWarning?.Invoke("Sequence slash callback exceeds 4096 instances; skipped.");continue;}
+                    value=count;
+                }
                 Events.Add(new(scheduledTween.Name, scheduledTween.Start, scheduledTween.Duration,
-                    scheduledTween.Source.From, scheduledTween.Source.To, scheduledTween.Source.EaseId, scheduledTween.Source.Index));
+                    scheduledTween.Source.From, value, scheduledTween.Source.EaseId, scheduledTween.Source.Index){EmissionIndex=Events.Count});
             }
             else
             {

@@ -625,7 +625,7 @@ public static class NativeBehaviorEmitter
             if (age < 0) continue;
             if (emitSlashes && age < 1 && e.Name is ("plaudite_slash_saturday" or "plaudite_slash_dawn" or "plaudite_slash_neutral"))
             {
-                uint seed = unchecked((uint)e.SourceOrder * 65537 + 9127);
+                uint seed = unchecked((uint)e.VisualSeed * 65537 + 9127);
                 lines.Add(new(
                     new(-6, (float)(ParticleMotion.Hash(seed) * 180)),
                     new(326, (float)(ParticleMotion.Hash(seed + 1) * 180)),

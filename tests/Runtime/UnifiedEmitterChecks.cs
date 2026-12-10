@@ -136,6 +136,18 @@ internal static class UnifiedEmitterChecks
         if (!seqTexts.Any(t => t.Text == "Saturday") || !seqTexts.Any(t => t.Text == "Hi there"))
             throw new Exception("NativeSequenceEmitter StoryBox output missing");
 
+        var slashSequence = new NativeSequenceDefinition { Mods = new() { ["slash"]="test_slash",["gun"]="test_gun" } };
+        var slashDef = new GimmickDefinition { ExtraMods=["test_slash","test_gun"],CallbackMods=["test_slash","test_gun"],Sequence=slashSequence };
+        var slashBlock = new VsbBlock(0,0,"object",
+            [new(19,0,0,.25f,1,3,777,129,-1),new(22,0,0,5,1,3,888,130,-1)],[]);
+        var slashEngine = new GimmickSteppedEngine(slashBlock,[new TestBpm(0,0,120)],0,2,"ENCORE",slashDef);
+        slashEngine.Advance(0,false,null,"scene_gameplay");
+        var slashOutput = new List<NativeLineCommand>();
+        NativeSequenceEmitter.AppendSlashes(slashSequence,slashEngine.Events,100,slashOutput);
+        if(slashOutput.Count!=127 || slashEngine.Events[0].Value!=126 || slashEngine.Events[1].Value!=1
+            || slashEngine.Events[0].VisualSeed!=0 || slashEngine.Events[1].VisualSeed!=1 || slashEngine.Events[0].SourceOrder!=19)
+            throw new Exception("Sequence callback ordinal, duration arguments or trigger source identity changed");
+
         // 6. NativeInterludeController + Emitter
         var interlude = new NativeInterludeController();
         var interludeDef = new GimmickDefinition

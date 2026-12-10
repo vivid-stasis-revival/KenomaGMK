@@ -221,13 +221,12 @@ internal static class TimelineCompiler
                 continue;
             }
 
-            if (nativeData?.Sequence is { } seq && (e.Name == seq.Mod("slash") || e.Name == seq.Mod("gun")))
+            if (KenomaGMK.Runtime.Sequence.NativeSequenceEmitter.SlashCount(nativeData?.Sequence,e.Name,span*1000) is { } slashCount)
             {
-                double count = e.Name == seq.Mod("slash") ? Math.Max(0, Math.Round(1 + span * 1000, MidpointRounding.ToEven)) : 1;
-                if (count > 4096) diagnostic(new("native-sequence", e.SourceLine, "Slash callback exceeds 4096 instances; skipped.", true));
+                if (slashCount > 4096) diagnostic(new("native-sequence", e.SourceLine, "Slash callback exceeds 4096 instances; skipped.", true));
                 else
                 {
-                    callbacks.Add(new(start, e.Name, count, sequence++));
+                    callbacks.Add(new(start, e.Name, slashCount, sequence++));
                     currentEnd = Math.Max(currentEnd, start + 1);
                 }
                 continue;
