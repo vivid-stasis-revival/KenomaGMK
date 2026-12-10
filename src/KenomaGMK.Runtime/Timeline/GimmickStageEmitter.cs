@@ -319,22 +319,25 @@ public static class GimmickStageEmitter
     {
         if (definition == null) return;
         foreach (var overlay in definition.TextOverlays)
+            if (EvaluateTextOverlay(overlay, mod, font) is { } command) text.Add(command);
+    }
+
+    /// <summary>Evaluate one already depth-sorted text overlay without emitting its neighbours again.</summary>
+    public static NativeTextCommand? EvaluateTextOverlay(GimmickTextOverlay overlay, Func<string, double> mod,
+        string font = "default")
+    {
+        double selector = overlay.IndexMod == null ? 0 : mod(overlay.IndexMod);
+        if (!double.IsFinite(selector) || selector < 0 || selector >= overlay.Frames.Length || overlay.Alpha <= 0) return null;
+        double alpha = overlay.Alpha * (overlay.AlphaMod == null ? 1 : mod(overlay.AlphaMod));
+        if (!double.IsFinite(alpha) || alpha <= 0) return null;
+        return new(overlay.Frames[(int)selector], (float)overlay.X, (float)overlay.Y, font, (float)overlay.Scale,
+            overlay.ColorBgr, (float)alpha, overlay.Center ? 1 : 0, GimmickStages.Gui)
         {
-            double rawIndex = overlay.IndexMod == null ? 0 : mod(overlay.IndexMod);
-            if (!double.IsFinite(rawIndex)) continue;
-            int index = (int)rawIndex;
-            if (index < 0 || index >= overlay.Frames.Length) continue;
-            double alpha = overlay.Alpha * (overlay.AlphaMod == null ? 1 : mod(overlay.AlphaMod));
-            if (!double.IsFinite(alpha) || alpha <= 0) continue;
-            text.Add(new(overlay.Frames[index], (float)overlay.X, (float)overlay.Y, font, (float)overlay.Scale,
-                overlay.ColorBgr, (float)alpha, overlay.Center ? 1 : 0, GimmickStages.Gui)
-            {
-                BottomColorBgr = overlay.BottomColorBgr,
-                Outline = overlay.Outline,
-                OutlineColorBgr = overlay.OutlineColorBgr,
-                DrawOrder = SceneFrame.DrawOrderFromDepth(overlay.Depth, overlay.SortOrder)
-            });
-        }
+            BottomColorBgr = overlay.BottomColorBgr,
+            Outline = overlay.Outline,
+            OutlineColorBgr = overlay.OutlineColorBgr,
+            DrawOrder = SceneFrame.DrawOrderFromDepth(overlay.Depth, overlay.SortOrder)
+        };
     }
 
     public static void AppendRoomLayers(

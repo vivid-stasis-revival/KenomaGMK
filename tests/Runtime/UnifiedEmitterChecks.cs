@@ -66,6 +66,14 @@ internal static class UnifiedEmitterChecks
         GimmickStageEmitter.AppendTextOverlays(def, _ => 0, texts);
         if (texts.Count != 1 || texts[0].OutlineColorBgr != 0x123456u)
             throw new Exception("TextOverlay OutlineColorBgr mismatch");
+        var overlay = new GimmickTextOverlay { Frames = ["zero", "one"], IndexMod = "slot", AlphaMod = "fade",
+            Alpha = .5, BottomColorBgr = 123, Center = true, Depth = 4, SortOrder = 2 };
+        foreach (double invalidSlot in new[] { -.5, 2.0, double.NaN, double.PositiveInfinity })
+            if (GimmickStageEmitter.EvaluateTextOverlay(overlay, _ => invalidSlot) != null)
+                throw new Exception("Out-of-range text overlay selector emitted a frame");
+        var entry = GimmickStageEmitter.EvaluateTextOverlay(overlay, name => name == "slot" ? 1.9 : .5);
+        if (entry is not { Text: "one", Alpha: .25f, Align: 1, BottomColorBgr: 123, DrawOrder: -3998 })
+            throw new Exception("Single overlay lost selection, opacity, gradient or order");
         GimmickStageEmitter.AppendCallbacks(def, [new("cb", 0, 0, 0, 1, 1, 7), new("sides", 0, 0, 0, 1, 1, 8)],
             200, _ => 0, _ => 0, sprites);
         if (!sprites.Any(s => s.Sprite == "sp_x") || !sprites.Any(s => s.Sprite == "sp_sidebar3"))
