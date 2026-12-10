@@ -1,4 +1,5 @@
 using KenomaGMK.Core;
+using KenomaGMK.Graphics.Scene;
 using KenomaGMK.Runtime.Definitions;
 using KenomaGMK.Runtime.Particles;
 
@@ -21,23 +22,52 @@ public static class NativeLorelei
     internal static bool TryAdd(GimmickDefinition? native, ModEvent e, double start, double duration,
         ref double loreleiColor, List<CustomTimeline.LoreleiSlash> slashes, ref double end)
     {
-        if (native?.HasBehavior("palette-slash") == true)
-        {
-            if (e.Name == "lr_slash_color") loreleiColor = Recolor(e.Order);
-            else slashes.Add(new(start, 1, loreleiColor, e.Order));
-        }
-        else if (native?.HasBehavior("duration-slash") == true)
-        {
-            int count = FirstBreathCount(duration);
-            if (count > 0)
-            {
-                slashes.Add(new(start, count, 255, unchecked(e.Order * 2)));
-                if (e.Name == "lr_slash_color")
-                    slashes.Add(new(start, count, 0, unchecked(e.Order * 2 + 1)));
-            }
-        }
-        else return false;
+        string? type=native?.HasBehavior("palette-slash")==true ? "palette-slash"
+            : native?.HasBehavior("duration-slash")==true ? "duration-slash" : null;
+        if(type==null) return false;
+        AddBirth(type,e.Name,e.Order,start,duration,ref loreleiColor,slashes);
         end = Math.Max(end, start + 1);
         return true;
     }
+
+    internal static void AddBirth(string type,string name,int sourceOrder,double birth,double duration,
+        ref double palette,List<CustomTimeline.LoreleiSlash> slashes,int maxCount=int.MaxValue)
+    {
+        if(name is not ("lr_slash" or "lr_slash_color")) return;
+        if(type=="palette-slash")
+        {
+            if(name=="lr_slash_color") palette=Recolor(sourceOrder);
+            else slashes.Add(new(birth,1,palette,sourceOrder));
+        }
+        else if(type=="duration-slash")
+        {
+            int count=Math.Min(maxCount,FirstBreathCount(duration));
+            if(count<=0) return;
+            slashes.Add(new(birth,count,255,unchecked(sourceOrder*2)));
+            if(name=="lr_slash_color") slashes.Add(new(birth,count,0,unchecked(sourceOrder*2+1)));
+        }
+    }
+
+    /// <summary>Emit the already-selected birth range in the original two blend passes.
+    /// The seekable timeline supplies a bounded slice; live events may have equal timestamps.</summary>
+    public static void AppendLines(IReadOnlyList<CustomTimeline.LoreleiSlash> births,int first,int end,double time,
+        List<NativeLineCommand> lines,ref int order)
+    {
+        for(int pass=0;pass<2;pass++)
+            for(int i=first;i<end;i++)
+            {
+                var birth=births[i];
+                double age=time-birth.Time;
+                if(age<0 || age>=1 || (birth.Color==0)!=(pass==0)) continue;
+                float width=(float)(12*(1-age)*(1-age));
+                for(int n=0;n<birth.Count;n++)
+                {
+                    uint seed=unchecked((uint)birth.Index*65537+(uint)n*127+3127);
+                    float side=ParticleMotion.Hash(seed)<.5f?0:207;
+                    lines.Add(new(new(side+ParticleMotion.Hash(seed+1)*110,-10),new(side+ParticleMotion.Hash(seed+2)*110,190),
+                        width,(uint)birth.Color,1,GimmickStages.BeforeRails,pass==0?"alpha":"inverse-destination-zero"){DrawOrder=++order});
+                }
+            }
+    }
+
 }

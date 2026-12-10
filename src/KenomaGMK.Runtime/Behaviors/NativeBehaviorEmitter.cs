@@ -532,37 +532,17 @@ public static class NativeBehaviorEmitter
     public static void EmitNativeSlashes(string type, IReadOnlyList<NativeEffectEvent> events, double timeMs,
         List<NativeLineCommand> lines, ref int order)
     {
-        uint color = NativeLorelei.Palette[0];
-        var pending = new List<NativeLineCommand>();
-        foreach (var e in events)
+        double color=NativeLorelei.Palette[0];
+        double time=timeMs/1000;
+        var births=new List<CustomTimeline.LoreleiSlash>();
+        foreach(var e in events)
         {
-            if (e.TimeMs > timeMs || e.Name is not ("lr_slash" or "lr_slash_color")) continue;
-            if (type == "palette-slash" && e.Name == "lr_slash_color")
-            {
-                color = NativeLorelei.Recolor(e.SourceOrder);
-                continue;
-            }
-            double age = (timeMs - e.TimeMs) / 1000.0;
-            if (age >= 1) continue;
-            int count = type == "duration-slash" ? Math.Min(50000, NativeLorelei.FirstBreathCount(e.DurationMs / 1000.0)) : 1;
-            int variants = type == "duration-slash" && e.Name == "lr_slash_color" ? 2 : 1;
-            for (int variant = 0; variant < variants; variant++)
-            {
-                for (int i = 0; i < count; i++)
-                {
-                    uint seed = unchecked((uint)(type == "duration-slash" ? e.SourceOrder * 2 + variant : e.SourceOrder) * 65537 + (uint)i * 127 + 3127);
-                    float side = ParticleMotion.Hash(seed) < .5 ? 0 : 207;
-                    uint tint = type == "duration-slash" ? (variant == 0 ? 255u : 0u) : color;
-                    pending.Add(new(
-                        new(side + (float)(ParticleMotion.Hash(seed + 1) * 110), -10),
-                        new(side + (float)(ParticleMotion.Hash(seed + 2) * 110), 190),
-                        (float)(12 * Math.Pow(1 - age, 2)), tint, 1, GimmickStages.BeforeRails,
-                        tint == 0 ? "alpha" : "inverse-destination-zero"));
-                }
-            }
+            if(e.TimeMs>timeMs || e.Name is not ("lr_slash" or "lr_slash_color")) continue;
+            // Palette changes survive the one-second drawing window.
+            if(timeMs-e.TimeMs>=1000 && !(type=="palette-slash" && e.Name=="lr_slash_color")) continue;
+            NativeLorelei.AddBirth(type,e.Name,e.SourceOrder,e.TimeMs/1000,e.DurationMs/1000,ref color,births,50000);
         }
-        foreach (var line in pending.OrderBy(static l => l.ColorBgr == 0 ? 0 : 1))
-            lines.Add(line with { DrawOrder = ++order });
+        NativeLorelei.AppendLines(births,0,births.Count,time,lines,ref order);
     }
 
     public static void EmitMultiplyJacket(
