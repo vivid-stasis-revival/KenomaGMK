@@ -407,6 +407,35 @@ public enum RoomFilterBand { ByDepth, BackdropAfterJacket, AfterChecker }
 
 public static class RoomFilterOrder
 {
+    public const double BeforeRailsPriority=-300;
+
+    /// <summary>Run image ranges and authored filters on their actual sides of the checker.
+    /// The optional late jacket is part of the image-depth stream; it must not split the
+    /// same image range twice or run after a filter that samples it.</summary>
+    public static void DrawBackdrop<T>(IReadOnlyList<T> layers,Func<T,RoomFilterBand> band,Func<T,int> depth,
+        Action<T> filter,Action<double,double> images,Action foreground,Action checker,Action? lateJacket=null)
+    {
+        double cursor=double.NegativeInfinity;
+        const double jacket=-490, beforeChecker=-301;
+        void InsertJacket()
+        {
+            images(cursor,jacket);lateJacket!();lateJacket=null;cursor=jacket;
+        }
+        foreach(var layer in layers.Where(l=>band(l)==RoomFilterBand.BackdropAfterJacket).OrderByDescending(depth))
+        {
+            double priority=Math.Min(beforeChecker,-(double)depth(layer));
+            if(lateJacket!=null && priority>jacket) InsertJacket();
+            images(cursor,priority);filter(layer);cursor=priority;
+        }
+        if(lateJacket!=null) InsertJacket();
+        foreground();
+        images(cursor,beforeChecker);
+        checker();
+        images(beforeChecker,BeforeRailsPriority);
+        foreach(var layer in layers)
+            if(band(layer)==RoomFilterBand.AfterChecker) filter(layer);
+    }
+
     public static RoomFilterBand Band(string name,int depth) => depth<0 ? RoomFilterBand.ByDepth : name switch
     {
         "Effect_1" or "glow" => RoomFilterBand.BackdropAfterJacket,
