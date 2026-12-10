@@ -232,8 +232,14 @@ public sealed class MpfOfflineTimeline
         Chart chart = env.Chart;
         if (chart.PerFrame.Count == 0) return null;
         string dir = Path.Combine(env.Sources.Root ?? "", "cmpf");
-        if (!chart.PerFrame.Any(frame => env.Sources.Files.ContainsKey(frame.Function))) return null;
+        if (!chart.PerFrame.Any(frame => env.Sources.Files.ContainsKey(frame.Function)) && env.Sources.Errors.Count == 0) return null;
 
+        if (env.Sources.Errors.Count > 0)
+        {
+            foreach (string error in env.Sources.Errors)
+                chart.Diagnostics.Add(new(dir, 0, error, true));
+            return null;
+        }
         var runtime = new MpfOfflineTimeline(env);
         var loaded = MpfSourceCatalog.LoadScripts(
             env.Sources,
@@ -251,7 +257,6 @@ public sealed class MpfOfflineTimeline
         }
         var ranges = loaded.Ranges;
         if (ranges.Count == 0) return null;
-
         double last = ranges.Max(x => env.Bpm.Time(x.EndBeat));
         runtime.ExtendEnd(Math.Max(env.TimelineEnd, last + .1));
         try
