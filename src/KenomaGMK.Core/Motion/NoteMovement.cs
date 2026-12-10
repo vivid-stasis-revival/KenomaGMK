@@ -105,4 +105,25 @@ public static class NoteMovement
         }
         return y;
     }
+
+    /// <summary>计算 driven 移动后的判定目标纵坐标。</summary>
+    public static double TargetY(double driven, double beatsPerSecond, double scroll) =>
+        144 - driven * beatsPerSecond * scroll * 22;
+
+    /// <summary>按综合滚动倍率判断是否向下滚动。</summary>
+    public static bool IsDownscroll(double scroll) => scroll >= 0;
+
+    /// <summary>按已求值的轨道参数直接采样音符位置，统一 NVS 实时游玩与前景对话掉落计算。</summary>
+    public static (double X, double Y) CustomPosition(
+        double distanceMs, double beatAtTime, double lanePosition,
+        double scroll, double yOffset, double driven, double beatsPerSecond, double wave,
+        double boostTime, double boostDistance, double xOffset, double beatMotion)
+    {
+        double y = YFromScroll(distanceMs, yOffset, driven, beatsPerSecond, scroll, wave)
+            + CustomBoost(distanceMs, boostTime, boostDistance);
+        double x = beatMotion != 0
+            ? XFromValues(beatAtTime, distanceMs, lanePosition + xOffset, beatMotion)
+            : lanePosition + xOffset;
+        return (x, y);
+    }
 }

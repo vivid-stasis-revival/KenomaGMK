@@ -83,4 +83,36 @@ public static class ModDefaults
             _ => 0
         };
     }
+
+    /// <summary>按原版实时运行时初值填充全局 mod 字典并叠加对象覆盖。</summary>
+    public static void InitializeNativeGlobals(IDictionary<string, double> global, double scrollSpeed,
+        IReadOnlyDictionary<string, double>? overrides = null)
+    {
+        global.Clear();
+        foreach (string key in ModCatalog.GlobalNames) global[key] = 0;
+        global["scrollspeed"] = scrollSpeed;
+        global["velocity"] = global["notealp"] = global["uialpha"] = global["fx_contrast"] = global["pburstspeed"] = 1;
+        global["scorealph"] = global["holdoverlayalpha"] = global["bgalph"] = 1;
+        global["rainbow"] = -1;
+        global["hide_combo"] = 0;
+        global["boost_time"] = 300;
+        global["drawuntil"] = double.PositiveInfinity;
+        global["fx_particleglow"] = .5;
+        for (int lane = 0; lane < 7; lane++) global["scrollind" + lane] = 1;
+        if (overrides != null)
+            foreach (var pair in overrides)
+                global[pair.Key] = pair.Value;
+    }
+
+    /// <summary>按原版实时运行时初值填充单个 proxy mod 字典。</summary>
+    public static void InitializeNativeProxy(IDictionary<string, double> proxy)
+    {
+        proxy.Clear();
+        foreach (string name in ModCatalog.GlobalNames) proxy[name] = 0;
+        proxy["przm"] = proxy["przmb"] = proxy["przmc"] = proxy["przx"] = proxy["przy"] = 1;
+        proxy["prct"] = .08;
+        proxy["prcl"] = proxy["prcr"] = .35;
+        proxy["shxs"] = proxy["shys"] = .2;
+        proxy["shxp"] = proxy["shyp"] = 10;
+    }
 }

@@ -38,6 +38,15 @@ public static class Easings
         return Curve(ease, t);
     }
 
+    /// <summary>规范化并求缓动值；未知名称回退为夹取后的线性进度，供回调淡入等宽容路径共用。</summary>
+    public static double EvalOrLinear(string ease, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        if (t is 0 or 1) return t;
+        string normalized = Normalize(ease);
+        return Known.Contains(normalized) ? Curve(normalized, t) : t;
+    }
+
     static readonly string[] BinaryNames = "unknown linear outElastic inExpo outExpo inOutExpo inQuad outQuad inOutQuad inCubic outCubic inOutCubic outBack inSine outSine inOutSine outQuart inOutCirc inCirc outCirc".Split(' ');
 
     /// <summary>按 VSB 源编号排列的缓动名称，用于宿主编辑及导出。</summary>

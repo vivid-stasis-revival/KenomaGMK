@@ -232,37 +232,24 @@ public sealed class MpfOfflineTimeline
         Chart chart = env.Chart;
         if (chart.PerFrame.Count == 0) return null;
         string dir = Path.Combine(env.Sources.Root ?? "", "cmpf");
-        foreach (string error in env.Sources.Errors) chart.Diagnostics.Add(new(dir, 0, error, true));
-        var files = env.Sources.Files;
-        if (!chart.PerFrame.Any(frame => files.ContainsKey(frame.Function))) return null;
+        if (!chart.PerFrame.Any(frame => env.Sources.Files.ContainsKey(frame.Function))) return null;
 
         var runtime = new MpfOfflineTimeline(env);
-        var ranges = new List<MpfRange>();
-        foreach (var source in chart.PerFrame)
+        var loaded = MpfSourceCatalog.LoadScripts(
+            env.Sources,
+            chart.PerFrame,
+            env.IsNativeBound,
+            (src, msg, err) => chart.Diagnostics.Add(new(src, 0, msg, err)),
+            reportMissingScript: false,
+            throwOnInvalidOrOversized: false);
+        foreach (var entry in loaded.Scripts.Values)
         {
-            if (env.IsNativeBound?.Invoke(source.Function) == true) continue;
-            if (!files.TryGetValue(source.Function, out string? file)) continue;
-            if (!runtime.scripts.TryGetValue(source.Function, out var script))
-            {
-                try
-                {
-                    var info = new FileInfo(file);
-                    if (info.Length > 1024 * 1024) throw new InvalidDataException("MPF script exceeds 1 MiB preview safety limit.");
-                    var lang = MpfScriptLanguage.Parse(File.ReadAllText(file));
-                    script = new(source.Function, file, lang);
-                    runtime.scripts.Add(source.Function, script);
-                    if (lang.RiskLevel is "HIGH_RISK" or "CRITICAL_RISK")
-                        chart.Diagnostics.Add(new(file, 0, "MPF declares " + lang.RiskLevel
-                            + "; judgment changes affect only the shared offline script state, not real player results."));
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
-                {
-                    chart.Diagnostics.Add(new(file, 0, "Invalid MPF " + source.Function + ": " + e.Message, true));
-                    continue;
-                }
-            }
-            ranges.Add(new(source.Function, source.StartBeat, source.EndBeat));
+            runtime.scripts.Add(entry.Name, new(entry.Name, entry.Path, entry.Language));
+            if (entry.Language.RiskLevel is "HIGH_RISK" or "CRITICAL_RISK")
+                chart.Diagnostics.Add(new(entry.Path, 0, "MPF declares " + entry.Language.RiskLevel
+                    + "; judgment changes affect only the shared offline script state, not real player results."));
         }
+        var ranges = loaded.Ranges;
         if (ranges.Count == 0) return null;
 
         double last = ranges.Max(x => env.Bpm.Time(x.EndBeat));
