@@ -24,7 +24,8 @@
     <Exec Condition="'$(KenomaShaderPlatform)'!=''"
           Command="python3 &quot;$(MSBuildThisFileDirectory)../../tools/build_proxy_platform.py&quot; &quot;$(KenomaShaderPlatform)&quot; --binary" />
     <ItemGroup>
-      <EmbeddedResource Include="$(ShaderDirectory)/firework_*.frag.spv" LogicalName="%(Filename)%(Extension)" />
+      <EmbeddedResource Include="$(ShaderDirectory)/firework_cutout.frag.spv" LogicalName="firework_cutout.frag.spv" />
+      <EmbeddedResource Include="$(ShaderDirectory)/firework_composite.frag.spv" LogicalName="firework_composite.frag.spv" />
       <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../assets/shaders/source/firework.glsl" LogicalName="firework.glsl" />
       <EmbeddedResource Include="$(ShaderDirectory)/fullscreen.vert.spv" LogicalName="fullscreen.vert.spv" />
       <EmbeddedResource Include="$(ShaderDirectory)/proxy.vert.spv" LogicalName="proxy.vert.spv" />
