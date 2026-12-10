@@ -1,9 +1,8 @@
+using ProxyBoundary = KenomaGMK.Graphics.Scene.RenderPipeline.ProxyBoundary;
 using System.Collections.ObjectModel;
 using KenomaGMK.Runtime.Definitions;
 
 namespace KenomaGMK.Runtime.Effects;
-
-public enum ProxyPlacement { None, Field, BeforeRoom, AfterRoom }
 
 /// <summary>已求值但尚未绑定 GPU 句柄的公共全屏材质描述。</summary>
 public sealed record EvaluatedMaterial(
@@ -21,13 +20,13 @@ public static class FrameBinding
             [CustomMaterial.NoiseSampler] = CustomMaterial.NoiseSprite
         });
 
-    public static ProxyPlacement PlaceProxy(string objectName, int proxyCount, bool hasEvents, GimmickDefinition? definition)
+    public static ProxyBoundary PlaceProxy(string objectName, int proxyCount, bool hasEvents, GimmickDefinition? definition)
     {
-        if (definition?.DisableProxy == true) return ProxyPlacement.None;
+        if (definition?.DisableProxy == true) return ProxyBoundary.None;
         if (definition?.ApplicationProxy == true && (definition.AlwaysApplicationProxy || proxyCount > 0 && hasEvents))
-            return ProxyPlacement.AfterRoom;
-        if (!hasEvents || proxyCount <= 0) return ProxyPlacement.None;
-        return objectName is "obj_base_gimmick" or "obj_custom_gimmick" ? ProxyPlacement.BeforeRoom : ProxyPlacement.Field;
+            return ProxyBoundary.AfterRoom;
+        if (!hasEvents || proxyCount <= 0) return ProxyBoundary.None;
+        return objectName is "obj_base_gimmick" or "obj_custom_gimmick" ? ProxyBoundary.BeforeRoom : ProxyBoundary.Field;
     }
 
     // GameMaker switch compares the selector value, not its truncated integer.

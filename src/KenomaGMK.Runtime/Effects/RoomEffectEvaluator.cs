@@ -123,7 +123,7 @@ public static class RoomEffectEvaluator
         GimmickDefinition? definition,
         string objectName,
         string resolvedRoom,
-        ProxyPlacement placement,
+        KenomaGMK.Graphics.Scene.RenderPipeline.ProxyBoundary placement,
         bool roomFxResolved,
         Func<string, double> readMod)
     {
@@ -132,8 +132,7 @@ public static class RoomEffectEvaluator
             return new()
             {
                 RoomFxProfileResolved = roomFxResolved,
-                ProxyFieldOnly = placement == ProxyPlacement.Field,
-                NativeApplicationProxy = placement == ProxyPlacement.AfterRoom
+                ProxyBoundary = placement
             };
         }
         return new()
@@ -143,8 +142,7 @@ public static class RoomEffectEvaluator
             SceneComposite = definition.SceneComposite,
             CompositeAfterGui = definition.CompositeAfterGui,
             CompositeSource = definition.CompositeSource,
-            NativeApplicationProxy = placement == ProxyPlacement.AfterRoom,
-            ProxyFieldOnly = placement == ProxyPlacement.Field,
+            ProxyBoundary = placement,
             AmbientParticles = definition.AmbientParticles,
             DisableJacketMultiply = definition.DisableJacketMultiply,
             FadeFixedHudWithUiAlpha = objectName is "obj_self_gimmick" or "obj_stopmotion_gimmick"

@@ -541,8 +541,9 @@ public sealed record NativeRenderPolicy
     public string? SceneComposite { get; init; }
     public bool CompositeAfterGui { get; init; }
     public string CompositeSource { get; init; } = "final";
-    public bool NativeApplicationProxy { get; init; }
-    public bool ProxyFieldOnly { get; init; }
+    public RenderPipeline.ProxyBoundary ProxyBoundary { get; init; }
+    public bool NativeApplicationProxy => ProxyBoundary == RenderPipeline.ProxyBoundary.AfterRoom;
+    public bool ProxyFieldOnly => ProxyBoundary == RenderPipeline.ProxyBoundary.Field;
     public bool AmbientParticles { get; init; } = true;
     public bool DisableJacketMultiply { get; init; }
     public bool HudBeforePost { get; init; }
