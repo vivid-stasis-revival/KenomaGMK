@@ -20,6 +20,8 @@ public static partial class RenderPipeline
         public Func<T,bool,T>? Proxy { get; init; }
         public Func<T,T,FrameImage,bool,T>? Composite { get; init; }
         public Func<T,T>? ScreenFilter { get; init; }
+        /// <summary>Optional diagnostic readback of the actual surviving image, after the production pass executed.</summary>
+        public Action<FramePass,T>? Trace { get; init; }
     }
 
     public static T ExecuteFrame<T>(in FrameComposition frame, T world, in FrameOperations<T> gpu)
@@ -61,6 +63,7 @@ public static partial class RenderPipeline
                     break;
                 default: throw new InvalidOperationException("Unknown frame pass: " + step.Pass);
             }
+            gpu.Trace?.Invoke(step.Pass, world);
         }
         return world;
     }
