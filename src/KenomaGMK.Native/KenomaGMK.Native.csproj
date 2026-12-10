@@ -9,6 +9,6 @@
   </ItemGroup>
   <Import Project="KenomaNative.targets" />
   <ItemGroup Condition="'$(KenomaMotionLibrary)' != ''">
-    <Content Include="$(KenomaMotionLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(KenomaMotionLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>

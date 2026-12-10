@@ -23,6 +23,7 @@ internal static class CoreSyntaxChecks
             CheckSongInfo(dir.FullName);
             CheckNoteSkinProfile(dir.FullName);
             CheckVsbProjection(dir.FullName);
+            CheckNotePreviewAndDocumentHelpers(dir.FullName);
             Console.WriteLine("PASS Core syntax, encoding, metadata & projection checks");
         }
         finally
@@ -236,5 +237,88 @@ internal static class CoreSyntaxChecks
             && chart.PerFrame.Single().Function == "pf_demo"
             && chart.BinaryPayloadLength == doc.PayloadLength,
             "VsbDocument.ToChart projects proxies, extraMods, perFrame and payload length");
+    }
+
+    static void CheckNotePreviewAndDocumentHelpers(string root)
+    {
+        // Build VSB with valid note section followed by corrupt mod bytes; ReadNotes must stop at 0xC1 without reading 0xE0
+        var ms = new MemoryStream();
+        ms.Write("VSC"u8);
+        ms.WriteByte(1);
+        ms.WriteByte(0);
+        ms.WriteByte(0xC0);
+        ms.WriteByte(0xA0);
+        ms.WriteByte(0xA2); ms.WriteByte(2); // hold
+        ms.WriteByte(0xA3); ms.WriteByte(1);
+        ms.WriteByte(0xA4);
+        Span<byte> f32 = stackalloc byte[4];
+        BinaryPrimitives.WriteSingleLittleEndian(f32, 1000f); ms.Write(f32);
+        ms.WriteByte(0xA6);
+        ms.WriteByte(0xB6); ms.WriteByte(1);
+        BinaryPrimitives.WriteSingleLittleEndian(f32, 500f); ms.Write(f32); // reversed hold end=500ms < start=1000ms
+        ms.WriteByte(0xA7);
+        ms.WriteByte(0xA1);
+        ms.WriteByte(0xC1);
+        ms.Write([0xE0, 0xFE, 0xFE]); // invalid mod tag after note end must not be touched by ReadNotes
+
+        var collected = new List<(float TimeMs, byte Type, byte Lane, double End)>();
+        var sink = new NoteCollectorSink(collected);
+        ms.Position = 0;
+        VsbReader.ReadNotes(ms, sink);
+        Check(collected.Count == 1 && collected[0].TimeMs == 1000f && collected[0].Type == 2 && collected[0].End == 500d,
+            "VsbReader.ReadNotes decodes notes and stops before 0xE0 mod block");
+
+        // Reversed hold raw doc should throw by default, succeed with allowReversedHolds=true
+        var rawOnlyNotes = ms.ToArray()[..^3].Concat(new byte[] { 0xFF }).ToArray();
+        var docReversed = VsbReader.ReadRaw(rawOnlyNotes, "reversed.vsb");
+        Check(docReversed.SourcePath == "reversed.vsb" && docReversed.Notes.Single().TryGetExtra(1, out var endField) && endField.AsNumber() == 500d,
+            "VsbReader.ReadRaw(span, sourcePath) and TryGetExtra work");
+        bool threw = false;
+        try { docReversed.ToChart(); } catch (InvalidDataException) { threw = true; }
+        Check(threw, "VsbDocument.ToChart rejects reversed hold by default");
+        var allowedChart = docReversed.ToChart(allowReversedHolds: true);
+        Check(allowedChart.Notes.Single().End == 0.5d && allowedChart.Notes.Single().Time == 1d,
+            "VsbDocument.ToChart(allowReversedHolds: true) preserves reversed hold");
+
+        Check(Easings.TryBinaryId("linear") == 1 && Easings.TryBinaryId("EaseOutCirc") == 19 && Easings.TryBinaryId("") == 0
+            && Easings.TryBinaryId("inOutBack") == null, "Easings.TryBinaryId");
+        Check(ModCatalog.TryEncode("prx") == 1 && ModCatalog.TryEncode("drawuntil") == 73
+            && ModCatalog.TryEncode("custom_b", ["custom_a", "custom_b"]) == 130
+            && ModCatalog.TryEncode("missing") == null, "ModCatalog.TryEncode");
+        Check(VsmSyntax.TryExtractModName("0,1,linear,0,1, sp_foo_x , -1 // hi", out var modName) && modName == "sp_foo_x"
+            && !VsmSyntax.TryExtractModName("0,1,cb", out _), "VsmSyntax.TryExtractModName");
+        Check(VspSyntax.TryParseLayerRow(" bg_layer , -100 ", out var layerName, out var depth)
+            && layerName == "bg_layer" && depth == "-100", "VspSyntax.TryParseLayerRow");
+
+        string dir = Path.Combine(root, "vscdoc");
+        Directory.CreateDirectory(dir);
+        string vsc = Path.Combine(dir, "ENCORE.vsc");
+        string vsm = Path.Combine(dir, "ENCORE.vsm");
+        File.WriteAllText(vsc, "2000,0,1\n1000,0,0\n");
+        File.WriteAllText(vsm, "!obj:obj_demo\n!proxies:2\n0:2:1,0.5,EaseOutCubic,0,10,custom_x,1\nmpf\n0,4,cb_a\n");
+        var loaded = VscReader.LoadDocument(vsc, obj => obj == "obj_demo" ? ["custom_x"] : []);
+        Check(loaded.Notes.Count == 2 && loaded.Notes[0].Index == 1 && loaded.Notes[0].TimeMs == 1000f
+            && loaded.GimmickObject == "obj_demo" && loaded.ProxyCount == 2
+            && loaded.Mods.Count == 3 && loaded.Mods[2].StartBeat == 2f && loaded.Mods[2].ModId == 129
+            && loaded.Mods[2].EaseId == 10 && loaded.Mods[2].Proxy == 1
+            && loaded.Callbacks.Single().Name == "cb_a" && loaded.SourceChart != null,
+            "VscReader.LoadDocument combines VSC notes and VSM mods cleanly");
+    }
+
+    sealed class NoteCollectorSink(List<(float TimeMs, byte Type, byte Lane, double End)> target) : INoteRecordSink
+    {
+        double end;
+        public void AddField(int offset, byte key, byte type, object value)
+        {
+            if (key == 1 && value is not string)
+            {
+                end = value is Half h ? (double)h : Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+        public void EndNote(int offset, float timeMs, byte type, byte lane)
+        {
+            target.Add((timeMs, type, lane, end));
+            end = 0;
+        }
     }
 }

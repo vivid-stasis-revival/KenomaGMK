@@ -28,6 +28,13 @@ public sealed record VsbNote(int Index, int Offset, float TimeMs, byte Type, byt
             if (Extras[i].Key == key) return Extras[i];
         return null;
     }
+
+    /// <summary>按原版覆盖规则尝试获取最后一个匹配字段。</summary>
+    public bool TryGetExtra(byte key, out VsbField value)
+    {
+        value = LastField(key)!;
+        return value != null;
+    }
 }
 
 /// <summary>原始轨道记录。拍、持续拍数与端点值保留单精度位模式。</summary>
@@ -93,15 +100,43 @@ public sealed class VsbDocument
     public int PayloadLength { get; internal set; }
     /// <summary>FF 后附加的数据，可为空。</summary>
     public ReadOnlyMemory<byte> TrailingData => Bytes[PayloadLength..];
+    /// <summary>FF 结束标记之后的尾随字节数。</summary>
+    public int TrailingLength => Bytes.Length - PayloadLength;
     /// <summary>全部音符和时间控制记录，按文件顺序。</summary>
     public IReadOnlyList<VsbNote> Notes { get; }
     /// <summary>全部对象块，按文件顺序。</summary>
     public IReadOnlyList<VsbBlock> Blocks { get; }
+    IReadOnlyList<VsbMod>? mods;
+    IReadOnlyList<VsbCallback>? callbacks;
+    /// <summary>所有对象块展平后的源序 mod 列表。</summary>
+    public IReadOnlyList<VsbMod> Mods => mods ??= SourceBlocks.SelectMany(b => b.Mods).ToArray();
+    /// <summary>所有对象块展平后的源序回调列表。</summary>
+    public IReadOnlyList<VsbCallback> Callbacks => callbacks ??= SourceBlocks.SelectMany(b => b.Callbacks).ToArray();
     /// <summary>原版游玩选择最后声明的对象块。</summary>
     public VsbBlock? ActiveBlock => Blocks.Count == 0 ? null : Blocks[^1];
+    /// <summary>活动对象块声明的对象名，缺省为空字符串。</summary>
+    public string GimmickObject => ActiveBlock?.ObjectName ?? "";
+    /// <summary>活动对象块声明的 Proxy 数量，无对象块时为 0。</summary>
+    public int ProxyCount => ActiveBlock?.ProxyCount ?? 0;
+    /// <summary>文本谱面文档伴随解析出的源 <see cref="Chart"/>（VSC/VSM）；纯二进制文档为 null。</summary>
+    public Chart? SourceChart { get; internal set; }
+
+    internal static VsbDocument Create(string sourcePath, byte[] bytes, int payloadLength,
+        IEnumerable<VsbNote> notes, IEnumerable<VsbBlock> blocks, Chart? sourceChart = null)
+    {
+        var doc = new VsbDocument(bytes)
+        {
+            SourcePath = sourcePath,
+            PayloadLength = payloadLength,
+            SourceChart = sourceChart
+        };
+        doc.SourceNotes.AddRange(notes);
+        doc.SourceBlocks.AddRange(blocks);
+        return doc;
+    }
 
     /// <summary>将无损 VSB 文档投影为运行用 <see cref="Chart"/>，执行与严格读取一致的数值/轨道校验与扩展表映射。</summary>
-    public Chart ToChart(Func<string, IReadOnlyList<string>>? resolveExtraMods = null, int maxEvents = 1_000_000)
+    public Chart ToChart(Func<string, IReadOnlyList<string>>? resolveExtraMods = null, int maxEvents = 1_000_000, bool allowReversedHolds = false)
     {
         var chart = new Chart
         {
@@ -129,7 +164,7 @@ public sealed class VsbDocument
             }
             double start = note.TimeMs / 1000d;
             double end = note.Type == 2 && extra != null && extra.TryGetValue(1, out var e) ? Convert.ToDouble(e) / 1000d : start;
-            if (note.Type == 2 && end < start) throw new InvalidDataException("Hold ends before its start.");
+            if (!allowReversedHolds && note.Type == 2 && end < start) throw new InvalidDataException("Hold ends before its start.");
             if ((note.Type is 0 or 2 or 6 && note.Lane > 3) || (note.Type is 1 or 7 or 8 && note.Lane > 2))
                 throw new InvalidDataException($"Invalid lane {note.Lane} for note type {note.Type}.");
             chart.Notes.Add(new Note(start, note.Type, note.Lane, end, extra ?? Note.EmptyExtra));

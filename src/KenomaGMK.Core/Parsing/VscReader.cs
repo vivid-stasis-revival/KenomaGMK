@@ -149,6 +149,82 @@ public static class VscReader
         }
     }
 
+    /// <summary>
+    /// 按游玩协议载入 UTF-8 VSC 文本谱面并关联同曲难度或 GLOBAL 的 VSM，
+    /// 输出与 VSB 统一的 <see cref="VsbDocument"/> 并附带解析后的 <see cref="VsbDocument.SourceChart"/>。
+    /// </summary>
+    public static VsbDocument LoadDocument(string path, Func<string, IReadOnlyList<string>>? resolveExtraMods = null,
+        long maxChartBytes = ResourceLimits.ChartBytes, long maxVsmBytes = ResourceLimits.VsmBytes,
+        int maxEvents = ResourceLimits.MaxEvents)
+    {
+        if (ResourceLimits.Exceeds(new FileInfo(path).Length, maxChartBytes))
+        {
+            throw new InvalidDataException("VSC exceeds the configured size limit.");
+        }
+        byte[] bytes = File.ReadAllBytes(path);
+        var collector = new RawNoteCollector();
+        ReadRecords(bytes, collector);
+        List<VsbNote> ordered = collector.Notes.OrderBy(static n => n.TimeMs).ToList();
+
+        Chart? sourceChart = null;
+        List<VsbBlock> blocks = [];
+        string? gimmickPath = SongResources.FromFile(path).Gimmick;
+        if (gimmickPath != null)
+        {
+            long effectiveVsmLimit = ResourceLimits.Unlimited ? long.MaxValue : maxVsmBytes;
+            int effectiveEventLimit = ResourceLimits.CountLimit(maxEvents);
+            sourceChart = new Chart
+            {
+                Title = Path.GetFileNameWithoutExtension(path)
+            };
+            VsmReader.ReplaceMods(sourceChart, gimmickPath, effectiveVsmLimit, effectiveEventLimit);
+            byte proxyCount = (byte)(sourceChart.ProxyCountDeclared ? sourceChart.Proxies : 0);
+            if (sourceChart.ObjectName == "obj_custom_gimmick")
+            {
+                blocks.Add(new(0, proxyCount, sourceChart.ObjectName, [], []));
+            }
+            else
+            {
+                IReadOnlyList<string> extraMods = resolveExtraMods?.Invoke(sourceChart.ObjectName) ?? [];
+                var mods = new List<VsbMod>(sourceChart.Mods.Count);
+                foreach (var m in sourceChart.Mods)
+                {
+                    byte? id = ModCatalog.TryEncode(m.Name, extraMods);
+                    byte? ease = Easings.TryBinaryId(m.Ease);
+                    if (id == null || ease == null)
+                    {
+                        throw new InvalidDataException($"Unsupported VSM mod/easing: {m.Name} ({m.Ease}).");
+                    }
+                    mods.Add(new(mods.Count, 0, (float)m.Beat, (float)m.Duration, ease.Value,
+                        (float)m.From, (float)m.To, id.Value, (sbyte)m.Proxy));
+                }
+                var callbacks = new List<VsbCallback>(sourceChart.PerFrame.Count);
+                foreach (var cb in sourceChart.PerFrame)
+                {
+                    callbacks.Add(new(callbacks.Count, 0, (float)cb.StartBeat, (float)cb.EndBeat, cb.Function));
+                }
+                blocks.Add(new(0, proxyCount, sourceChart.ObjectName, mods.AsReadOnly(), callbacks.AsReadOnly()));
+            }
+        }
+        return VsbDocument.Create(path, bytes, bytes.Length, ordered, blocks, sourceChart);
+    }
+
+    sealed class RawNoteCollector : INoteRecordSink
+    {
+        List<VsbField>? fields;
+        internal List<VsbNote> Notes { get; } = [];
+
+        public void AddField(int offset, byte key, byte type, object value) =>
+            (fields ??= []).Add(new(offset, key, type, value));
+
+        public void EndNote(int offset, float timeMs, byte type, byte lane)
+        {
+            IReadOnlyList<VsbField> extras = fields == null ? Array.Empty<VsbField>() : fields.AsReadOnly();
+            Notes.Add(new(Notes.Count, offset, timeMs, type, lane, extras));
+            fields = null;
+        }
+    }
+
     // 游玩文件按 LF 分行；单独的 CR 位于行内时仍按旧读法处理。
     static IEnumerable<string> LineFeedRows(string text)
     {

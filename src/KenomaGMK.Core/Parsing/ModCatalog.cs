@@ -33,4 +33,31 @@ public static class ModCatalog
         return $"{obj}:mod_{id}";
     }
 
+    /// <summary>将全局或对象扩展 mod 名称反向编码为 VSB 二进制编号；无法表示为单字节编号时返回 null。</summary>
+    public static byte? TryEncode(string name, IReadOnlyList<string>? extraMods = null)
+        => TryEncode(name, extraMods, GlobalNames);
+
+    /// <summary>使用指定的全局 mod 名表将名称编码为 VSB 二进制编号。</summary>
+    public static byte? TryEncode(string name, IReadOnlyList<string>? extraMods, IReadOnlyList<string> globalNames)
+    {
+        for (int i = 0; i < globalNames.Count && i < 128; i++)
+        {
+            if (string.Equals(globalNames[i], name, StringComparison.Ordinal))
+            {
+                return (byte)i;
+            }
+        }
+        if (extraMods != null)
+        {
+            for (int j = 0; j < extraMods.Count && 129 + j <= byte.MaxValue; j++)
+            {
+                if (!string.IsNullOrWhiteSpace(extraMods[j]) && string.Equals(extraMods[j], name, StringComparison.Ordinal))
+                {
+                    return (byte)(129 + j);
+                }
+            }
+        }
+        return null;
+    }
+
 }

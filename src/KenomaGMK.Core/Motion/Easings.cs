@@ -46,6 +46,15 @@ public static class Easings
     /// <summary>返回文件中的曲线名。越界编号保留数字以便报告。</summary>
     public static string BinaryName(byte id) => id < BinaryNames.Length ? BinaryNames[id] : $"ease_{id}";
 
+    /// <summary>将 VSM 曲线名映射到 VSB 二进制编号（0..19）；无法表示为二进制缓动时返回 null。</summary>
+    public static byte? TryBinaryId(string ease)
+    {
+        string normalized = Normalize(ease);
+        if (normalized.Length == 0) return 0;
+        int index = Array.IndexOf(BinaryNames, normalized);
+        return index >= 0 ? (byte)index : null;
+    }
+
     /// <summary>求原版二进制曲线。未知编号按线性求值；游玩时的进度允许外推。</summary>
     public static double EvalBinary(int id, double t)
     {

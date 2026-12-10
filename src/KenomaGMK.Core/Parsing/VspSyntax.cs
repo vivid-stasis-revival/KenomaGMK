@@ -18,6 +18,21 @@ public static partial class VspSyntax
         return fields.Length >= 2 && fields[0] is ("static" or "animated") && fields[1].Length > 0 ? fields[1] : null;
     }
 
+    /// <summary>解析 #Layer 段单行 `层名, 深度` 声明，忽略非二列文本。</summary>
+    public static bool TryParseLayerRow(string trimmedLine, out string name, out string depthToken)
+    {
+        int comma = trimmedLine.IndexOf(',');
+        if (comma > 0 && trimmedLine.IndexOf(',', comma + 1) < 0)
+        {
+            name = trimmedLine[..comma].Trim();
+            depthToken = trimmedLine[(comma + 1)..].Trim();
+            return name.Length > 0;
+        }
+        name = "";
+        depthToken = "";
+        return false;
+    }
+
     /// <summary>枚举 VSP #Image 段中声明的全部图片 ID。</summary>
     public static IEnumerable<string> EnumerateDeclaredIds(string text)
     {

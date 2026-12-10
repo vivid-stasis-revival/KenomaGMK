@@ -30,7 +30,33 @@ public static class VsbReader
     }
 
     /// <summary>按文件顺序读取原始记录和尾随数据，不投影或排序。调用后可重用输入缓冲区。</summary>
-    public static VsbDocument ReadRaw(ReadOnlySpan<byte> bytes) => DecodeSnapshot(bytes.ToArray());
+    public static VsbDocument ReadRaw(ReadOnlySpan<byte> bytes) => ReadRaw(bytes, "<memory>");
+
+    /// <summary>按文件顺序读取原始记录和尾随数据，记录来源标识，不投影或排序。</summary>
+    public static VsbDocument ReadRaw(ReadOnlySpan<byte> bytes, string sourcePath)
+    {
+        var document = DecodeSnapshot(bytes.ToArray());
+        document.SourcePath = sourcePath;
+        return document;
+    }
+
+    /// <summary>仅同步读取音符段（0xC0..0xC1）并交给轻量 sink，读取到音符段结束即返回，不解码后续 mod 段。</summary>
+    public static void ReadNotes(Stream stream, INoteRecordSink sink)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(sink);
+        using var reader = new Input(stream);
+        Decode(reader, null, null, null, int.MaxValue, sink, stopAfterNotes: true);
+    }
+
+    /// <summary>仅从字节缓冲区同步读取音符段（0xC0..0xC1），读取到音符段结束即返回。</summary>
+    public static void ReadNotes(byte[] bytes, INoteRecordSink sink)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        ArgumentNullException.ThrowIfNull(sink);
+        using var reader = new Input(bytes);
+        Decode(reader, null, null, null, int.MaxValue, sink, stopAfterNotes: true);
+    }
 
     /// <summary>直接读取文件并移交缓冲区给原始文档，避免读取后再复制一次。</summary>
     public static VsbDocument LoadRaw(string path)
@@ -58,7 +84,8 @@ public static class VsbReader
     }
 
     static void Decode(Input r, Chart? c, IVsbRecordSink? raw,
-        Func<string, IReadOnlyList<string>>? resolveExtraMods, int maxEvents)
+        Func<string, IReadOnlyList<string>>? resolveExtraMods, int maxEvents,
+        INoteRecordSink? noteSink = null, bool stopAfterNotes = false)
     {
         if (!r.ReadBytes(5).SequenceEqual(new byte[]
         {
@@ -96,7 +123,11 @@ public static class VsbReader
                             {
                                 throw Bad(r, f);
                             }
-                            ReadNote(r, c, raw);
+                            ReadNote(r, c, raw ?? noteSink);
+                        }
+                        if (stopAfterNotes)
+                        {
+                            return;
                         }
                         break;
                     case 224:
@@ -113,7 +144,7 @@ public static class VsbReader
         }
     }
 
-    static void ReadNote(Input r, Chart? c, IVsbRecordSink? raw)
+    static void ReadNote(Input r, Chart? c, INoteRecordSink? raw)
     {
         long offset = r.Position - 1;
         byte type = 0, lane = 0;

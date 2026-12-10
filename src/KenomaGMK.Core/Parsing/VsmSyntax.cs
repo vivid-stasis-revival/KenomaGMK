@@ -27,6 +27,19 @@ public static partial class VsmSyntax
     [GeneratedRegex(@"^[\p{L}_][\p{L}\p{M}\p{N}_:.\-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex ModIdentifierRegex();
 
+    /// <summary>从单行 VSM 事件中提取第七字段规范写法之前的第六字段 mod 名，不重解析区间和数值。</summary>
+    public static bool TryExtractModName(string lineText, out string modName)
+    {
+        string[] fields = StripComment(lineText).Trim().Split(',', StringSplitOptions.TrimEntries);
+        if (fields.Length == 7 && fields[5].Length > 0)
+        {
+            modName = fields[5];
+            return true;
+        }
+        modName = "";
+        return false;
+    }
+
     /// <summary>去掉行尾 <c>//</c> 注释，仅保留正文语义段。</summary>
     public static string StripComment(string text)
     {
