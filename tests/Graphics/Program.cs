@@ -160,3 +160,15 @@ if (args.Length == 2 && args[0] == "--shader-packs") ShaderPackChecks.Corpus(arg
 NoteGeometryChecks.Run();
 
 if (args.Length == 2 && args[0] == "--shader-cache") ShaderCacheChecks.Run(args[1]);
+
+{
+    var normal=new KenomaGMK.Graphics.Notes.SkinPixels(3,1,1,0,0,0,3,1,3,1,[0,0,255,255, 0,0,255,255, 0,0,255,255]);
+    var overlay=new KenomaGMK.Graphics.Notes.SkinPixels(1,1,0,0,0,0,1,1,1,1,[255,0,0,255]);
+    byte[] pixels=new byte[12];
+    KenomaGMK.Graphics.Notes.PartialSkinMix.WriteBand(pixels,3,normal,overlay,.5,true);
+    if(!pixels.AsSpan().SequenceEqual(new byte[]{0,0,255,255,128,0,128,255,0,0,255,255}))
+        throw new Exception("Custom bumper extents or source/overlay rounding");
+    KenomaGMK.Graphics.Notes.PartialSkinMix.WriteBand(pixels,1,normal,overlay,.5,false);
+    if(!pixels.AsSpan(0,4).SequenceEqual(new byte[]{128,0,128,255}))throw new Exception("Native bumper origin");
+    Console.WriteLine("PASS shared partial-skin blend and native/custom extents");
+}
