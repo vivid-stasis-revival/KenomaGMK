@@ -25,48 +25,17 @@ public static class NativeOfflineBehaviorEmitter
     public static NativeEffectEvent ToEffectEvent(CustomTimeline.Callback cb) =>
         new(cb.Name,cb.Time*1000,0,0,cb.Value,1,cb.SourceOrder>=0?cb.SourceOrder:cb.Index);
 
-    public static void EmitMaskedStarFieldBehindMask(
-        MaskedStarFieldState state,
-        GimmickDefinition? definition,
-        GimmickTimeline timeline,
-        double time,
-        List<NativeSpriteCommand> sprites,
-        List<NativeRectCommand> rects)
-    {
-        double qTime = Math.Floor(Math.Max(0, time) * 60 + 1e-8) / 60.0;
-        var checker = state.CheckerAt(qTime);
-        int order = 10000;
-        double checkerAlpha = timeline.Get("lasthours_checker_alpha", qTime);
-        if (checker != null && checkerAlpha > 0)
-        {
-            for (int y = 0; y < 22; y++)
-                for (int x = 0; x < 40; x++)
-                    if (checker.Pixels[x + y * 40])
-                        NativeBehaviorEmitter.AddRect(rects, ref order, x * 8, y * 8, 8, 8, 255, checkerAlpha, GimmickStages.BehindMask);
-        }
-
-        EmitCenterRects(state, definition, qTime, sprites, ref order);
-    }
-
     public static void EmitCenterRects(MaskedStarFieldState state,GimmickDefinition? definition,double qTime,
         List<NativeSpriteCommand> sprites,ref int order)
     {
         int nowTick = Math.Max(0, (int)Math.Floor(qTime * 60 + 1e-8));
         int firstRect = MaskedStarFieldState.FirstBornAtOrAfter(state.CenterRects, nowTick - 60, static r => r.Birth);
-        var specs = definition?.Sprites;
         for (int i = firstRect; i < state.CenterRects.Count; i++)
         {
             var r = state.CenterRects[i];
             if (r.Birth > nowTick) break;
             double age = qTime - r.Birth / 60.0;
-            if (age < 0 || age >= 1) continue;
-            double e = NativeBehaviorEmitter.OutExpo(age), w = 161 * e, h = 91 * e;
-            int frame = (int)Math.Round(1 + 4 * (1 - e), MidpointRounding.ToEven);
-            string spriteName = r.Red ? "sp_sc_centerrect_red" : "sp_sc_centerrect_black";
-            if (specs != null && specs.TryGetValue(spriteName, out var sp) && sp.EffectiveFrameCount > 0)
-                frame = Math.Clamp(frame, 0, sp.EffectiveFrameCount - 1);
-            NativeBehaviorEmitter.AddBox(sprites, specs, ref order, spriteName, 160 - w, 90 - h, w * 2, h * 2,
-                frame: frame, stage: GimmickStages.BehindMask);
+            NativeBehaviorEmitter.CenterRect(definition,new(age,r.Red),sprites,ref order);
         }
     }
 
@@ -90,14 +59,7 @@ public static class NativeOfflineBehaviorEmitter
             if (age < 0 || qTime * 60 >= star.Death || alpha <= 0) continue;
             double move = star.Intro ? 0 : state.StarDisplacement(star, qTime);
             double x = star.X, y = star.Y + move, angle = star.InitialAngle + move * 4;
-            NativeBehaviorEmitter.AddSprite(sprites, ref order, "sp_sc_firework_star", x, y,
-                alpha: alpha, angle: angle, stage: GimmickStages.Mask);
-            if (star.Intro)
-            {
-                double scale = 1.5 - .5 * NativeBehaviorEmitter.Clamp01(age / .5);
-                NativeBehaviorEmitter.AddSprite(sprites, ref order, "sp_sc_firework_star", x, y,
-                    scale, scale, alpha * .5, angle: angle, stage: GimmickStages.Mask);
-            }
+            NativeBehaviorEmitter.MaskStar(new(x,y,angle,alpha,star.Intro,age),sprites,ref order);
         }
 
         int firstSlash = MaskedStarFieldState.FirstBornAtOrAfter(state.Slashes, nowTick - 60, static s => s.Birth);
@@ -106,11 +68,7 @@ public static class NativeOfflineBehaviorEmitter
             var slash = state.Slashes[i];
             if (slash.Birth > nowTick) break;
             double age = qTime - slash.Birth / 60.0;
-            if (age < 0 || age >= 1) continue;
-            float w = (float)(12 * Math.Pow(1 - age, 2));
-            if (w > 0)
-                lines.Add(new(new((float)slash.TopX, -10), new((float)slash.BottomX, 190), w, 0xFFFFFF, 1, GimmickStages.Mask)
-                { DrawOrder = ++order });
+            NativeBehaviorEmitter.MaskSlash(new(slash.TopX,slash.BottomX,age),lines,ref order);
         }
 
         int firstFw = MaskedStarFieldState.FirstBornAtOrAfter(state.Fireworks, nowTick - 22, static f => f.Birth);
@@ -120,9 +78,7 @@ public static class NativeOfflineBehaviorEmitter
             if (fw.Birth > nowTick) break;
             double age = qTime - fw.Birth / 60.0;
             if (age < 0 || qTime * 60 >= fw.Burst) continue;
-            double t = NativeBehaviorEmitter.Clamp01(age / .34), quad = t * (2 - t);
-            NativeBehaviorEmitter.AddSprite(sprites, ref order, "sp_sc_firework_star", fw.X,
-                190 + (fw.EndpointY - 190) * quad, 2 - quad, 2 - quad, angle: 360 * quad, stage: GimmickStages.MaskInvert);
+            NativeBehaviorEmitter.MaskRocket(new(fw.X,fw.EndpointY,age),sprites,ref order);
         }
 
         int firstFrag = MaskedStarFieldState.FirstBornAtOrAfter(state.Fragments, nowTick - 240, static p => p.Birth);
@@ -132,11 +88,7 @@ public static class NativeOfflineBehaviorEmitter
             if (frag.Birth > nowTick) break;
             double age = qTime - frag.Birth / 60.0;
             if (age < 0 || qTime * 60 >= frag.Death) continue;
-            double dist = MaskedStarFieldState.FragmentDistance(age, frag.Speed);
-            double x = frag.X + Math.Cos(frag.Direction) * dist;
-            double y = frag.Y - Math.Sin(frag.Direction) * dist + MaskedStarFieldState.FragmentGravity(age);
-            NativeBehaviorEmitter.AddSprite(sprites, ref order, "sp_sc_firework_particle", x, y,
-                frame: frag.Frame, stage: GimmickStages.MaskInvert);
+            NativeBehaviorEmitter.MaskFragment(new(frag.X,frag.Y,frag.Direction,frag.Speed,age,frag.Frame),sprites,ref order);
         }
     }
 

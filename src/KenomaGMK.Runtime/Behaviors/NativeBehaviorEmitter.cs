@@ -372,6 +372,57 @@ public static class NativeBehaviorEmitter
             AddSprite(sprites,ref order,"sp_holdnote_overlay",0,0,alpha:mod("holdoverlayalpha"),stage:GimmickStages.BeforeNotes);
     }
 
+    internal static void CenterRect(GimmickDefinition? definition, CenterRectPose r, List<NativeSpriteCommand> sprites, ref int order)
+    {
+        var specs=definition?.Sprites;
+        if (r.Age < 0 || r.Age >= 1) return;
+        double e = OutExpo(r.Age), w = 161 * e, h = 91 * e;
+        int frame = (int)Math.Round(1 + 4 * (1 - e), MidpointRounding.ToEven);
+        if (specs != null && specs.TryGetValue(r.Red ? "sp_sc_centerrect_red" : "sp_sc_centerrect_black", out var sp) && sp.EffectiveFrameCount > 0)
+            frame = Math.Clamp(frame, 0, sp.EffectiveFrameCount - 1);
+        AddBox(sprites, specs, ref order, r.Red ? "sp_sc_centerrect_red" : "sp_sc_centerrect_black",
+            160 - w, 90 - h, w * 2, h * 2, frame: frame, stage: GimmickStages.BehindMask);
+    }
+
+    internal static void MaskStar(MaskStarPose s, List<NativeSpriteCommand> sprites, ref int order)
+    {
+        if (s.Alpha <= 0) return;
+        AddSprite(sprites, ref order, "sp_sc_firework_star", s.X, s.Y, alpha: s.Alpha, angle: s.Angle, stage: GimmickStages.Mask);
+        if (s.Intro)
+        {
+            double scale = 1.5 - .5 * Clamp01(s.Age / .5);
+            AddSprite(sprites, ref order, "sp_sc_firework_star", s.X, s.Y, scale, scale,
+                s.Alpha * .5, angle: s.Angle, stage: GimmickStages.Mask);
+        }
+    }
+
+    internal static void MaskSlash(MaskSlashPose slash, List<NativeLineCommand> lines, ref int order)
+    {
+        if (slash.Age < 0 || slash.Age >= 1) return;
+        float w = (float)(12 * Math.Pow(1 - slash.Age, 2));
+        if (w > 0)
+            lines.Add(new(new((float)slash.X1, -10), new((float)slash.X2, 190), w, 0xFFFFFF, 1, GimmickStages.Mask)
+            { DrawOrder = ++order });
+    }
+
+    internal static void MaskRocket(FireworkRocketPose fw, List<NativeSpriteCommand> sprites, ref int order)
+    {
+        if (fw.Age < 0 || fw.Age >= 21d / 60) return;
+        double t = Clamp01(fw.Age / .34), quad = t * (2 - t);
+        AddSprite(sprites, ref order, "sp_sc_firework_star", fw.X, 190 + (fw.EndpointY - 190) * quad,
+            2 - quad, 2 - quad, angle: 360 * quad, stage: GimmickStages.MaskInvert);
+    }
+
+    internal static void MaskFragment(FireworkFragmentPose fragment, List<NativeSpriteCommand> sprites, ref int order)
+    {
+        if (fragment.Age < 0) return;
+        double dist = MaskedStarFieldState.FragmentDistance(fragment.Age, fragment.Speed);
+        double x = fragment.X + Math.Cos(fragment.Direction) * dist;
+        double y = fragment.Y - Math.Sin(fragment.Direction) * dist + MaskedStarFieldState.FragmentGravity(fragment.Age);
+        if (y < 180)
+            AddSprite(sprites, ref order, "sp_sc_firework_particle", x, y, frame: fragment.Frame, stage: GimmickStages.MaskInvert);
+    }
+
     public static void EmitMaskedStarField(
         GimmickDefinition? definition,
         Func<string, double> mod,
@@ -387,29 +438,17 @@ public static class NativeBehaviorEmitter
         List<NativeLineCommand> lines,
         ref int order)
     {
-        var specs = definition?.Sprites;
         foreach (var d in inverseDust)
             AddSprite(sprites, ref order, "pt_diamonddust", d.X, d.Y, frame: d.Frame, stage: GimmickStages.SceneInvert);
 
         double checkerAlpha = mod("lasthours_checker_alpha");
         if (checkerPixels != null && checkerAlpha > 0)
         {
-            for (int y = 0; y < 22; y++)
-                for (int x = 0; x < 40; x++)
-                    if (checkerPixels[x + y * 40])
-                        AddRect(rects, ref order, x * 8, y * 8, 8, 8, 255, checkerAlpha, GimmickStages.BehindMask);
+            foreach(var (x,y) in MaskedStarFieldState.FilledCells(checkerPixels))
+                AddRect(rects, ref order, x * 8, y * 8, 8, 8, 255, checkerAlpha, GimmickStages.BehindMask);
         }
 
-        foreach (var r in centerRects)
-        {
-            if (r.Age < 0 || r.Age >= 1) continue;
-            double e = OutExpo(r.Age), w = 161 * e, h = 91 * e;
-            int frame = (int)Math.Round(1 + 4 * (1 - e), MidpointRounding.ToEven);
-            if (specs != null && specs.TryGetValue(r.Red ? "sp_sc_centerrect_red" : "sp_sc_centerrect_black", out var sp) && sp.EffectiveFrameCount > 0)
-                frame = Math.Clamp(frame, 0, sp.EffectiveFrameCount - 1);
-            AddBox(sprites, specs, ref order, r.Red ? "sp_sc_centerrect_red" : "sp_sc_centerrect_black",
-                160 - w, 90 - h, w * 2, h * 2, frame: frame, stage: GimmickStages.BehindMask);
-        }
+        foreach (var r in centerRects) CenterRect(definition,r,sprites,ref order);
 
         // 无星体存活时遮罩仍为不透明黑底，避免透出底层房间。
         AddRect(rects, ref order, 0, 0, 320, 180, 0, 1, GimmickStages.Mask);
@@ -421,44 +460,13 @@ public static class NativeBehaviorEmitter
         AddSprite(sprites, ref order, "sp_self_stargazing", 0, 0, alpha: mod("stargaze_mask_sat_alpha"), frame: 1, stage: GimmickStages.Mask);
         AddSprite(sprites, ref order, "sp_self_stargazing_tsuki", 160, 0, alpha: mod("stargaze_mask_tsuki_alpha"), frame: 1, stage: GimmickStages.Mask);
 
-        foreach (var s in stars)
-        {
-            if (s.Alpha <= 0) continue;
-            AddSprite(sprites, ref order, "sp_sc_firework_star", s.X, s.Y, alpha: s.Alpha, angle: s.Angle, stage: GimmickStages.Mask);
-            if (s.Intro)
-            {
-                double scale = 1.5 - .5 * Clamp01(s.Age / .5);
-                AddSprite(sprites, ref order, "sp_sc_firework_star", s.X, s.Y, scale, scale,
-                    s.Alpha * .5, angle: s.Angle, stage: GimmickStages.Mask);
-            }
-        }
+        foreach (var s in stars) MaskStar(s,sprites,ref order);
 
-        foreach (var slash in slashes)
-        {
-            if (slash.Age < 0 || slash.Age >= 1) continue;
-            float w = (float)(12 * Math.Pow(1 - slash.Age, 2));
-            if (w > 0)
-                lines.Add(new(new((float)slash.X1, -10), new((float)slash.X2, 190), w, 0xFFFFFF, 1, GimmickStages.Mask)
-                { DrawOrder = ++order });
-        }
+        foreach (var slash in slashes) MaskSlash(slash,lines,ref order);
 
-        foreach (var fw in fireworks)
-        {
-            if (fw.Age < 0 || fw.Age >= 21d / 60) continue;
-            double t = Clamp01(fw.Age / .34), quad = t * (2 - t);
-            AddSprite(sprites, ref order, "sp_sc_firework_star", fw.X, 190 + (fw.EndpointY - 190) * quad,
-                2 - quad, 2 - quad, angle: 360 * quad, stage: GimmickStages.MaskInvert);
-        }
+        foreach (var fw in fireworks) MaskRocket(fw,sprites,ref order);
 
-        foreach (var fragment in fragments)
-        {
-            if (fragment.Age < 0) continue;
-            double dist = MaskedStarFieldState.FragmentDistance(fragment.Age, fragment.Speed);
-            double x = fragment.X + Math.Cos(fragment.Direction) * dist;
-            double y = fragment.Y - Math.Sin(fragment.Direction) * dist + MaskedStarFieldState.FragmentGravity(fragment.Age);
-            if (y < 180)
-                AddSprite(sprites, ref order, "sp_sc_firework_particle", x, y, frame: fragment.Frame, stage: GimmickStages.MaskInvert);
-        }
+        foreach (var fragment in fragments) MaskFragment(fragment,sprites,ref order);
     }
 
     public static void EmitGridSides(

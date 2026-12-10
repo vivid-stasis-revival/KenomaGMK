@@ -175,6 +175,13 @@ public sealed class MaskedStarFieldState
     public static double FragmentDistance(double time, double speed) =>
         12 * (time + ((0.5 * speed) - (speed * Math.Pow(2, (-10 * time) - 1))) * 1.4426950408889634);
 
+    public static IEnumerable<(int X,int Y)> FilledCells(bool[] pixels)
+    {
+        for(int y=0;y<22;y++)
+            for(int x=0;x<40;x++)
+                if(pixels[x+y*40]) yield return (x,y);
+    }
+
     public static double FragmentGravity(double time) =>
         600 * (time - 0.954929658551372 * Math.Sin(1.0471975511965976 * time));
 
