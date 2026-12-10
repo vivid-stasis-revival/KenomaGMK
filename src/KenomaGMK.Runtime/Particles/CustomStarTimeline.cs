@@ -31,6 +31,12 @@ public class CustomStarTimeline
     /// <param name="Bottom">底部 RGB 颜色。</param>
     /// <param name="Mask">是否绘制到遮罩层。</param>
     public sealed record Pose(double X, double Y, double Alpha, int Frame, uint Top, uint Bottom, bool Mask);
+    public static (double X,double Velocity,int Frame) BirthPose(uint ordinal,double low,double high)
+    {
+        uint n=unchecked(ordinal*31+1709);
+        return (Math.Min(110,Math.Floor(ParticleMotion.Hash(n)*111))+(ParticleMotion.Hash(n+1)<.5?0:210),
+            low+(high-low)*ParticleMotion.Hash(n+2),Math.Min(3,(int)(ParticleMotion.Hash(n+3)*4)));
+    }
     /// <summary>已按固定步长生成的星体及其存活区间。</summary>
     public List<Star> Stars { get; } = [];
     readonly double[] maskTravel, maskFade, colorTravel;
@@ -113,14 +119,11 @@ public class CustomStarTimeline
                 while (timer <= 0)
                 {
                     if (Stars.Count >= MaxStars) throw new InvalidDataException("Star simulation exceeds 100000 particles; increase starspawner_timer.");
-                    uint n = unchecked(++seed * 31 + 1709);
-                    double x = Math.Min(110, Math.Floor(ParticleMotion.Hash(n) * 111)) + (ParticleMotion.Hash(n + 1) < .5 ? 0 : 210);
-                    double low = sample("starspd_low", t), high = sample("starspd_high", t);
-                    double velocity = low + (high - low) * ParticleMotion.Hash(n + 2);
+                    var pose=BirthPose(++seed,sample("starspd_low",t),sample("starspd_high",t));
                     uint Rgb(string name) => (uint)Math.Clamp(sample(name, t), 0, 16777215);
                     alive.Add(Stars.Count);
-                    Stars.Add(new(t, double.PositiveInfinity, x, speed < 0 ? isMask ? 190 : 185 : isMask ? -10 : -5, velocity,
-                        (int)Math.Min(3, ParticleMotion.Hash(n + 3) * 4), isMask, isMask ? maskTravel[tick] : colorTravel[tick], maskFade[tick],
+                    Stars.Add(new(t, double.PositiveInfinity, pose.X, speed < 0 ? isMask ? 190 : 185 : isMask ? -10 : -5, pose.Velocity,
+                        pose.Frame, isMask, isMask ? maskTravel[tick] : colorTravel[tick], maskFade[tick],
                         sourceStars ? 0xffffff : Rgb("starchgcol_up_rgb"), sourceStars ? 0xffffff : Rgb("starchgcol_down_rgb")));
                     timer += interval;
                 }

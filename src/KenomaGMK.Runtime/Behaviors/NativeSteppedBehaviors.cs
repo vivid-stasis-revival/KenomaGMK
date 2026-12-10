@@ -19,6 +19,7 @@ public sealed class NativeSteppedBehaviors
     {
         public string Kind = "";
         public double Birth, X, Y, Speed, Vx, Vy, Angle, Direction, Age, Life = 4, Alpha = 1, Hue;
+        public float? BirthSaturation;
         public int Frame, Side;
         public bool Intro, Automatic, Red, Front;
     }
@@ -35,8 +36,9 @@ public sealed class NativeSteppedBehaviors
     readonly bool[] checkerPixels = new bool[40 * 22];
     readonly double[] fruitPrices = new double[4];
 
-    uint sideRandom, maskRandom, particleSeed;
-    double starTimer, sideTimer, ambientTimer, checkerOffset;
+    uint sideRandom, maskRandom, particleSeed,laneStarOrdinal;
+    int lastAmbientTick;
+    double starTimer, sideTimer, checkerOffset;
     bool fireworkRight, pictureVisible, pictureDead, ambientDestroyed, coverDestroyed;
     int pictureFrame, consoleCommandIndex, angelCheckerGeneration;
     double? endBlipBirth;
@@ -64,7 +66,8 @@ public sealed class NativeSteppedBehaviors
         sideRandom = 27171;
         maskRandom = 0x5A7C8E13;
         particleSeed = 9127;
-        starTimer = sideTimer = ambientTimer = checkerOffset = 0;
+        starTimer = sideTimer = checkerOffset = 0;
+        laneStarOrdinal=0;lastAmbientTick=0;
         fireworkRight = pictureVisible = pictureDead = ambientDestroyed = coverDestroyed = false;
         pictureFrame = consoleCommandIndex = angelCheckerGeneration = 0;
         endBlipBirth = null;
@@ -179,20 +182,11 @@ public sealed class NativeSteppedBehaviors
                 case "plaudite_pburst":
                     for (int group = 0; group < Math.Min(50000, Math.Ceiling(Math.Max(0, e.Value))); group++)
                     {
-                        double px = Math.Floor(HashUnit(ref particleSeed) * 321);
-                        for (int child = 0; child < Count(1); child++)
+                        for (int child=0;child<Count(1);child++)
                         {
-                            particles.Add(new()
-                            {
-                                Kind = "plaudite-dust",
-                                Birth = birth,
-                                X = px,
-                                Y = -10,
-                                Vy = HashUnit(ref particleSeed) * .75 * engine.Value("pburstspeed", fallback: 1),
-                                Life = 4,
-                                Hue = HashUnit(ref particleSeed),
-                                Frame = (int)(HashUnit(ref particleSeed) * 5) % 4
-                            });
+                            var dust=LayeredParticlesState.BurstBirth(birth,e.VisualSeed,group,child,(float)engine.Value("pburstspeed",fallback:1),engine.Value("rainbow"));
+                            particles.Add(new(){Kind="plaudite-dust",Birth=birth,X=dust.X,Y=dust.Y,Vy=dust.Vy,Life=dust.Life,
+                                Hue=dust.Hue,Frame=dust.Frame,BirthSaturation=dust.Saturation});
                         }
                     }
                     break;
@@ -325,48 +319,33 @@ public sealed class NativeSteppedBehaviors
                 int guard = 0;
                 while (starTimer <= 0 && guard++ < 100)
                 {
-                    int side = MaskInt(0, 1);
                     if (definition.HasBehavior("masked-starfield"))
-                        SpawnMaskStar(engine, seconds, MaskInt(0, 110) + 210 * side, -5);
+                    {
+                        int side=MaskInt(0,1);
+                        SpawnMaskStar(engine,seconds,MaskInt(0,110)+210*side,-5);
+                    }
                     else
                     {
-                        double low = engine.Value("starspd_low"), high = engine.Value("starspd_high");
-                        particles.Add(new()
-                        {
-                            Kind = "lane-star",
-                            Birth = seconds,
-                            X = MaskInt(0, 110) + 210 * side,
-                            Y = engine.Value("starspd_multiplier") < 0 ? 185 : -5,
-                            Frame = MaskInt(0, 3),
-                            Speed = low + (high - low) * MaskRandom()
-                        });
+                        var pose=CustomStarTimeline.BirthPose(++laneStarOrdinal,engine.Value("starspd_low"),engine.Value("starspd_high"));
+                        particles.Add(new(){Kind="lane-star",Birth=seconds,X=pose.X,Y=engine.Value("starspd_multiplier")<0?185:-5,
+                            Frame=pose.Frame,Speed=pose.Velocity});
                     }
                     starTimer += Math.Max(.4, engine.Value("starspawner_timer"));
                 }
             }
             if (definition.HasBehavior("jacket-particles") && seconds < endingParticleTime)
             {
-                ambientTimer += dt * 60;
-                while (ambientTimer >= 2)
-                {
-                    ambientTimer -= 2;
-                    double x = Math.Floor(HashUnit(ref particleSeed) * 321), y = Math.Floor(HashUnit(ref particleSeed) * 181);
-                    for (int i = 0; i < Count(1); i++)
+                int tickNow=(int)Math.Floor(seconds*60+1e-8);
+                int first=Math.Max(2,Math.Max(lastAmbientTick+1,tickNow-119));
+                for(int tick=first+(first&1);tick<=tickNow;tick+=2)
+                    for(int child=0;child<Count(1);child++)
                     {
-                        particles.Add(new()
-                        {
-                            Kind = "plaudite-dust",
-                            Birth = seconds,
-                            X = x,
-                            Y = y,
-                            Vx = (HashUnit(ref particleSeed) * 2 - 1) * 1.5,
-                            Vy = (HashUnit(ref particleSeed) * 2 - 1) * 1.5,
-                            Life = 2,
-                            Frame = (int)(HashUnit(ref particleSeed) * 5) % 4,
-                            Hue = HashUnit(ref particleSeed)
-                        });
+                        var dust=AmbientDust.Birth(tick,child,engine.Value("rainbow"));
+                        double age=Math.Max(0,seconds-dust.Time);
+                        particles.Add(new(){Kind="plaudite-dust",Birth=dust.Time,X=dust.X+dust.Vx*age*60,Y=dust.Y+dust.Vy*age*60,
+                            Vx=dust.Vx,Vy=dust.Vy,Life=dust.Life,Frame=dust.Frame,Hue=dust.Hue,BirthSaturation=dust.Saturation});
                     }
-                }
+                lastAmbientTick=tickNow;
             }
         }
 
@@ -489,7 +468,7 @@ public sealed class NativeSteppedBehaviors
                     break;
                 case "jacket-particles":
                     var dust = particles.Where(static p => p.Kind == "plaudite-dust")
-                        .Select(static p => new NativeBehaviorEmitter.PlauditeDustPose(p.X, p.Y, p.Alpha, p.Frame, p.Hue, p.Red, p.Front));
+                        .Select(static p => new NativeBehaviorEmitter.PlauditeDustPose(p.X, p.Y, p.Alpha, p.Frame, p.Hue, p.Red, p.Front,p.BirthSaturation));
                     double transition = behavior.Number("transitionTime", 783.453);
                     NativeBehaviorEmitter.EmitJacketParticles(behavior, dust, engine.Events, timeMs,
                         endingParticleTime, transition, M, sprites, rects, lines, ref order);

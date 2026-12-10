@@ -12,6 +12,15 @@ public sealed class LayeredParticlesState
     public List<DustParticle> Bursts { get; } = [];
     public double EndingTime { get; }
 
+    public static DustParticle BurstBirth(double time,int index,int group,int child,float speed,double saturation)
+    {
+        uint seed=unchecked((uint)index*65537+(uint)group*83+1741);
+        uint random=seed+(uint)child*13+1;
+        return new(time,MathF.Floor(ParticleMotion.Hash(seed)*321),-10,0,(float)(ParticleMotion.Hash(random)*.75*speed),
+            AmbientParticleBuilder.DiamondFrame(ParticleMotion.Hash(random+1)),MathF.Floor(ParticleMotion.Hash(random+2)*256)/255,
+            (float)Math.Clamp(saturation,0,1),time+4,true,4,true);
+    }
+
     public LayeredParticlesState(GimmickTimeline timeline)
     {
         var ending = timeline.Callbacks.FirstOrDefault(static e => e.Name == "plaudite_ending_event");
@@ -32,16 +41,10 @@ public sealed class LayeredParticlesState
             }
             for (int group = 0; group < requested; group++)
             {
-                uint seed = unchecked((uint)callback.Index * 65537 + (uint)group * 83 + 1741);
-                float x = MathF.Floor(ParticleMotion.Hash(seed) * 321);
-                for (uint child = 0; child < 2; child++)
+                for (int child = 0; child < 2; child++)
                 {
-                    uint random = seed + child * 13 + 1;
-                    float velocity = (float)(ParticleMotion.Hash(random) * .75 * timeline.Get("pburstspeed", callback.Time));
-                    var particle = new DustParticle(callback.Time, x, -10, 0, velocity,
-                        AmbientParticleBuilder.DiamondFrame(ParticleMotion.Hash(random + 1)),
-                        MathF.Floor(ParticleMotion.Hash(random + 2) * 256) / 255,
-                        (float)Math.Clamp(timeline.Get("rainbow", callback.Time), 0, 1), callback.Time + 4, true, 4, true);
+                    var particle = BurstBirth(callback.Time,callback.Index,group,child,
+                        (float)timeline.Get("pburstspeed",callback.Time),timeline.Get("rainbow",callback.Time));
                     double death = particle.Death;
                     var startOffset = timeline.ParticleOffset(particle.Time);
                     for (int tick = 1; tick <= 240; tick++)
