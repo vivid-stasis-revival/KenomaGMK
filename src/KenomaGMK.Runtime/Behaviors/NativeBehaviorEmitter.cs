@@ -407,7 +407,7 @@ public static class NativeBehaviorEmitter
 
     internal static void MaskRocket(FireworkRocketPose fw, List<NativeSpriteCommand> sprites, ref int order)
     {
-        if (fw.Age < 0 || fw.Age >= 21d / 60) return;
+        if (fw.Age < 0 || fw.Age >= MaskedStarFieldState.RocketTicks / 60d) return;
         double t = Clamp01(fw.Age / .34), quad = t * (2 - t);
         AddSprite(sprites, ref order, "sp_sc_firework_star", fw.X, 190 + (fw.EndpointY - 190) * quad,
             2 - quad, 2 - quad, angle: 360 * quad, stage: GimmickStages.MaskInvert);

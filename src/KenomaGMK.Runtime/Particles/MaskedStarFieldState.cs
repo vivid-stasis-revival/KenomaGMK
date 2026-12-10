@@ -52,7 +52,7 @@ public sealed class MaskedStarFieldState
         for (int tick = 1; tick <= ticks; tick++)
             movementPrefix[tick] = movementPrefix[tick - 1] + Finite(timeline.Get("starspd_multiplier", tick / 60.0), 1);
 
-        random = 0x5A7C8E13u;
+        random = InitialSeed;
         var events = chart.Mods
             .Where(e => IsInstanceCallback(e.Name))
             .OrderBy(e => e.Beat).ThenBy(e => e.Order)
@@ -152,12 +152,12 @@ public sealed class MaskedStarFieldState
 
     void FireworkSpawn(int birth, double x, double endpointY)
     {
-        int burst = birth + (int)Math.Ceiling(.34 * 60);
+        int burst = birth + RocketTicks;
         Fireworks.Add(new(birth, burst, x, endpointY));
-        for (int i = 0; i < 30 && Fragments.Count < MaxEffects * 30; i++)
+        for (int i = 0; i < FragmentCount && Fragments.Count < MaxEffects * FragmentCount; i++)
         {
-            int frame = Int(0, 3);
-            double angle = Real(0, 360), speed = Real(2.8, 4.8), y = endpointY, direction = angle * Math.PI / 180;
+            var (frame,direction,speed)=SampleFragment(ref random);
+            double y=endpointY;
             int death = movementPrefix.Length;
             for (int t = burst; t < movementPrefix.Length; t++)
             {
@@ -174,6 +174,25 @@ public sealed class MaskedStarFieldState
 
     public static double FragmentDistance(double time, double speed) =>
         12 * (time + ((0.5 * speed) - (speed * Math.Pow(2, (-10 * time) - 1))) * 1.4426950408889634);
+
+    internal const uint InitialSeed=0x5A7C8E13u;
+    internal const int RocketTicks=21, FragmentCount=30;
+
+    // Reserve the children when the rocket is authored. Seeking and live playback then
+    // consume the same RNG stream even if other callbacks arrive before its burst tick.
+    internal static (int Frame,double Direction,double Speed) SampleFragment(ref uint random)
+    {
+        int frame=(int)(ParticleMotion.Next(ref random)*4);
+        double angle=ParticleMotion.Next(ref random)*360;
+        return (frame,angle*Math.PI/180,2.8+ParticleMotion.Next(ref random)*2);
+    }
+
+    internal static void FillChecker(bool[] pixels, double threshold,ref uint random)
+    {
+        if(!double.IsFinite(threshold)) threshold=0;
+        for(int x=0;x<40;x++)
+            for(int y=0;y<22;y++) pixels[x+y*40]=ParticleMotion.Next(ref random)*100>=threshold;
+    }
 
     public static IEnumerable<(int X,int Y)> FilledCells(bool[] pixels)
     {
@@ -217,8 +236,7 @@ public sealed class MaskedStarFieldState
         if (Checkers.Count >= 2048) return;
         var pixels = new bool[40 * 22];
         double threshold = Finite(timeline.Get("lasthours_checker_chance", tick / 60.0), 0);
-        for (int x = 0; x < 40; x++)
-            for (int y = 0; y < 22; y++) pixels[x + y * 40] = Real(0, 100) >= threshold;
+        FillChecker(pixels,threshold,ref random);
         Checkers.Add(new(tick, pixels, nextCheckerRevision++));
     }
 }

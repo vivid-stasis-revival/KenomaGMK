@@ -29,7 +29,7 @@ public sealed class NativeSteppedBehaviors
     int objectTick;
     readonly List<EffectParticle> particles = [];
     readonly List<(double Time, double X, double Y, bool Red)> centerRects = [];
-    readonly List<(double Time, double X, double EndY, bool Burst)> fireworks = [];
+    readonly List<(double Time, double X, double EndY)> fireworks = [];
     readonly List<(double Time, double X1, double X2)> maskSlashes = [];
     readonly List<double> picturePulses = [];
     readonly List<NativeBehaviorEmitter.PictureCubePose> pictureCubes = [];
@@ -68,7 +68,7 @@ public sealed class NativeSteppedBehaviors
         controlWrites.Clear();
         consoleCommands.Clear();
         sideRandom = 27171;
-        maskRandom = 0x5A7C8E13;
+        maskRandom = MaskedStarFieldState.InitialSeed;
         particleSeed = 9127;
         starTimer = sideTimer = checkerOffset = 0;
         laneStarOrdinal=0;lastAmbientTick=0;
@@ -90,10 +90,7 @@ public sealed class NativeSteppedBehaviors
 
     void RefreshChecker(GimmickSteppedEngine engine)
     {
-        double chance = engine.Value("lasthours_checker_chance");
-        for (int x = 0; x < 40; x++)
-            for (int y = 0; y < 22; y++)
-                checkerPixels[x + y * 40] = MaskRandom() * 100 >= chance;
+        MaskedStarFieldState.FillChecker(checkerPixels,engine.Value("lasthours_checker_chance"),ref maskRandom);
     }
 
     void SpawnSideStar(GimmickSteppedEngine engine, double seconds, int side, bool automatic, List<string> warnings)
@@ -193,7 +190,15 @@ public sealed class NativeSteppedBehaviors
                     maskSlashes.Add((birth, MaskRandom() * 110 + side, MaskRandom() * 110 + side));
                     break;
                 case "chorus_firework":
-                    fireworks.Add((birth, MaskInt(10, 104) + (fireworkRight ? 206 : 0), MaskInt(20, 90), false));
+                    double rocketX=MaskInt(10,104)+(fireworkRight?206:0), endY=MaskInt(20,90);
+                    fireworks.Add((birth,rocketX,endY));
+                    double burst=birth+MaskedStarFieldState.RocketTicks/60d;
+                    for(int n=0;n<MaskedStarFieldState.FragmentCount;n++)
+                    {
+                        var child=MaskedStarFieldState.SampleFragment(ref maskRandom);
+                        particles.Add(new(){Kind="fragment",Birth=burst,Age=seconds-burst,X=rocketX,Y=endY,
+                            Direction=child.Direction,Speed=child.Speed,Frame=child.Frame,Life=30});
+                    }
                     fireworkRight = !fireworkRight;
                     break;
                 case "refreshdialogue": priceBodyIndex = (int)engine.Value("dialogue_id"); break;
@@ -370,14 +375,7 @@ public sealed class NativeSteppedBehaviors
             }
         }
 
-        for (int i = 0; i < fireworks.Count; i++)
-        {
-            var fw = fireworks[i];
-            if (fw.Burst || seconds < fw.Time + 21d / 60) continue;
-            for (int n = 0; n < 30; n++)
-                particles.Add(new() { Kind = "fragment", Birth = fw.Time + 21d / 60, X = fw.X, Y = fw.EndY, Direction = MaskRandom() * Math.Tau, Speed = 2.8 + MaskRandom() * 2, Frame = MaskInt(0, 3), Life = 30 });
-            fireworks[i] = fw with { Burst = true };
-        }
+
         centerRects.RemoveAll(r => seconds - r.Time >= 1);
         maskSlashes.RemoveAll(s => seconds - s.Time >= 1);
         fireworks.RemoveAll(f => seconds - f.Time >= 1);
