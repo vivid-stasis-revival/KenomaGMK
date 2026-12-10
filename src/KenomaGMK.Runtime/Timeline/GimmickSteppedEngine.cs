@@ -183,8 +183,8 @@ public sealed class GimmickSteppedEngine
 
     public long NextBurstId() => ++burstSequence;
 
-    public void AddSideBurst(double timeMs, string name, int count, float speed) =>
-        Bursts.Add(new(++burstSequence, timeMs, name == "pburstleft" ? count : 0, name == "pburstright" ? count : 0, speed));
+    public void AddSideBurst(double timeMs, string name, int count, float speed, int? sourceOrder=null) =>
+        Bursts.Add(new(++burstSequence, timeMs, name == "pburstleft" ? count : 0, name == "pburstright" ? count : 0, speed){SourceOrder=sourceOrder});
 
     public IEnumerable<NativeEffectEvent> PastEvents(string name, double timeMs, double lifetimeSeconds = double.PositiveInfinity) =>
         Events.Where(e => e.Name == name && e.TimeMs <= timeMs && timeMs < e.TimeMs + lifetimeSeconds * 1000);

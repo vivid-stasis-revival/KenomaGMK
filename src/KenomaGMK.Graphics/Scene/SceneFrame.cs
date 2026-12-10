@@ -463,7 +463,11 @@ public sealed record NativeMusicFade(double TimeMs, double DurationMs, float Fro
 public sealed record NativeSongSeek(double TimeMs, double TargetMs, double FadeInMs);
 
 /// <summary>侧边爆发粒子事件。</summary>
-public sealed record NativeParticleBurst(long Id, double TimeMs, int Left, int Right, float Speed);
+public sealed record NativeParticleBurst(long Id, double TimeMs, int Left, int Right, float Speed)
+{
+    // A chart event keeps its original random seed. Live-only impulses still have a unique Id for consumption.
+    public int? SourceOrder {get;init;}
+}
 
 /// <summary>交互式插段音频控制命令。</summary>
 public sealed record NativeInterludeAudioCommand(int Id, string Kind, string? Path, float Gain, bool Loop, double PresentationMs)

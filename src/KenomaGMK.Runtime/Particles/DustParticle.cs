@@ -22,6 +22,26 @@ public static class AmbientDust
             AmbientParticleBuilder.DiamondFrame(ParticleMotion.Hash(seed + 2)),
             MathF.Floor(ParticleMotion.Hash(seed + 3) * 256) / 255f, (float)Math.Clamp(saturation, 0, 1), time + 2);
     }
+    public static DustParticle SideBirth(double time,int sourceOrder,int group,int child,bool left,float speed,double saturation)
+    {
+        uint seed=unchecked((uint)sourceOrder*3011+(uint)group*23+1717);
+        float y=MathF.Floor(ParticleMotion.Hash(seed)*281)-50;
+        float power=(left?-1:1)*1.5f*(3+ParticleMotion.Hash(seed+1)*2)*speed;
+        uint offset=unchecked((uint)child*2);
+        return new(time,left?130:190,y,ParticleMotion.Hash(seed+2+offset)*.5f*power,0,
+            Math.Min(3,(int)(ParticleMotion.Hash(seed+3+offset)*4)),MathF.Floor(ParticleMotion.Hash(seed+4+offset)*256)/255f,
+            (float)Math.Clamp(saturation,0,1),time+4,true,4,true);
+    }
+
+    /// <summary>Analytic pose at a song instant. Power is a displacement integral from birth, not per-frame velocity.</summary>
+    public static bool TryPose(DustParticle birth,double time,Vector2 powerDelta,out Vector2 position,out float fade)
+    {
+        float ticks=(float)(time-birth.Time)*60;
+        position=new(birth.X+birth.Vx*ticks+powerDelta.X,birth.Y+birth.Vy*ticks+powerDelta.Y);
+        fade=(float)(1-(time-birth.Time)/birth.Life);
+        return time>=birth.Time && time<birth.Death && !ParticleMotion.OutsideField(position.X,position.Y);
+    }
+
 }
 
 /// <summary>公共背景尘埃、pburstleft/pburstright、plaudite_pburst 及声明式粒子发射器的 60 Hz 预计算。</summary>
@@ -106,30 +126,21 @@ internal static class AmbientParticleBuilder
         BurstSchedule.Side(events, duration, chart.Diagnostics.Add, (e, groups) =>
         {
             double time = e.Time;
-            float x = e.Name == "pburstleft" ? 130 : 190, dir = e.Name == "pburstleft" ? -1 : 1;
             float speed = (float)get("pburstspeed", time);
+            double saturation = get("rainbow",time);
+            var born = particleOffset(time);
             for (int group = 0; group < groups; group++)
-            {
-                uint seed = unchecked((uint)e.Order * 3011 + (uint)group * 23 + 1717);
-                float y = MathF.Floor(ParticleMotion.Hash(seed) * 281) - 50;
-                float power = dir * 1.5f * (3 + ParticleMotion.Hash(seed + 1) * 2) * speed;
-                for (uint i = 0; i < 2; i++)
+                for (int i = 0; i < 2; i++)
                 {
-                    float vx = ParticleMotion.Hash(seed + 2 + i * 2) * .5f * power;
-                    double death = time + 4;
-                    float hue = MathF.Floor(ParticleMotion.Hash(seed + 4 + i * 2) * 256) / 255f;
-                    float saturation = (float)Math.Clamp(get("rainbow", time), 0, 1);
-                    var born = particleOffset(time);
-                    for (int frame = 1; frame <= 240; frame++)
+                    var particle=AmbientDust.SideBirth(time,e.Order,group,i,e.Name=="pburstleft",speed,saturation);
+                    double death=particle.Death;
+                    for (int frame=1;frame<=240;frame++)
                     {
-                        double at = time + frame / 60.0;
-                        var offset = particleOffset(at) - born;
-                        if (ParticleMotion.OutsideField(x + vx * frame + offset.X, y + offset.Y)) { death = at; break; }
+                        double at=time+frame/60d;
+                        if(!AmbientDust.TryPose(particle,at,particleOffset(at)-born,out _,out _)) {death=at;break;}
                     }
-                    particles.Add(new(time, x, y, vx, 0, (int)Math.Min(3, ParticleMotion.Hash(seed + 3 + i * 2) * 4),
-                        hue, saturation, death, true, 4, true));
+                    particles.Add(death==particle.Death?particle:particle with {Death=death});
                 }
-            }
         });
     }
 
