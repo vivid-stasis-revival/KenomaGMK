@@ -99,6 +99,17 @@ public sealed class Checkerboard
 
     public int Generation(double time) => SortedSearch.UpperBound(Updates, time, static x => x);
 
+    /// <summary>Replay only missing tile generations. Rewind requires clearing, since transparent tiles retain prior pixels.</summary>
+    public static void Replay(int previous, int wanted, Action<bool> begin, Action<int,int,int> tile)
+    {
+        if (wanted == previous) return;
+        bool reset = previous < 0 || wanted < previous;
+        begin(reset);
+        for (int generation = reset ? 0 : previous + 1; generation <= wanted; generation++)
+            for (int x = 0; x < 32; x++) for (int y = 0; y < 18; y++)
+                tile(x * 10, y * 10, CellFrame(generation, x * 18 + y));
+    }
+
     public static int CellFrame(int generation, int cell) => generation == 0 ? 2 : Math.Min(2,
         (int)(ParticleMotion.Hash(unchecked((uint)generation * 9743 + (uint)cell * 137 + 9127)) * 3));
 }

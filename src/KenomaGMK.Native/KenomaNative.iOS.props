@@ -1,0 +1,6 @@
+<Project>
+  <!-- Keep shared P/Invokes visible to dyld in an iOS process statically linked with kenoma-native. -->
+  <ItemGroup>
+    <ReferenceNativeSymbol Include="kenoma_parse_vsb;kg_core_abi_version;kg_core_build_bpm;kg_core_build_bpm_unlimited;kg_core_free_packet;kg_core_motion_batch;kg_core_motion_indexed;kg_core_parse_vsc;kg_core_parse_vsc_compact;kg_core_parse_vsc_unlimited;kg_core_parse_vsm;kg_core_parse_vsm_unlimited;kg_core_tracks_abi_version;kg_core_tracks_create;kg_core_tracks_eval;kg_core_tracks_free" SymbolType="Function" />
+  </ItemGroup>
+</Project>
