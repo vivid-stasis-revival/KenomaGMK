@@ -37,7 +37,6 @@ public static class NativeSequenceEmitter
         GimmickDefinition? definition = null)
     {
         if (sequence == null) return;
-        double M(string role, double fallback = 0) => sequence.Mods.TryGetValue(role, out var name) ? mod(name) : fallback;
 
         IReadOnlyList<NativeRoomLayerFrame> bgEffects = backgroundEffects ?? [];
         if (backgroundEffects == null && resolveBuiltInRoomEffects && !string.IsNullOrEmpty(roomPresetOrName))
@@ -47,27 +46,42 @@ public static class NativeSequenceEmitter
             bgEffects = resolvedBg;
         }
 
+        foreach (var (layerName, cmd) in Backgrounds(sequence, mod))
+            sprites.Add(cmd with { Effect = bgEffects.FirstOrDefault(l => l.Name == layerName)?.Effect });
+        AppendSlashes(sequence, events, timeMs, lines);
+        AppendHealthBar(sequence, mod, resolveHpShake, sprites);
+        if (Cg(sequence, mod) is { } cg)
+            sprites.Add(cg with { Effect = sequence.CgEffect is { } effect ? RoomEffectEvaluator.ToShaderPass(effect, scalar) : null });
+        if (HoldOverlay(sequence, mod) is { } overlay) sprites.Add(overlay);
+
+        AppendPortraits(sequence.SceneActions, cueTimeMs, timeMs, sprites, rectangles);
+
+        float Width(string value) => measureStoryWidth?.Invoke(value) ?? value.Length * 5;
+        var story = NativeStoryState.Sample(sequence, timeMs / 1000.0, trigger => triggerTimeMs(trigger) <= timeMs, Width, storyContext);
+        AppendStoryBox(story, Width, sprites, text);
+
+        if (EndFade(sequence, timeMs, triggerTimeMs) is { } fade) rectangles.Add(fade);
+    }
+
+    public static IEnumerable<(string? Layer, NativeSpriteCommand Command)> Backgrounds(NativeSequenceDefinition sequence, Func<string, double> mod)
+    {
         foreach (string role in new[] { "chorus", "enddrop" })
         {
-            double alpha = M(role + "Alpha");
+            double alpha = Read(sequence, mod, role + "Alpha");
             if (alpha > 0 && sequence.Sprites.TryGetValue(role, out var background))
-            {
-                NativeShaderPass? effect = sequence.BackgroundLayers.TryGetValue(role, out var layerName)
-                    ? bgEffects.FirstOrDefault(l => l.Name == layerName)?.Effect
-                    : null;
-                sprites.Add(new(background, Vector2.Zero, Vector2.One, 0, (float)alpha, 0, 0xFFFFFF,
-                    Definitions.GimmickStages.Background, 800, 0, false)
-                {
-                    StretchToScreen = true,
-                    Effect = effect,
-                    EffectSurfaceSize = new(320, 180),
-                    TintAfterShader = true,
-                    EffectOpaqueBlack = true,
-                    DrawOrder = role == "chorus" ? 0 : 1
-                });
-            }
+                yield return (sequence.BackgroundLayers.GetValueOrDefault(role), new NativeSpriteCommand(background,
+                    Vector2.Zero, Vector2.One, 0, (float)alpha, 0, 0xFFFFFF, GimmickStages.Background, 800, 0, false)
+                { StretchToScreen = true, EffectSurfaceSize = new(320, 180), TintAfterShader = true,
+                    EffectOpaqueBlack = true, DrawOrder = role == "chorus" ? 0 : 1 });
         }
+    }
 
+    static double Read(NativeSequenceDefinition sequence, Func<string, double> mod, string role, double fallback = 0) =>
+        sequence.Mods.TryGetValue(role, out var name) ? mod(name) : fallback;
+
+    public static void AppendSlashes(NativeSequenceDefinition sequence, IReadOnlyList<NativeEffectEvent> events,
+        double timeMs, List<NativeLineCommand> lines)
+    {
         string? slashMod = sequence.Mods.GetValueOrDefault("slash");
         string? gunMod = sequence.Mods.GetValueOrDefault("gun");
         foreach (var e in events)
@@ -96,8 +110,12 @@ public static class NativeSequenceEmitter
                     "inverse-destination-zero"));
             }
         }
+    }
 
-        double hpAlpha = M("hpAlpha");
+    public static void AppendHealthBar(NativeSequenceDefinition sequence, Func<string, double> mod,
+        Func<string, (double X, double Y)>? resolveHpShake, List<NativeSpriteCommand> sprites)
+    {
+        double hpAlpha = Read(sequence, mod, "hpAlpha");
         if (sequence.Sprites.TryGetValue("hpBar", out var bar))
             sprites.Add(new(bar, new(0, 165), Vector2.One, 0, (float)hpAlpha, 0, 0xFFFFFF, Definitions.GimmickStages.Gui, 0, 0, false));
         if (sequence.Sprites.TryGetValue("hpFill", out var fill))
@@ -106,33 +124,27 @@ public static class NativeSequenceEmitter
                 ? resolveHpShake(shakeMod)
                 : (X: 0.0, Y: 0.0);
             sprites.Add(new(fill, new((float)(56 + shake.X), (float)(169 + shake.Y)),
-                new((float)(M("hpAmount") / 100), 1), 0, (float)hpAlpha, 0, 0xFFFFFF, Definitions.GimmickStages.Gui, 0, 1, false));
-        }
-
-        if (sequence.Sprites.TryGetValue("cg", out var cg))
-        {
-            sprites.Add(new(cg, new(160, 0), new((float)(M("cgScale") / 4), .25f), 0, (float)M("cgAlpha", 1),
-                (int)Math.Floor(M("cgFrame")), 0xFFFFFF, Definitions.GimmickStages.Gui, 0, 0, false)
-            {
-                Effect = sequence.CgEffect is { } cgEffect ? RoomEffectEvaluator.ToShaderPass(cgEffect, scalar) : null
-            });
-        }
-
-        if (M("whiteOverlay") >= .5 && sequence.Sprites.TryGetValue("holdOverlay", out var overlay))
-            sprites.Add(new(overlay, Vector2.Zero, Vector2.One, 0, 1, 3, 0xFFFFFF, Definitions.GimmickStages.BeforeHoldOverlay, 0, 0, false));
-
-        AppendPortraits(sequence.SceneActions, cueTimeMs, timeMs, sprites, rectangles);
-
-        float Width(string value) => measureStoryWidth?.Invoke(value) ?? value.Length * 5;
-        var story = NativeStoryState.Sample(sequence, timeMs / 1000.0, trigger => triggerTimeMs(trigger) <= timeMs, Width, storyContext);
-        AppendStoryBox(story, Width, sprites, text);
-
-        if (sequence.EndFadeTime is { } fade && timeMs >= fade * 1000 && triggerTimeMs(sequence.EndFadeTrigger) <= timeMs)
-        {
-            rectangles.Add(new(new(-1, -1, 322, 182), 0xFFFFFF,
-                (float)Math.Clamp((timeMs / 1000.0 - fade) / sequence.EndFadeDuration, 0, 1), Definitions.GimmickStages.AfterEffects));
+                new((float)(Read(sequence, mod, "hpAmount") / 100), 1), 0, (float)hpAlpha, 0, 0xFFFFFF, Definitions.GimmickStages.Gui, 0, 1, false));
         }
     }
+
+    public static NativeSpriteCommand? Cg(NativeSequenceDefinition sequence, Func<string, double> mod)
+    {
+        if (!sequence.Sprites.TryGetValue("cg", out var cg)) return null;
+        return new(cg, new(160, 0), new((float)(Read(sequence, mod, "cgScale") / 4), .25f), 0,
+            (float)Read(sequence, mod, "cgAlpha", 1), (int)Math.Floor(Read(sequence, mod, "cgFrame")),
+            0xFFFFFF, GimmickStages.Gui, 0, 0, false);
+    }
+
+    public static NativeSpriteCommand? HoldOverlay(NativeSequenceDefinition sequence, Func<string, double> mod) =>
+        Read(sequence, mod, "whiteOverlay") >= .5 && sequence.Sprites.TryGetValue("holdOverlay", out var sprite)
+            ? new(sprite, Vector2.Zero, Vector2.One, 0, 1, 3, 0xFFFFFF, GimmickStages.BeforeHoldOverlay, 0, 0, false) : null;
+
+    public static NativeRectCommand? EndFade(NativeSequenceDefinition sequence, double timeMs, Func<string?,double> triggerTimeMs) =>
+        sequence.EndFadeTime is { } fade && timeMs >= fade * 1000 && triggerTimeMs(sequence.EndFadeTrigger) <= timeMs
+            ? new(new(-1,-1,322,182), 0xFFFFFF, (float)Math.Clamp((timeMs / 1000.0 - fade) / sequence.EndFadeDuration, 0, 1),
+                GimmickStages.AfterEffects) : null;
+
 
     public static void AppendPortraits(
         IEnumerable<NativeSequenceDefinition.SceneAction> actions,
