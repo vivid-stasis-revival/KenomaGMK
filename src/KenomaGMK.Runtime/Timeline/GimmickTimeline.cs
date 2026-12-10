@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.RegularExpressions;
 using KenomaGMK.Core;
+using KenomaGMK.Native;
 using KenomaGMK.Runtime.Definitions;
 using KenomaGMK.Runtime.Events;
 using KenomaGMK.Runtime.Mpf;
@@ -36,6 +37,8 @@ public sealed partial class GimmickTimeline
         public NativeGimmickProfile? Native { get; init; }
         public GameFxProfile? Fx { get; init; }
         public bool HasNoiseTexture { get; init; }
+        public ChartEngineMode NativeMode { get; init; } = ChartEngineMode.Auto;
+        public Action<string>? NativeDiagnostic { get; init; }
         public Func<GimmickTimeline, ITimelineNativeRuntime?>? NativeTrackFactory { get; init; }
     }
 
@@ -176,7 +179,9 @@ public sealed partial class GimmickTimeline
             c.Diagnostics.Add(new("renderer", 0, "Background particle glow requires the original glow layer settings; the missing layer is not rendered."));
         if (Native?.Data?.ParticleEmitter is { } emitter && Native.Sprites.ContainsKey(emitter.Sprite))
             BuildObjectParticles(Math.Min(End, 3600), emitter);
-        NativeTracks = options.NativeTrackFactory?.Invoke(this);
+        NativeTracks = options.NativeTrackFactory != null
+            ? options.NativeTrackFactory(this)
+            : NativeTrackRuntime.TryCreate(Tracks, Initial, options.NativeMode, options.NativeDiagnostic);
     }
 
     /// <summary>只更新流速轨道的默认值和继承端点，不重载歌曲、音频或粒子。</summary>

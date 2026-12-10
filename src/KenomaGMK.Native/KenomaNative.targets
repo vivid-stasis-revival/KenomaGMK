@@ -1,16 +1,17 @@
 <Project>
   <!-- 显式启用原生构建时以宿主 RID 选取 Rust 目标；不指定 RID 的桌面构建使用当前 SDK 所在平台。 -->
   <PropertyGroup Condition="'$(KenomaBuildNative)' == 'true' and '$(KenomaMotionLibrary)' == ''">
-    <KenomaNativeRid>$(RuntimeIdentifier)</KenomaNativeRid>
+    <KenomaNativeRid Condition="'$(KenomaNativeRid)' == ''">$(RuntimeIdentifier)</KenomaNativeRid>
     <KenomaNativeRid Condition="'$(KenomaNativeRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</KenomaNativeRid>
-    <KenomaRustTarget Condition="'$(KenomaNativeRid)' == 'osx-arm64'">aarch64-apple-darwin</KenomaRustTarget>
-    <KenomaRustTarget Condition="'$(KenomaNativeRid)' == 'osx-x64'">x86_64-apple-darwin</KenomaRustTarget>
-    <KenomaRustTarget Condition="'$(KenomaNativeRid)' == 'linux-arm64'">aarch64-unknown-linux-gnu</KenomaRustTarget>
-    <KenomaRustTarget Condition="'$(KenomaNativeRid)' == 'linux-x64'">x86_64-unknown-linux-gnu</KenomaRustTarget>
-    <KenomaRustTarget Condition="'$(KenomaNativeRid)' == 'win-x64'">x86_64-pc-windows-msvc</KenomaRustTarget>
-    <KenomaRustTarget Condition="'$(KenomaNativeRid)' == 'win-arm64'">aarch64-pc-windows-msvc</KenomaRustTarget>
-    <KenomaRustTarget Condition="'$(KenomaNativeRid)' == 'ios-arm64'">aarch64-apple-ios</KenomaRustTarget>
-    <KenomaRustTarget Condition="'$(KenomaNativeRid)' == 'android-arm64'">aarch64-linux-android</KenomaRustTarget>
+    <KenomaRustTarget Condition="'$(KenomaRustTarget)' == '' and '$(KenomaNativeRid)' == 'osx-arm64'">aarch64-apple-darwin</KenomaRustTarget>
+    <KenomaRustTarget Condition="'$(KenomaRustTarget)' == '' and '$(KenomaNativeRid)' == 'osx-x64'">x86_64-apple-darwin</KenomaRustTarget>
+    <KenomaRustTarget Condition="'$(KenomaRustTarget)' == '' and '$(KenomaNativeRid)' == 'linux-arm64'">aarch64-unknown-linux-gnu</KenomaRustTarget>
+    <KenomaRustTarget Condition="'$(KenomaRustTarget)' == '' and '$(KenomaNativeRid)' == 'linux-x64'">x86_64-unknown-linux-gnu</KenomaRustTarget>
+    <KenomaRustTarget Condition="'$(KenomaRustTarget)' == '' and '$(KenomaNativeRid)' == 'win-x64' and $([MSBuild]::IsOSPlatform('Windows'))">x86_64-pc-windows-msvc</KenomaRustTarget>
+    <KenomaRustTarget Condition="'$(KenomaRustTarget)' == '' and '$(KenomaNativeRid)' == 'win-x64' and !$([MSBuild]::IsOSPlatform('Windows'))">x86_64-pc-windows-gnu</KenomaRustTarget>
+    <KenomaRustTarget Condition="'$(KenomaRustTarget)' == '' and '$(KenomaNativeRid)' == 'win-arm64'">aarch64-pc-windows-msvc</KenomaRustTarget>
+    <KenomaRustTarget Condition="'$(KenomaRustTarget)' == '' and '$(KenomaNativeRid)' == 'ios-arm64'">aarch64-apple-ios</KenomaRustTarget>
+    <KenomaRustTarget Condition="'$(KenomaRustTarget)' == '' and '$(KenomaNativeRid)' == 'android-arm64'">aarch64-linux-android</KenomaRustTarget>
     <KenomaCargoProfile Condition="'$(Configuration)' == 'Release'">release</KenomaCargoProfile>
     <KenomaCargoProfile Condition="'$(KenomaCargoProfile)' == ''">debug</KenomaCargoProfile>
     <KenomaCargoRelease Condition="'$(KenomaCargoProfile)' == 'release'">--release</KenomaCargoRelease>

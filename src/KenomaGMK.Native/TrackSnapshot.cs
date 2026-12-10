@@ -23,11 +23,24 @@ public sealed unsafe partial class TrackSnapshot : IDisposable
     private readonly Handle handle = new();
     private bool disposed;
 
+    /// <summary>原生轨道运行时支持的所有缓动名称（顺序即 ABI 编号）。</summary>
+    public static IReadOnlyList<string> TrackEaseNames { get; } = Array.AsReadOnly(Names);
+
+    /// <summary>首次访问时探测原生轨道求值 ABI 是否可用。</summary>
+    public static bool NativeAvailable { get; } = Probe();
+
     /// <summary>将命名缓动转换为轨道 ABI 编号。未知名称抛出 InvalidDataException。</summary>
     public static uint EaseId(string name)
     {
         int index = Array.IndexOf(Names, Easings.Normalize(name));
         return index >= 0 ? (uint)index : throw new InvalidDataException($"未知轨道缓动 {name}");
+    }
+
+    private static bool Probe()
+    {
+        try { return NoteMotion.NativeAvailable && Version() == 0x00030000; }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        { return false; }
     }
 
     private sealed class Handle : SafeHandleZeroOrMinusOneIsInvalid
@@ -51,6 +64,10 @@ public sealed unsafe partial class TrackSnapshot : IDisposable
 
     /// <summary>复制输入表并验证区间、片段起点顺序和编号。缺少原生库时保留托管快照。</summary>
     public TrackSnapshot(ReadOnlySpan<TrackRange> tracks, ReadOnlySpan<TrackSegment> items, bool preferNative = true)
+        : this(tracks, items, preferNative ? ChartEngineMode.Auto : ChartEngineMode.Managed) { }
+
+    /// <summary>按指定原生模式复制并构建多轨道快照。</summary>
+    public TrackSnapshot(ReadOnlySpan<TrackRange> tracks, ReadOnlySpan<TrackSegment> items, ChartEngineMode mode)
     {
         foreach (var track in tracks)
         {
@@ -64,7 +81,8 @@ public sealed unsafe partial class TrackSnapshot : IDisposable
                 previous = segment.Time;
             }
         }
-        if (preferNative && NoteMotion.NativeAvailable && Version() == 0x00030000)
+        Mode = mode;
+        if (mode != ChartEngineMode.Managed && NativeAvailable)
         {
             fixed (TrackRange* r = tracks)
             fixed (TrackSegment* s = items)
@@ -74,11 +92,18 @@ public sealed unsafe partial class TrackSnapshot : IDisposable
                 else if (status != -2) throw new InvalidOperationException($"创建轨道失败 {status}");
             }
         }
+        if (mode == ChartEngineMode.Required && handle.IsInvalid)
+            throw new InvalidOperationException("Kenoma native library is unavailable for required track evaluation.");
         Count = tracks.Length;
-        ranges = handle.IsInvalid ? tracks.ToArray() : [];
-        segments = handle.IsInvalid ? items.ToArray() : [];
+        bool retainManaged = handle.IsInvalid || mode == ChartEngineMode.Verify;
+        ranges = retainManaged ? tracks.ToArray() : [];
+        segments = retainManaged ? items.ToArray() : [];
     }
 
+    /// <summary>当前快照采用的求值模式。</summary>
+    public ChartEngineMode Mode { get; }
+    /// <summary>是否已成功建立原生轨道快照句柄。</summary>
+    public bool IsNative => !handle.IsInvalid;
     /// <summary>待采样的轨道数。</summary>
     public int Count { get; }
 
@@ -91,8 +116,14 @@ public sealed unsafe partial class TrackSnapshot : IDisposable
         {
             fixed (double* output = outputs)
                 if (Sample(handle, seconds, output, (nuint)Count) != 0) throw new InvalidOperationException("轨道求值失败。");
+            if (Mode == ChartEngineMode.Verify) VerifyManaged(seconds, outputs);
             return;
         }
+        EvaluateManaged(seconds, outputs);
+    }
+
+    private void EvaluateManaged(double seconds, Span<double> outputs)
+    {
         for (int i = 0; i < Count; i++)
         {
             var r = ranges[i];
@@ -106,6 +137,19 @@ public sealed unsafe partial class TrackSnapshot : IDisposable
             if (lo == start) { outputs[i] = r.Initial; continue; }
             var s = segments[lo - 1];
             outputs[i] = s.Duration <= 0 ? s.To : s.From + (s.To - s.From) * Easings.Eval(Names[s.Ease], (seconds - s.Time) / s.Duration);
+        }
+    }
+
+    private void VerifyManaged(double seconds, ReadOnlySpan<double> actual)
+    {
+        double[] expected = new double[Count];
+        EvaluateManaged(seconds, expected);
+        for (int i = 0; i < Count; i++)
+        {
+            double a = actual[i], b = expected[i];
+            if (a == b || (double.IsNaN(a) && double.IsNaN(b))) continue;
+            if (!double.IsFinite(a) || !double.IsFinite(b) || Math.Abs(a - b) > 1e-8 * Math.Max(1, Math.Max(Math.Abs(a), Math.Abs(b))))
+                throw new InvalidDataException($"Native track mismatch at track {i}, time {seconds:R}: expected {b:R}, actual {a:R}.");
         }
     }
 

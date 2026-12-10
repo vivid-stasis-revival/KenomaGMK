@@ -116,14 +116,16 @@ internal static class MpfLanguageChecks
         DefinitionChecks.Run();
         CatalogProfileChecks.Run();
         GimmickRuntimeChecks.Run();
+        NativeTrackRuntimeChecks.Run(args.Contains("--require-native"));
+        var roots = args.Where(a => a != "--require-native").ToArray();
         int files = 0;
-        foreach (string root in args)
+        foreach (string root in roots)
         foreach (string file in Directory.EnumerateFiles(root, "*.vsmpf", SearchOption.AllDirectories))
         {
             MpfScriptLanguage.Parse(File.ReadAllText(file));
             files++;
         }
-        if (args.Length > 0)
+        if (roots.Length > 0)
         {
             Check(files > 0, "external corpus contains scripts");
             Console.WriteLine($"PASS MPF corpus: {files} scripts parsed");

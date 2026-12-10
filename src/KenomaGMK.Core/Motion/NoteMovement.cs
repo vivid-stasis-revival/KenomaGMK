@@ -82,6 +82,11 @@ public static class NoteMovement
         => boostDistance == 0 ? 0 : -boostDistance + (distance < boostTime && boostTime > 0
             ? boostDistance * Math.Pow((boostTime - distance) / boostTime, 3) : 0);
 
+    /// <summary>Base/native 音符的 boost 公式；时间差与阈值均为毫秒。</summary>
+    public static double BaseBoost(double distance, double boostTime, double boostDistance)
+        => boostTime == 0 ? -boostDistance : -boostDistance
+            + boostDistance * Math.Pow(Math.Clamp((boostTime - distance) / boostTime, 0, 1), 3);
+
     /// <summary>由轨道求值委托直接采样横向位移；避免宿主再包一层 NoteMotion 包装。</summary>
     public static double X(Func<string, double, double> track, IBeatClock bpm, double time, int lane, double distance) =>
         XFromValues(bpm.Beat(time), distance, track("xoffset", time) + track("xoffsetind" + lane, time), track("beat", time));
