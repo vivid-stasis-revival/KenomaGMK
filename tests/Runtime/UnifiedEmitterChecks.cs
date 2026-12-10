@@ -57,6 +57,12 @@ internal static class UnifiedEmitterChecks
         };
         var sprites = new List<NativeSpriteCommand>();
         var texts = new List<NativeTextCommand>();
+        var longSeek = new GimmickDrawing { Sprite = "strip", FrameMod = "frame", AlphaMod = "fade",
+            Bindings = new() { ["alpha"] = new() } };
+        var sampled = GimmickStageEmitter.EvaluateDrawing(longSeek, 0, 0, 0,
+            key => key == "frame" ? 4294967297 : .5, _ => .8, frameCount: 3, resolvedAlpha: .8 * .5);
+        if (sampled?.Frame != 2 || sampled.Alpha != .4f)
+            throw new Exception("Long seek must wrap physical frames before narrowing; retain resolved timeline alpha");
         GimmickStageEmitter.AppendTextOverlays(def, _ => 0, texts);
         if (texts.Count != 1 || texts[0].OutlineColorBgr != 0x123456u)
             throw new Exception("TextOverlay OutlineColorBgr mismatch");

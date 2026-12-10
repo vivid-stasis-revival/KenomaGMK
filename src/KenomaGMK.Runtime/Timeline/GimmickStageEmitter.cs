@@ -59,7 +59,9 @@ public static class GimmickStageEmitter
         string? stageOverride = null,
         int? depthOverride = null,
         GimmickBehaviorDefinition? resetAnimation = null,
-        Func<double, double>? timeAtBeat = null)
+        Func<double, double>? timeAtBeat = null,
+        int? frameCount = null,
+        double? resolvedAlpha = null)
     {
         double V(string property, double? initialOverride = null)
         {
@@ -101,7 +103,7 @@ public static class GimmickStageEmitter
             if (random.RandomHue) color = Color.HsvToBgr(ParticleMotion.Hash(seed + 2));
         }
 
-        double alpha = V("alpha", drawing.Alpha * (drawing.AlphaMod == null ? 1 : mod(drawing.AlphaMod)));
+        double alpha = resolvedAlpha ?? V("alpha", drawing.Alpha * (drawing.AlphaMod == null ? 1 : mod(drawing.AlphaMod)));
         double scaleX = V("scaleX");
         double scaleY = V("scaleY");
         double angle = V("angle");
@@ -122,9 +124,16 @@ public static class GimmickStageEmitter
             frameValue = EvaluateResetAnimationFrame(resetAnimation, timeMs / 1000.0, timeAtBeat(resetAnimation.Number("resetBeat", 0)));
         if (!double.IsFinite(frameValue)) return null;
 
+        // A host with resolved resources can wrap before narrowing: casting a large
+        // time-derived frame to int first loses the frame at long offline seek positions.
+        if (frameCount is { } count)
+        {
+            if (count <= 0) return null;
+            frameValue = (frameValue % count + count) % count;
+        }
         int depth = depthOverride ?? drawing.Depth;
         string stage = stageOverride ?? drawing.Stage;
-        return new(drawing.Sprite, new((float)x, (float)y), new((float)scaleX, (float)scaleY), (float)angle, (float)alpha,
+        return new(drawing.Sprite, new((float)x, (float)y), new((float)scaleX, (float)scaleY), (float)(angle % 360), (float)alpha,
             (int)frameValue, color, stage, depth, drawing.SortOrder, drawing.NotesOnly)
         {
             DrawOrder = SceneFrame.DrawOrderFromDepth(depth, drawing.SortOrder)
