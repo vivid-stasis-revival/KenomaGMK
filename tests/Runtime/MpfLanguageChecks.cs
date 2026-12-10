@@ -117,6 +117,7 @@ internal static class MpfLanguageChecks
         CatalogProfileChecks.Run();
         GimmickRuntimeChecks.Run();
         SteppedEngineAndLiveMpfChecks.Run();
+        UnifiedEmitterChecks.Run();
         NativeTrackRuntimeChecks.Run(args.Contains("--require-native"));
         var roots = args.Where(a => a != "--require-native").ToArray();
         int files = 0;

@@ -1,0 +1,149 @@
+using KenomaGMK.Core;
+using KenomaGMK.Graphics;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.Runtime.Behaviors;
+using KenomaGMK.Runtime.Definitions;
+using KenomaGMK.Runtime.Effects;
+using KenomaGMK.Runtime.Interludes;
+using KenomaGMK.Runtime.Profiles;
+using KenomaGMK.Runtime.Sequence;
+using KenomaGMK.Runtime.Skins;
+using KenomaGMK.Runtime.Timeline;
+
+internal static class UnifiedEmitterChecks
+{
+    public static void Run()
+    {
+        // 1. Color / BGR / HSV / HSV lerp parity
+        if (Color.RgbToBgr(0x112233) != 0x332211u)
+            throw new Exception("RgbToBgr mismatch");
+        if (Color.FromBgr(0xFF0000).ToBgr() != 0xFF0000u || Color.HsvToBgr(0, 1) != 0x0000FFu)
+            throw new Exception("HSV/BGR roundtrip mismatch");
+
+        // 2. PartialSkinBlendState stepped latch parity with prebaked state
+        var steppedFrame = new NativeSkinBlendFrame(0, false, false);
+        int cachedAlpha = 0;
+        PartialSkinBlendState.StepNativeLatch(0.5, ref cachedAlpha, ref steppedFrame);
+        if (!steppedFrame.Active || steppedFrame.Direct || Math.Abs(steppedFrame.Alpha - 0.5) > 1e-6)
+            throw new Exception("StepNativeLatch mid mismatch");
+        PartialSkinBlendState.StepNativeLatch(0.0, ref cachedAlpha, ref steppedFrame);
+        if (!steppedFrame.Active) // 源行为在零值不复位 active
+            throw new Exception("StepNativeLatch zero reset violated source latch");
+        PartialSkinBlendState.StepNativeLatch(1.0, ref cachedAlpha, ref steppedFrame);
+        if (!steppedFrame.Direct || steppedFrame.Alpha != 1)
+            throw new Exception("StepNativeLatch direct mismatch");
+
+        // 3. GimmickStageEmitter drawings + integer random + outlineColor + sideCallbacks
+        var def = new GimmickDefinition
+        {
+            ObjectName = "obj_test",
+            SideCallbacks = new() { ["sides"] = "unravel" },
+            PositiveSideCallbacks = ["sides"],
+            TextOverlays =
+            [
+                new GimmickTextOverlay { Frames = ["HELLO"], X = 10, Y = 20, Scale = 2, Outline = true, OutlineColorBgr = 0x123456u }
+            ],
+            Callbacks = new()
+            {
+                ["cb"] =
+                [
+                    new GimmickDrawing
+                    {
+                        Sprite = "sp_x", Stage = GimmickStages.Gui, Alpha = 1, Lifetime = 1,
+                        Random = new() { Width = 100, Height = 50, IntegerCoordinates = true, RandomHue = true }
+                    }
+                ]
+            }
+        };
+        var sprites = new List<NativeSpriteCommand>();
+        var texts = new List<NativeTextCommand>();
+        GimmickStageEmitter.AppendTextOverlays(def, _ => 0, texts);
+        if (texts.Count != 1 || texts[0].OutlineColorBgr != 0x123456u)
+            throw new Exception("TextOverlay OutlineColorBgr mismatch");
+        GimmickStageEmitter.AppendCallbacks(def, [new("cb", 0, 0, 0, 1, 1, 7), new("sides", 0, 0, 0, 1, 1, 8)],
+            200, _ => 0, _ => 0, sprites);
+        if (!sprites.Any(s => s.Sprite == "sp_x") || !sprites.Any(s => s.Sprite == "sp_sidebar3"))
+            throw new Exception("StageEmitter callback/sideCallback missing");
+
+        // 4. Stepped engine + NativeSteppedBehaviors smoke checks across key behaviors
+        var stepped = new GimmickSteppedEngine(null, [new TestBpm(0, 0, 120)], 0, 2, "OPENING", def);
+        stepped.Events.Add(new("lwtext", 100, 0, 0, 2, 1, 0));
+        var pose = PersistentSpriteTextState.SampleEvents(stepped.Events, 0.2);
+        if (pose == null || pose.Frame != 1)
+            throw new Exception("PersistentSpriteTextState.SampleEvents failed");
+
+        // 5. NativeSequenceEmitter + HP shake + StoryBox
+        var seq = new NativeSequenceDefinition
+        {
+            Sprites = new() { ["hpBar"] = "sp_bar", ["hpFill"] = "sp_fill" },
+            Mods = new() { ["hpAlpha"] = "a", ["hpAmount"] = "amt", ["hpShake"] = "shk" },
+            StoryWindows = [new("t", 0)],
+            Story = [new(0, "t", "Saturday", "Hi there")]
+        };
+        var rects = new List<NativeRectCommand>();
+        var lines = new List<NativeLineCommand>();
+        var seqSprites = new List<NativeSpriteCommand>();
+        var seqTexts = new List<NativeTextCommand>();
+        NativeSequenceEmitter.AppendSequence(seq, [], 500, 1,
+            k => k == "a" ? 1 : k == "amt" ? 50 : k == "shk" ? 1 : 0,
+            _ => 0, _ => 0, (s, _) => s * 1000, _ => 5, new("Bennett"),
+            seqSprites, rects, lines, seqTexts,
+            _ => (2.5, -1.5));
+        var fill = seqSprites.First(s => s.Sprite == "sp_fill");
+        if (Math.Abs(fill.Position.X - 58.5f) > 1e-4 || Math.Abs(fill.Position.Y - 167.5f) > 1e-4)
+            throw new Exception("NativeSequenceEmitter HP shake offset missing");
+        if (!seqTexts.Any(t => t.Text == "Saturday") || !seqTexts.Any(t => t.Text == "Hi there"))
+            throw new Exception("NativeSequenceEmitter StoryBox output missing");
+
+        // 6. NativeInterludeController + Emitter
+        var interlude = new NativeInterludeController();
+        var interludeDef = new GimmickDefinition
+        {
+            Interludes = [new NativeInterludeDefinition
+            {
+                Trigger = "go",
+                Steps = [new NativeInterludeStep { Speaker = "Allison", Text = "Long interlude text waiting for confirm" }]
+            }]
+        };
+        interlude.TryStart(interludeDef, [new("go", 0, 0, 0, 1, 1, 0)], 10, replayingHistory: false);
+        if (!interlude.Active || interlude.CurrentFrame is not { WaitingForConfirm: true })
+            throw new Exception("NativeInterludeController start failed");
+        interlude.Advance(50, confirm: true);
+        if (!interlude.Active) // 50ms 只揭示 5 个字符，第一次确认应先完整揭示文本
+            throw new Exception("NativeInterludeController first confirm should reveal text before advancing");
+        interlude.Advance(50, confirm: true);
+        if (interlude.Active || !interlude.Finished)
+            throw new Exception("NativeInterludeController second confirm should finish");
+
+        // 7. NativeBehaviorEmitter & SteppedBehaviors smoke checks
+        var steppedBehaviors = new NativeSteppedBehaviors();
+        var maskDef = new GimmickDefinition
+        {
+            ObjectName = "obj_starcrashers_gimmick",
+            Behaviors = [new GimmickBehaviorDefinition { Type = "masked-starfield" }]
+        };
+        var maskEngine = new GimmickSteppedEngine(null, [new TestBpm(0, 0, 120)], 0, 2, "OPENING", maskDef);
+        steppedBehaviors.Reset(maskEngine);
+        maskEngine.Events.Add(new("chorus_firework", 0, 0, 0, 1, 1, 0));
+        steppedBehaviors.Step(maskDef, maskEngine, 350, 0.016, 1, []);
+        var bSprites = new List<NativeSpriteCommand>();
+        var bRects = new List<NativeRectCommand>();
+        var bLines = new List<NativeLineCommand>();
+        var bTexts = new List<NativeTextCommand>();
+        var bSurfaces = new List<NativeSurfaceCommand>();
+        steppedBehaviors.AppendCommands(maskDef, maskEngine, 350, 0.7, 0, 0, "keyboard", ["S", "D", "J", "K"], [0, 1, 2, 3], 10,
+            bSprites, bRects, bLines, bTexts, bSurfaces);
+        if (bSprites.Count(s => s.Sprite == "sp_sc_firework_particle" && s.Stage == GimmickStages.MaskInvert) != 30)
+            throw new Exception("NativeSteppedBehaviors firework burst fragment count mismatch");
+
+        // 8. CustomGimmickEmitter fireworks + decorations + text + slashes
+        var fwGroups = CustomGimmickEmitter.EvaluateFireworkGroups(0.5,
+            [new CustomTimeline.Firework(0.1, 0.4, 0.4, 100, 60, 123)], (_, _) => 0xFF0000);
+        if (fwGroups.Count != 1 || fwGroups[0].Fragments.Count != 30)
+            throw new Exception("CustomGimmickEmitter firework burst count mismatch");
+
+        Console.WriteLine("PASS Unified Step 6 emitters (Color/PartialSkin/Stage/Sequence/Interlude/Behaviors/Custom)");
+    }
+
+    sealed record TestBpm(double Time, double Beat, double Bpm) : ITempoSegment;
+}

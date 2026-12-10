@@ -53,6 +53,35 @@ public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool Pro
     public IReadOnlyList<NativeTextCommand> Text { get; init; } = [];
     /// <summary>对已命名 Surface 的引用及合成变换。</summary>
     public IReadOnlyList<NativeSurfaceCommand> Surfaces { get; init; } = [];
+    /// <summary>宿主合成策略，控制遮罩、后处理、Proxy 边界与混合顺序。</summary>
+    public NativeRenderPolicy Policy { get; init; } = new();
+    /// <summary>持久棋盘瓦片层帧。</summary>
+    public NativeCheckerFrame? Checker { get; init; }
+    /// <summary>当前激活的交互式插段演出状态。</summary>
+    public NativeInterludeFrame? Interlude { get; init; }
+    /// <summary>当前时刻的音符皮肤名与定时撞块可见性。</summary>
+    public NativeSkinFrame Skin { get; init; } = new("normal", false);
+    /// <summary>局部皮肤混合因子。</summary>
+    public NativeSkinBlendFrame PartialSkinBlend { get; init; } = new(0, false, false);
+    /// <summary>当前帧可见或已激活的信号/回调事件。</summary>
+    public IReadOnlyList<NativeEffectEvent> Events { get; init; } = [];
+    /// <summary>剧情序列触发的音效事件。</summary>
+    public IReadOnlyList<NativeAudioCue> AudioCues { get; init; } = [];
+    /// <summary>剧情序列触发的音频淡入淡出事件。</summary>
+    public IReadOnlyList<NativeMusicFade> MusicFades { get; init; } = [];
+    /// <summary>歌曲跳转控制事件。</summary>
+    public IReadOnlyList<NativeSongSeek> SongSeeks { get; init; } = [];
+    /// <summary>本帧触发的侧边粒子爆发批次。</summary>
+    public IReadOnlyList<NativeParticleBurst> ParticleBursts { get; init; } = [];
+
+    public double Value(string name, double fallback = 0) => Globals.GetValueOrDefault(name, fallback);
+    public float HallOfMirrors => (float)Value("hom");
+    public float UiAlpha => (float)Value("uialpha", 1);
+    public float Contrast => (float)Value("fx_contrast", 1);
+    public float ChromaDistortion => (float)Value("fx_chroma_distort");
+    public float Glow => (float)Value("fx_glow");
+    public float ParticleGlow => (float)Value("fx_particleglow", .5);
+    public bool Film => Value("fx_film") >= .5;
 
     /// <summary>将 GameMaker 深度与同层序号统一映射为递增的绘制顺序键。</summary>
     public static int DrawOrderFromDepth(int depth, int sortOrder = 0) => -depth * 1000 + sortOrder;
@@ -378,6 +407,8 @@ public sealed record NativeTextCommand(string Text, float X, float Y, string Fon
     public uint? BottomColorBgr { get; init; }
     /// <summary>请求宿主绘制文字描边。</summary>
     public bool Outline { get; init; }
+    /// <summary>请求描边时使用的 GameMaker BGR 颜色。</summary>
+    public uint OutlineColorBgr { get; init; }
 }
 
 /// <summary>以变换矩阵合成指定源 Surface，不转移纹理或 GPU 资源所有权。</summary>
@@ -386,4 +417,88 @@ public sealed record NativeSurfaceCommand(string Source, Matrix3x2 Transform, Ve
 {
     /// <summary>阶段内绘制序号。</summary>
     public int DrawOrder { get; init; }
+}
+
+/// <summary>持久棋盘瓦片图层状态。</summary>
+public sealed record NativeCheckerFrame(string Sprite, int Generation, float Alpha, uint ColorBgr, int Mode);
+
+/// <summary>按时间点切换的音符皮肤名与定时撞块隐藏标记。</summary>
+public sealed record NativeSkinFrame(string Name, bool HideTimingBumpers)
+{
+    public string Chip => Name switch
+    {
+        "stargazers" => "sp_note_chip_stargazers",
+        "stopmotion" => "sp_note_chip_stopmotion",
+        "extendnova" => "sp_note_chip_extendnova",
+        _ => "sp_note_chip_normal"
+    };
+    public string HoldStart => Name is "stargazers" or "stopmotion" ? "sp_note_hold_start_" + Name : Chip;
+    public string HoldBody => Name is "stargazers" or "stopmotion" or "extendnova" ? "sp_note_hold_" + Name : "sp_note_hold_normal";
+    public string HoldEnd => Name is "stargazers" or "stopmotion" ? "sp_note_hold_end_" + Name : Chip;
+    public string Mine => Name is "stargazers" or "stopmotion" ? "sp_empty" : "sp_note_chip_mine_normal";
+    public string Bumper => Name is "stargazers" or "stopmotion" or "extendnova" ? "sp_note_bumper_" + Name : "sp_note_bumper_normal";
+    public string TimingBumper => Name == "stargazers"
+        ? "sp_note_bumper_timing_stargazers"
+        : HideTimingBumpers || Name == "stopmotion" ? "sp_empty" : "sp_note_bumper_timing_normal";
+    public string BumperMine => Name is "stargazers" or "stopmotion" ? "sp_empty" : "sp_note_bumper_mine_normal";
+}
+
+/// <summary>局部换肤混合系数与启用标志。</summary>
+public sealed record NativeSkinBlendFrame(double Alpha, bool Active, bool Direct);
+
+/// <summary>公共步进/演出信号与回调事件；时间与时长以毫秒计。</summary>
+public sealed record NativeEffectEvent(string Name, double TimeMs, double DurationMs, double From, double Value, int EaseId, int SourceOrder);
+
+/// <summary>剧情触发的音效事件。</summary>
+public sealed record NativeAudioCue(double TimeMs, string Path, float Gain);
+
+/// <summary>剧情触发的音频淡入淡出事件。</summary>
+public sealed record NativeMusicFade(double TimeMs, double DurationMs, float From, float To);
+
+/// <summary>谱面或剧情触发的歌曲时间跳转。</summary>
+public sealed record NativeSongSeek(double TimeMs, double TargetMs, double FadeInMs);
+
+/// <summary>侧边爆发粒子事件。</summary>
+public sealed record NativeParticleBurst(long Id, double TimeMs, int Left, int Right, float Speed);
+
+/// <summary>交互式插段音频控制命令。</summary>
+public sealed record NativeInterludeAudioCommand(int Id, string Kind, string? Path, float Gain, bool Loop, double PresentationMs)
+{
+    public string Channel { get; init; } = "bgm";
+    public double DurationMs { get; init; }
+    public double? From { get; init; }
+    public double To { get; init; }
+}
+
+/// <summary>当前交互式插段的外部只读状态。</summary>
+public sealed record NativeInterludeFrame(string Trigger, int Step, bool HoldSong, bool WaitingForConfirm, double PresentationMs,
+    IReadOnlyList<NativeInterludeAudioCommand> AudioCommands)
+{
+    public int InstanceId { get; init; }
+    public double SongTimeMs { get; init; }
+}
+
+/// <summary>一帧的合成管线策略标志，由定义文件与当前状态共同求值。</summary>
+public sealed record NativeRenderPolicy
+{
+    public bool ApplyMask { get; init; }
+    public bool RoomFxProfileResolved { get; init; }
+    public string? SceneComposite { get; init; }
+    public bool CompositeAfterGui { get; init; }
+    public string CompositeSource { get; init; } = "final";
+    public bool NativeApplicationProxy { get; init; }
+    public bool ProxyFieldOnly { get; init; }
+    public bool AmbientParticles { get; init; } = true;
+    public bool DisableJacketMultiply { get; init; }
+    public bool HudBeforePost { get; init; }
+    public bool FadeFixedHudWithUiAlpha { get; init; }
+    public bool UseCommonPostProcessing { get; init; } = true;
+    public bool UseNativeColorControls { get; init; }
+    public bool UseCommonWhiteFlash { get; init; } = true;
+    public bool ClearProxyFooter { get; init; } = true;
+    public bool ApplicationProxyUsesUnfilteredSource { get; init; }
+    public bool PostAfterApplicationProxy { get; init; }
+    public bool BurstAfterJacket { get; init; }
+    public bool UseRecolorTint { get; init; }
+    public bool ReplaceJudgmentOverlay { get; init; }
 }

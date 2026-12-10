@@ -60,6 +60,22 @@ public sealed class GameFxProfile
         lock (BuiltInGate) registeredRooms = lazy;
     }
 
+    /// <summary>将预设或简短房间名规范化为场景名（如 gameplay -> scene_gameplay）。</summary>
+    public static string ResolveRoomProfileName(string? preset)
+    {
+        string name = string.IsNullOrEmpty(preset) ? "gameplay" : preset;
+        return name.StartsWith("scene_gameplay", StringComparison.Ordinal) ? name
+            : name == "gameplay" ? "scene_gameplay" : "scene_gameplay_" + name;
+    }
+
+    /// <summary>尝试从已注册的内置房间 FX 目录读取指定房间定义。</summary>
+    public static bool TryFindBuiltInRoom(string roomName, out RoomFile? file)
+    {
+        Lazy<IReadOnlyDictionary<string, RoomFile>> lazy;
+        lock (BuiltInGate) lazy = registeredRooms;
+        return lazy.Value.TryGetValue(roomName, out file);
+    }
+
     public string? Path { get; private set; }
     public string? Room { get; private set; }
     public string Source { get; private set; } = "none";

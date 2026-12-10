@@ -12,12 +12,21 @@ public sealed class PriceDialogueState
     public double Banana { get; }
     readonly List<(double Time, int? Index)> refreshes = [];
 
+    public static (double[] Fruits, double Banana) GeneratePrices(ref uint seed)
+    {
+        var fruits = new double[4];
+        for (int i = 0; i < 4; i++)
+            fruits[i] = (ParticleMotion.Hash(seed++) >= .5 ? 2 : 6) + ParticleMotion.Hash(seed++) * 2.99;
+        double banana = (ParticleMotion.Hash(seed++) >= .5 ? 5 : 9) + ParticleMotion.Hash(seed++) * .99;
+        return (fruits, banana);
+    }
+
     public PriceDialogueState(GimmickTimeline timeline, Chart chart, int dialogueCount)
     {
         uint seed = 0xAF2024;
-        double Random() => ParticleMotion.Hash(seed++);
-        Fruits = Enumerable.Range(0, 4).Select(_ => (Random() >= .5 ? 2 : 6) + Random() * 2.99).ToArray();
-        Banana = (Random() >= .5 ? 5 : 9) + Random() * .99;
+        var (fruits, banana) = GeneratePrices(ref seed);
+        Fruits = fruits;
+        Banana = banana;
         foreach (var callback in timeline.Callbacks.Where(c => c.Name == "refreshdialogue"))
         {
             double selected = timeline.Get("dialogue_id", callback.Time);
@@ -37,16 +46,24 @@ public sealed class PriceDialogueState
     public static string Format(double price) => price.ToString("0.00", CultureInfo.InvariantCulture);
     public double FallingPrice(int lane) => lane == 1 ? Banana : Fruits[lane];
 
+    public static (double Y, double Alpha) FallingPricePose(
+        double fallingTimeMs, double timeMs, double offsetAndVisualMs, double beat,
+        double noteAlignment, double bpm, Func<string, double> mod)
+    {
+        double distance = fallingTimeMs - timeMs + offsetAndVisualMs;
+        double scroll = mod("scrollspeed") * mod("velocity"), bps = bpm / 60;
+        double y = NoteMovement.CustomPosition(distance, beat, 0, scroll, mod("yoffset"), mod("driven"), bps,
+            mod("wave"), mod("boost_time"), mod("boost_distance"), 0, 0).Y - 7 * noteAlignment;
+        double target = NoteMovement.TargetY(mod("driven"), bps, scroll);
+        return (y - 10, y < target ? Math.Clamp((target - y) / 30, 0, 1) : 0);
+    }
+
     public static (double Y, double Alpha) FallingPricePose(GimmickTimeline timeline, double visualDelayMs, double noteAlignment, double time)
     {
-        double M(string name) => timeline.Get(name, time);
-        double distance = (timeline.Native?.Data?.Behavior("price-dialogue")?.Number("fallingTimeMs", 239046) ?? 239046) - time * 1000 + visualDelayMs;
-        double scroll = M("scrollspeed") * M("velocity"), bps = timeline.Bpm.BpmAtBeat(timeline.Bpm.Beat(time)) / 60;
-        double y = NoteMovement.YFromScroll(distance, M("yoffset"), M("driven"), bps, scroll, M("wave"));
-        double boost = M("boost_distance"), boostTime = M("boost_time");
-        if (boost != 0) y += -boost + (distance < boostTime && boostTime > 0 ? boost * Math.Pow((boostTime - distance) / boostTime, 3) : 0);
-        y -= 7 * noteAlignment;
-        double target = 144 - M("driven") * bps * scroll * 22;
-        return (y - 10, y < target ? Math.Clamp((target - y) / 30, 0, 1) : 0);
+        double beat = timeline.Bpm.Beat(time);
+        return FallingPricePose(
+            timeline.Native?.Data?.Behavior("price-dialogue")?.Number("fallingTimeMs", 239046) ?? 239046,
+            time * 1000, visualDelayMs, beat, noteAlignment, timeline.Bpm.BpmAtBeat(beat),
+            name => timeline.Get(name, time));
     }
 }

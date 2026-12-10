@@ -1,16 +1,11 @@
 using System.Numerics;
 using KenomaGMK.Core;
+using KenomaGMK.Graphics.Scene;
 using KenomaGMK.Runtime.Definitions;
 using KenomaGMK.Runtime.Events;
 using KenomaGMK.Runtime.Particles;
 
 namespace KenomaGMK.Runtime.Timeline;
-
-/// <summary>步进式实时时间轴触发的信号或回调事件。时间与时长以毫秒计。</summary>
-public sealed record SteppedEffectEvent(string Name, double TimeMs, double DurationMs, double From, double Value, int EaseId, int SourceOrder);
-
-/// <summary>步进式实时时间轴触发的侧边脉冲事件。</summary>
-public sealed record SteppedParticleBurst(long Id, double TimeMs, int Left, int Right, float Speed);
 
 /// <summary>
 /// 实时 60 Hz 步进式谱面与原版对象状态机，供游戏实时播放与可回放寻址共用。
@@ -54,8 +49,8 @@ public sealed class GimmickSteppedEngine
     public IReadOnlyDictionary<string, double> Globals => global;
     public IReadOnlyList<IReadOnlyDictionary<string, double>> Proxies => proxies;
     public IReadOnlyDictionary<string, double> AnimationFrames => animationFrames;
-    public List<SteppedEffectEvent> Events { get; } = [];
-    public List<SteppedParticleBurst> Bursts { get; } = [];
+    public List<NativeEffectEvent> Events { get; } = [];
+    public List<NativeParticleBurst> Bursts { get; } = [];
     public bool HasProxyTracks { get; }
     public bool ReplayingHistory { get; private set; }
     public double PreviousTimeMs { get; private set; } = double.NegativeInfinity;
@@ -191,7 +186,7 @@ public sealed class GimmickSteppedEngine
     public void AddSideBurst(double timeMs, string name, int count, float speed) =>
         Bursts.Add(new(++burstSequence, timeMs, name == "pburstleft" ? count : 0, name == "pburstright" ? count : 0, speed));
 
-    public IEnumerable<SteppedEffectEvent> PastEvents(string name, double timeMs, double lifetimeSeconds = double.PositiveInfinity) =>
+    public IEnumerable<NativeEffectEvent> PastEvents(string name, double timeMs, double lifetimeSeconds = double.PositiveInfinity) =>
         Events.Where(e => e.Name == name && e.TimeMs <= timeMs && timeMs < e.TimeMs + lifetimeSeconds * 1000);
 
     public bool Downscroll(int lane) =>

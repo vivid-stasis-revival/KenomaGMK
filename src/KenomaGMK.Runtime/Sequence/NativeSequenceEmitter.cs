@@ -1,0 +1,249 @@
+using System.Numerics;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.Runtime.Behaviors;
+using KenomaGMK.Runtime.Definitions;
+using KenomaGMK.Runtime.Effects;
+using KenomaGMK.Runtime.Particles;
+using KenomaGMK.Runtime.Profiles;
+
+namespace KenomaGMK.Runtime.Sequence;
+
+/// <summary>
+/// 统一原版序列演出与对话框（Backgrounds、Slashes/Gun、HoldOverlay、HP Bar+Shake、CG、
+/// 立绘 PortraitScene、StoryBox 对话框与 EndFade）的绘制命令与音频/跳转事件生成。
+/// </summary>
+public static class NativeSequenceEmitter
+{
+    public static void AppendSequence(
+        NativeSequenceDefinition? sequence,
+        IReadOnlyList<NativeEffectEvent> events,
+        double timeMs,
+        double beat,
+        Func<string, double> mod,
+        Func<GimmickScalar, double> scalar,
+        Func<string?, double> triggerTimeMs,
+        Func<double, string?, double> cueTimeMs,
+        Func<string, float>? measureStoryWidth,
+        NativeStoryContext? storyContext,
+        List<NativeSpriteCommand> sprites,
+        List<NativeRectCommand> rectangles,
+        List<NativeLineCommand> lines,
+        List<NativeTextCommand> text,
+        Func<string, (double X, double Y)>? resolveHpShake = null,
+        IReadOnlyList<NativeRoomLayerFrame>? backgroundEffects = null,
+        bool resolveBuiltInRoomEffects = true,
+        string? roomPresetOrName = null,
+        bool customObject = false,
+        GimmickDefinition? definition = null)
+    {
+        if (sequence == null) return;
+        double M(string role, double fallback = 0) => sequence.Mods.TryGetValue(role, out var name) ? mod(name) : fallback;
+
+        IReadOnlyList<NativeRoomLayerFrame> bgEffects = backgroundEffects ?? [];
+        if (backgroundEffects == null && resolveBuiltInRoomEffects && !string.IsNullOrEmpty(roomPresetOrName))
+        {
+            var resolvedBg = new List<NativeRoomLayerFrame>();
+            RoomEffectEvaluator.AppendRoomEffects(resolvedBg, roomPresetOrName, definition, customObject, timeMs, mod, out _, includeSequenceEffects: true);
+            bgEffects = resolvedBg;
+        }
+
+        foreach (string role in new[] { "chorus", "enddrop" })
+        {
+            double alpha = M(role + "Alpha");
+            if (alpha > 0 && sequence.Sprites.TryGetValue(role, out var background))
+            {
+                NativeShaderPass? effect = sequence.BackgroundLayers.TryGetValue(role, out var layerName)
+                    ? bgEffects.FirstOrDefault(l => l.Name == layerName)?.Effect
+                    : null;
+                sprites.Add(new(background, Vector2.Zero, Vector2.One, 0, (float)alpha, 0, 0xFFFFFF,
+                    Definitions.GimmickStages.Background, 800, 0, false)
+                {
+                    StretchToScreen = true,
+                    Effect = effect,
+                    EffectSurfaceSize = new(320, 180),
+                    TintAfterShader = true,
+                    EffectOpaqueBlack = true,
+                    DrawOrder = role == "chorus" ? 0 : 1
+                });
+            }
+        }
+
+        string? slashMod = sequence.Mods.GetValueOrDefault("slash");
+        string? gunMod = sequence.Mods.GetValueOrDefault("gun");
+        foreach (var e in events)
+        {
+            double age = (timeMs - e.TimeMs) / 1000.0;
+            if (age < 0 || age >= 1 || !(e.Name == slashMod || e.Name == gunMod)) continue;
+            float width = (float)(12 * (1 - age) * (1 - age));
+            uint color = e.Name == slashMod ? 0xDC00FFu : 0xFF0048u;
+            int count = (int)Math.Min(50000, Math.Max(0, e.Value));
+            for (int i = 0; i < count; i++)
+            {
+                uint seed = unchecked((uint)e.SourceOrder * 65537 + (uint)i * 127 + 3127);
+                Vector2 a, b;
+                if (ParticleMotion.Hash(seed) < .5)
+                {
+                    a = new((float)(ParticleMotion.Hash(seed + 1) * 320), -6);
+                    b = new((float)(ParticleMotion.Hash(seed + 2) * 320), 186);
+                }
+                else
+                {
+                    a = new(-6, (float)(ParticleMotion.Hash(seed + 1) * 180));
+                    b = new(326, (float)(ParticleMotion.Hash(seed + 2) * 180));
+                }
+                lines.Add(new(a, b, width, color, 1,
+                    sequence.SlashesBeforeJacket ? Definitions.GimmickStages.BeforeRails : Definitions.GimmickStages.BeforePlayfield,
+                    "inverse-destination-zero"));
+            }
+        }
+
+        double hpAlpha = M("hpAlpha");
+        if (sequence.Sprites.TryGetValue("hpBar", out var bar))
+            sprites.Add(new(bar, new(0, 165), Vector2.One, 0, (float)hpAlpha, 0, 0xFFFFFF, Definitions.GimmickStages.Gui, 0, 0, false));
+        if (sequence.Sprites.TryGetValue("hpFill", out var fill))
+        {
+            var shake = hpAlpha > 0 && resolveHpShake != null && sequence.Mods.TryGetValue("hpShake", out var shakeMod)
+                ? resolveHpShake(shakeMod)
+                : (X: 0.0, Y: 0.0);
+            sprites.Add(new(fill, new((float)(56 + shake.X), (float)(169 + shake.Y)),
+                new((float)(M("hpAmount") / 100), 1), 0, (float)hpAlpha, 0, 0xFFFFFF, Definitions.GimmickStages.Gui, 0, 1, false));
+        }
+
+        if (sequence.Sprites.TryGetValue("cg", out var cg))
+        {
+            sprites.Add(new(cg, new(160, 0), new((float)(M("cgScale") / 4), .25f), 0, (float)M("cgAlpha", 1),
+                (int)Math.Floor(M("cgFrame")), 0xFFFFFF, Definitions.GimmickStages.Gui, 0, 0, false)
+            {
+                Effect = sequence.CgEffect is { } cgEffect ? RoomEffectEvaluator.ToShaderPass(cgEffect, scalar) : null
+            });
+        }
+
+        if (M("whiteOverlay") >= .5 && sequence.Sprites.TryGetValue("holdOverlay", out var overlay))
+            sprites.Add(new(overlay, Vector2.Zero, Vector2.One, 0, 1, 3, 0xFFFFFF, Definitions.GimmickStages.BeforeHoldOverlay, 0, 0, false));
+
+        AppendPortraits(sequence.SceneActions, cueTimeMs, timeMs, sprites, rectangles);
+
+        float Width(string value) => measureStoryWidth?.Invoke(value) ?? value.Length * 5;
+        var story = NativeStoryState.Sample(sequence, timeMs / 1000.0, trigger => triggerTimeMs(trigger) <= timeMs, Width, storyContext);
+        AppendStoryBox(story, Width, sprites, text);
+
+        if (sequence.EndFadeTime is { } fade && timeMs >= fade * 1000 && triggerTimeMs(sequence.EndFadeTrigger) <= timeMs)
+        {
+            rectangles.Add(new(new(-1, -1, 322, 182), 0xFFFFFF,
+                (float)Math.Clamp((timeMs / 1000.0 - fade) / sequence.EndFadeDuration, 0, 1), Definitions.GimmickStages.AfterEffects));
+        }
+    }
+
+    public static void AppendPortraits(
+        IEnumerable<NativeSequenceDefinition.SceneAction> actions,
+        Func<double, string?, double> cueTimeMs,
+        double timeMs,
+        List<NativeSpriteCommand> sprites,
+        List<NativeRectCommand> rectangles,
+        string? initialBackground = null)
+    {
+        var scene = new PortraitScene(initialBackground);
+        foreach (var item in actions
+            .Select(a => (Time: cueTimeMs(a.Time, a.Trigger), a.Action))
+            .Where(a => double.IsFinite(a.Time) && a.Time <= timeMs)
+            .OrderBy(a => a.Time))
+        {
+            scene.Apply(item.Action, item.Time / 1000.0);
+        }
+        if (scene.Background is { } background)
+        {
+            sprites.Add(new(background, Vector2.Zero, Vector2.One, 0, 1, 0, 0xFFFFFF,
+                Definitions.GimmickStages.BeforeRails, 850, 0, false)
+            { StretchToScreen = true });
+        }
+        double seconds = timeMs / 1000.0;
+        foreach (var p in scene.At(seconds))
+        {
+            sprites.Add(new(p.Sprite, new((float)p.X, (float)p.Y), new((float)(p.Scale * (p.Mirror ? -1 : 1)), (float)p.Scale),
+                0, (float)p.Alpha, p.Frame, 0xFFFFFF, Definitions.GimmickStages.Gui, -2000, 0, false)
+            { DrawOrder = 900000 });
+        }
+        double tint = scene.TintAt(seconds);
+        if (tint > 0)
+            rectangles.Add(new(new(0, 0, 320, 180), scene.TintColor, (float)tint, Definitions.GimmickStages.Gui) { DrawOrder = 910000 });
+    }
+
+    /// <summary>生成原版对话框背景、说话人名条及逐字/特效正文命令，供 Sequence、Interlude 及 Custom Episode 共用。</summary>
+    public static void AppendStoryBox(
+        NativeStoryState? state,
+        Func<string, float> width,
+        List<NativeSpriteCommand> sprites,
+        List<NativeTextCommand> texts,
+        string font = "default",
+        int baseOrder = 920000)
+    {
+        if (state == null) return;
+        float y = (float)state.Y;
+        sprites.Add(new("sp_dialogue", new(0, y), Vector2.One, 0, 1, 0, 0xFFFFFF, Definitions.GimmickStages.Gui, -3000, 0, false) { DrawOrder = baseOrder });
+        int gradient = state.Speaker switch
+        {
+            "Saturday" => 1,
+            "Allison" => 2,
+            "Kotomi" => 3,
+            "Eri" => 4,
+            "Chiyo" => 5,
+            "Tsuki" => 6,
+            "Dawn" => 7,
+            "Storyteller" => 8,
+            "Kanshi" => 9,
+            "Aoi" => 10,
+            _ => 0
+        };
+        sprites.Add(new("sp_dialogue_grads", new(0, y + 9), Vector2.One, 0, 1, gradient, 0xFFFFFF, Definitions.GimmickStages.Gui, -3000, 1, false) { DrawOrder = baseOrder + 1 });
+        if (state.Speaker.Length > 0)
+        {
+            sprites.Add(new("sp_namebox_new", new(0, y), Vector2.One, 0, 1, 0, 0xFFFFFF, Definitions.GimmickStages.Gui, -3000, 2, false) { DrawOrder = baseOrder + 2 });
+            int align = state.SpeakerLeftAligned ? 0 : 1;
+            texts.Add(new(state.Speaker, 43, y + 2, font, 1, 0, 1, align, Definitions.GimmickStages.Gui) { DrawOrder = baseOrder + 10000 + texts.Count });
+            texts.Add(new(state.Speaker, 43, y + 1, font, 1, 0xFFFFFF, 1, align, Definitions.GimmickStages.Gui) { DrawOrder = baseOrder + 10000 + texts.Count });
+        }
+
+        float textY = state.Lines.Count == 1 ? 162 : 177 - state.Lines.Count * 10;
+        uint color = state.Thinking ? 0xFFCD00u : 0xFFFFFFu;
+        bool hasEffects = state.JitterCharacters is { Count: > 0 } || state.RColorCharacters is { Count: > 0 };
+        int remaining = state.VisibleCharacters, offset = 0;
+        for (int row = 0; row < state.Lines.Count && remaining > 0; row++)
+        {
+            string line = state.Lines[row];
+            int count = Math.Min(remaining, line.Length);
+            if (!hasEffects)
+            {
+                texts.Add(new(line[..count], 6, textY + row * 10, font, 1, color, 1, 0, Definitions.GimmickStages.Gui)
+                { DrawOrder = baseOrder + 10000 + texts.Count });
+            }
+            else
+            {
+                float x = 6;
+                for (int j = 0; j < count; j++)
+                {
+                    string glyph = line[j].ToString();
+                    uint seed = unchecked((uint)(long)Math.Floor(state.EffectTime * 15) * 65537u + (uint)(offset + j));
+                    float dy = state.JitterCharacters?.Contains(offset + j) == true ? ParticleMotion.Hash(seed) - 1 : 0;
+                    uint tint = state.RColorCharacters?.Contains(offset + j) == true ? NativeStoryState.RColorAt(state.EffectTime, offset + j) : color;
+                    texts.Add(new(glyph, x, textY + row * 10 + dy, font, 1, tint, 1, 0, Definitions.GimmickStages.Gui)
+                    { DrawOrder = baseOrder + 10000 + texts.Count });
+                    x += width(glyph);
+                }
+            }
+            remaining -= count;
+            offset += line.Length;
+        }
+    }
+
+    public static NativeAudioCue[] CollectAudioCues(NativeSequenceDefinition? sequence, double timeMs, Func<double, string?, double> cueTimeMs) =>
+        (sequence?.AudioCues ?? []).Select(c => new NativeAudioCue(cueTimeMs(c.Time, c.Trigger), c.Path, (float)c.Gain))
+            .Where(c => c.TimeMs <= timeMs).ToArray();
+
+    public static NativeMusicFade[] CollectMusicFades(NativeSequenceDefinition? sequence, double timeMs, Func<double, string?, double> cueTimeMs) =>
+        (sequence?.MusicFades ?? []).Select(c => new NativeMusicFade(cueTimeMs(c.Time, c.Trigger), c.Duration * 1000, (float)c.From, (float)c.To))
+            .Where(c => c.TimeMs <= timeMs).ToArray();
+
+    public static NativeSongSeek[] CollectSongSeeks(NativeSequenceDefinition? sequence, double timeMs, Func<string?, double> triggerTimeMs) =>
+        (sequence?.SongSeeks ?? []).Select(c => new NativeSongSeek(triggerTimeMs(c.Trigger), c.Time * 1000, c.FadeInSeconds * 1000))
+            .Where(c => c.TimeMs <= timeMs).ToArray();
+}

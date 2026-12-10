@@ -1,3 +1,4 @@
+using KenomaGMK.Graphics.Scene;
 using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Behaviors;
@@ -7,22 +8,22 @@ public static class PersistentSpriteTextState
 {
     public sealed record Pose(int Frame, double ScaleY, double Alpha);
 
-    public static Pose? Sample(IReadOnlyList<CustomTimeline.Callback> callbacks, double time)
+    static Pose? SampleCore(IEnumerable<(double TimeSeconds, string Name, double Value)> events, double time)
     {
         double? born = null, fade = null;
         double frame = 0;
-        foreach (var e in callbacks)
+        foreach (var e in events)
         {
-            if (e.Time > time) break;
+            if (e.TimeSeconds > time) break;
             if (e.Name != "lwtext") continue;
-            if (fade is { } expired && e.Time >= expired + 1) born = null;
+            if (fade is { } expired && e.TimeSeconds >= expired + 1) born = null;
             if (e.Value == 6)
             {
-                if (born != null) fade = e.Time;
+                if (born != null) fade = e.TimeSeconds;
             }
             else
             {
-                born = e.Time;
+                born = e.TimeSeconds;
                 frame = e.Value - 1;
                 fade = null;
             }
@@ -32,4 +33,10 @@ public static class PersistentSpriteTextState
         double scale = 1 + .25 * (progress == 1 ? 0 : Math.Pow(2, -10 * progress));
         return new((int)((Math.Floor(frame) % 5 + 5) % 5), scale, fade is { } start ? Math.Clamp(1 - time + start, 0, 1) : 1);
     }
+
+    public static Pose? SampleEvents(IEnumerable<NativeEffectEvent> events, double timeSeconds) =>
+        SampleCore(events.Select(e => (e.TimeMs / 1000.0, e.Name, e.Value)), timeSeconds);
+
+    public static Pose? Sample(IReadOnlyList<CustomTimeline.Callback> callbacks, double time) =>
+        SampleCore(callbacks.Select(c => (c.Time, c.Name, c.Value)), time);
 }

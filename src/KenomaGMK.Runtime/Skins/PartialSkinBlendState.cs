@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using KenomaGMK.Core;
+using KenomaGMK.Graphics.Scene;
 using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Skins;
@@ -7,6 +8,22 @@ namespace KenomaGMK.Runtime.Skins;
 /// <summary>重建原版 lane_sprites 的锁存行为，包括 last_drawn_alpha 缓存与未在零值时复位的分支。</summary>
 public class PartialSkinBlendState
 {
+    /// <summary>单步实时推进原版锁存状态（与预烘焙构造函数共用的量化公式）；状态发生变化时返回 true。</summary>
+    public static bool StepNativeLatch(double value, ref int cachedAlpha, ref NativeSkinBlendFrame current)
+    {
+        if (!double.IsFinite(value) || value <= 0) return false;
+        if (value >= 1)
+        {
+            if (current.Direct) return false;
+            current = new(1, true, true);
+            return true;
+        }
+        int quantized = (int)Math.Round(value * 255, MidpointRounding.ToEven);
+        if (quantized == cachedAlpha) return false;
+        cachedAlpha = quantized;
+        current = new(value, true, false);
+        return true;
+    }
     /// <summary>一次皮肤混合状态变化。</summary>
     /// <param name="Time">变化生效的歌曲秒数。</param>
     /// <param name="Alpha">叠加皮肤的不透明度。</param>
@@ -46,16 +63,9 @@ public class PartialSkinBlendState
                 }
                 continue;
             }
-            if (!double.IsFinite(value) || value <= 0) continue;
-            if (value >= 1)
-            {
-                if (!current.Direct) states.Add(current = new(time, 1, true, true));
-                continue; // 该分支沿用原版行为，不更新 last_drawn_alpha。
-            }
-            int quantized = (int)Math.Round(value * 255, MidpointRounding.ToEven);
-            if (quantized == cachedAlpha) continue;
-            cachedAlpha = quantized;
-            states.Add(current = new(time, value, true, false));
+            var next = new NativeSkinBlendFrame(current.Alpha, current.Active, current.Direct);
+            if (StepNativeLatch(value, ref cachedAlpha, ref next))
+                states.Add(current = new(time, next.Alpha, next.Active, next.Direct));
         }
     }
 
