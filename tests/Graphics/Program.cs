@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Pipeline = KenomaGMK.Graphics.Scene.RenderPipeline;
 using System;
 using KenomaGMK.Graphics;
@@ -171,4 +172,15 @@ if (args.Length == 2 && args[0] == "--shader-cache") ShaderCacheChecks.Run(args[
     KenomaGMK.Graphics.Notes.PartialSkinMix.WriteBand(pixels,1,normal,overlay,.5,false);
     if(!pixels.AsSpan(0,4).SequenceEqual(new byte[]{128,0,128,255}))throw new Exception("Native bumper origin");
     Console.WriteLine("PASS shared partial-skin blend and native/custom extents");
+}
+
+{
+    var material=new KenomaGMK.Graphics.Scene.NativeShaderPass("sampling",new Dictionary<string,double[]>(),
+        new Dictionary<string,string>{{"noise","sprite"}},["noise"],["blurred"]);
+    var inputs=new KenomaGMK.Graphics.Scene.MaterialInputs<string>(material,["noise","gm_BaseTexture","blurred"],
+        new("world",new(640,360)),(id,repeat,linear)=>id=="sprite"&&repeat&&linear?new("noiseTex",new(64,32)):throw new Exception("sampler state"),
+        "blurred",new("scratch",new(320,180)));
+    if(inputs.Slots[0].Resource.Image!="noiseTex"||inputs.Slots[1].Resource.Image!="world"||inputs.Slots[2].Repeat||
+        inputs.Extents["blurred"].Width!=320||inputs.Extents["noise"].Height!=32)throw new Exception("Reflected sampler order or transient metadata");
+    Console.WriteLine("PASS shared sampler binding order, wrapping and transient inputs");
 }

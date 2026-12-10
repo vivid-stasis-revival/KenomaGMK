@@ -28,24 +28,34 @@ public sealed class MaterialLayout
         var block=new byte[checked(Vectors*16)];
         foreach(var field in Fields)
         {
-            double[]? data=premultiplied && field.Name=="gm_pPreMultiplyAlpha"?[1]:pass.Uniforms.GetValueOrDefault(field.Name);
-            if(data==null || data.Any(v=>!double.IsFinite(v)))
-            {
-                if(field.Name=="__nativeVertexColor")data=[1,1,1,1];
-                else if(field.Name=="gm_pSurfaceDimensions")data=[source.Width,source.Height];
-                else if(field.Name=="gm_pSurfaceTexelSize")data=[1d/source.Width,1d/source.Height];
-                else if(field.Name=="gm_pTime")data=[seconds];
-                else foreach(var (name,size) in resources)
-                {
-                    if(field.Name==name+"TexelSize")data=[1d/size.Width,1d/size.Height];
-                    if(field.Name==name+"Dimensions")data=[size.Width,size.Height];
-                }
-            }
+            var data=ResolveUniform(field.Name,pass,seconds,source,resources,premultiplied);
             if(data==null)continue;
-            if(data.Any(v=>!double.IsFinite(v)))throw new InvalidDataException($"Material {Name} has unresolved uniform {field.Name}.");
             UniformBlock.Write<double>(block,checked(field.Offset*16),field.Components,field.Count,
                 field.Type is "int" or "bool",data);
         }
         return block;
     }
+    /// <summary>Resolve source-provided values first, then generated GameMaker surface/sampler uniforms.
+    /// This is shared by baked std140 blocks and source-compiled host programs.</summary>
+    public static double[]? ResolveUniform(string field,NativeShaderPass pass,double seconds,RenderPipeline.Extent source,
+        IReadOnlyDictionary<string,RenderPipeline.Extent> resources,bool premultiplied)
+    {
+        double[]? data=premultiplied && field=="gm_pPreMultiplyAlpha"?[1]:pass.Uniforms.GetValueOrDefault(field);
+        if(data==null || data.Any(v=>!double.IsFinite(v)))
+        {
+            if(field=="__nativeVertexColor")data=[1,1,1,1];
+            else if(field=="gm_pSurfaceDimensions")data=[source.Width,source.Height];
+            else if(field=="gm_pSurfaceTexelSize")data=[1d/source.Width,1d/source.Height];
+            else if(field=="gm_pTime")data=[seconds];
+            else foreach(var (name,size) in resources)
+            {
+                if(field==name+"TexelSize")data=[1d/size.Width,1d/size.Height];
+                if(field==name+"Dimensions")data=[size.Width,size.Height];
+            }
+        }
+        if(data==null)return null;
+        if(data.Any(v=>!double.IsFinite(v)||Math.Abs(v)>float.MaxValue))throw new InvalidDataException($"Material {pass.Shader} has unresolved uniform {field}.");
+        return data;
+    }
+
 }
