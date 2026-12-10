@@ -55,7 +55,7 @@ public sealed class LayeredParticlesState
                 }
             }
         }
-        Bursts.Sort((a, b) => a.Time.CompareTo(b.Time));
+        AmbientParticleBuilder.OrderByBirth(Bursts);
     }
 
     public (bool Red, bool Front) ParticleState(double birth, double time)

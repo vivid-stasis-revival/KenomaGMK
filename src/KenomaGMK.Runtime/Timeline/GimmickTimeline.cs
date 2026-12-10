@@ -171,7 +171,7 @@ public sealed partial class GimmickTimeline
             BuildCustomParticles(Math.Min(End, 3600), emit: ambientParticles);
             if (IsCustomGimmick) BuildBursts(Math.Min(End, 3600));
             if (hasSideBursts) BuildSideBursts(Math.Min(End, 3600));
-            Particles.Sort((a, b) => a.Time.CompareTo(b.Time));
+            AmbientParticleBuilder.OrderByBirth(Particles);
         }
         if (screenGlow && options.Fx?.Find("FX_glow") == null)
             c.Diagnostics.Add(new("renderer", 0, "Scene glow requires the original FX_glow layer settings; the missing layer is not rendered."));

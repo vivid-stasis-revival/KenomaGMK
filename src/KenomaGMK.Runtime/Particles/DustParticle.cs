@@ -50,6 +50,20 @@ internal static class AmbientParticleBuilder
     const int LogicTicksPerSecond = 60;
     const int MaximumObjectParticles = 100_000;
 
+    // Equal-time children blend in emission order. List.Sort(time) is not stable and can
+    // reverse just one sibling pair when a later stream is appended to a long ambient list.
+    internal static void OrderByBirth(List<DustParticle> particles)
+    {
+        for (int i=1;i<particles.Count;i++)
+            if (particles[i].Time < particles[i-1].Time)
+            {
+                var ordered=particles.OrderBy(static p=>p.Time).ToArray();
+                particles.Clear();
+                particles.AddRange(ordered);
+                return;
+            }
+    }
+
     internal static int DiamondFrame(float random) => Math.Clamp((int)MathF.Floor(random * 5), 0, 4) % 4;
 
     internal static void BuildCustomParticles(Chart chart, NativeGimmickProfile? native, double duration, bool emit,
