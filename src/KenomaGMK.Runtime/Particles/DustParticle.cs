@@ -9,6 +9,21 @@ namespace KenomaGMK.Runtime.Particles;
 public sealed record DustParticle(double Time, float X, float Y, float Vx, float Vy, int Frame, float Hue, float Saturation,
     double Death, bool Burst = false, double Life = 2, bool FollowPower = false);
 
+/// <summary>One diamond dust child at a song-clock tick; independent of playhead history and gameplay RNG.</summary>
+public static class AmbientDust
+{
+    public static DustParticle Birth(int tick, int child, double saturation)
+    {
+        uint group = unchecked((uint)tick * 19 + 271);
+        uint seed = unchecked(group + 2 + (uint)child * 5);
+        double time = tick / 60d;
+        return new(time, MathF.Floor(ParticleMotion.Hash(group) * 321), MathF.Floor(ParticleMotion.Hash(group + 1) * 181),
+            (ParticleMotion.Hash(seed) * 2 - 1) * 1.5f, (ParticleMotion.Hash(seed + 1) * 2 - 1) * 1.5f,
+            AmbientParticleBuilder.DiamondFrame(ParticleMotion.Hash(seed + 2)),
+            MathF.Floor(ParticleMotion.Hash(seed + 3) * 256) / 255f, (float)Math.Clamp(saturation, 0, 1), time + 2);
+    }
+}
+
 /// <summary>公共背景尘埃、pburstleft/pburstright、plaudite_pburst 及声明式粒子发射器的 60 Hz 预计算。</summary>
 internal static class AmbientParticleBuilder
 {
@@ -41,22 +56,18 @@ internal static class AmbientParticleBuilder
         {
             double t = frame / 60.0;
             if (t >= destroyAt) break;
-            uint n = (uint)(frame * 19 + 271);
-            float x = MathF.Floor(ParticleMotion.Hash(n) * 321), y = MathF.Floor(ParticleMotion.Hash(n + 1) * 181);
-            for (uint i = 0; i < 2; i++)
+            double saturation = get("rainbow", t);
+            for (int i = 0; i < 2; i++)
             {
-                uint seed = n + 2 + i * 5;
-                float vx = (ParticleMotion.Hash(seed) * 2 - 1) * 1.5f, vy = (ParticleMotion.Hash(seed + 1) * 2 - 1) * 1.5f;
+                var birth = AmbientDust.Birth(frame, i, saturation);
                 double death = t + 2;
                 for (int at = frame + 1; at <= Math.Min(frame + 120, frames); at++)
                 {
                     var offset = offsets[at] - offsets[frame];
-                    float px = x + vx * (at - frame) + offset.X, py = y + vy * (at - frame) + offset.Y;
+                    float px = birth.X + birth.Vx * (at - frame) + offset.X, py = birth.Y + birth.Vy * (at - frame) + offset.Y;
                     if (ParticleMotion.OutsideField(px, py)) { death = at / 60.0; break; }
                 }
-                particles.Add(new(t, x, y, vx, vy, DiamondFrame(ParticleMotion.Hash(seed + 2)),
-                    MathF.Floor(ParticleMotion.Hash(seed + 3) * 256) / 255f,
-                    (float)Math.Clamp(get("rainbow", t), 0, 1), death));
+                particles.Add(death == birth.Death ? birth : birth with { Death = death });
             }
         }
     }
