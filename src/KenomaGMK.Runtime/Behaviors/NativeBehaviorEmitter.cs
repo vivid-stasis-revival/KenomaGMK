@@ -277,7 +277,13 @@ public static class NativeBehaviorEmitter
             AddSprite(sprites, ref order, "sp_pictured_2_pulsar", 80 - 2 * ticks, 166, alpha: alpha);
             AddSprite(sprites, ref order, "sp_pictured_2_pulsar", 228 + 2 * ticks, 166, alpha: alpha);
         }
-        AddSprite(sprites, ref order, "sp_pictured_1_speech", 160, 90, frame: (int)mod("1_speech"));
+        double speechFrame = mod("1_speech");
+        if (double.IsFinite(speechFrame))
+        {
+            int count = definition.Sprites.GetValueOrDefault("sp_pictured_1_speech")?.EffectiveFrameCount ?? 0;
+            if (count > 0) speechFrame = (speechFrame % count + count) % count;
+            AddSprite(sprites, ref order, "sp_pictured_1_speech", 160, 90, frame: (int)Math.Floor(speechFrame));
+        }
         foreach (var cube in cubes)
             AddSprite(sprites, ref order, "sp_pictured_pixel", cube.X, cube.Y, frame: cube.Frame);
         AddSprite(sprites, ref order, "sp_pictured_wipe", 0, 0, alpha: mod("c_flash"));

@@ -71,6 +71,17 @@ internal static class UnifiedEmitterChecks
         if (!sprites.Any(s => s.Sprite == "sp_x") || !sprites.Any(s => s.Sprite == "sp_sidebar3"))
             throw new Exception("StageEmitter callback/sideCallback missing");
 
+        def.Sprites["sp_pictured_1_speech"] = new() { FrameCount = 3 };
+        foreach (var (value, expectedFrame) in new[] { (-.25, 2), (4294967297d, 2), (double.NaN, -1) })
+        {
+            sprites.Clear();
+            int order = 0;
+            NativeBehaviorEmitter.EmitSpriteDialogue(def, key => key == "1_speech" ? value : 0,
+                false, 0, [], [], sprites, ref order);
+            if ((sprites.SingleOrDefault(s => s.Sprite == "sp_pictured_1_speech")?.Frame ?? -1) != expectedFrame)
+                throw new Exception($"Pictured speech frame mismatch at {value}");
+        }
+
         // 4. Stepped engine + NativeSteppedBehaviors smoke checks across key behaviors
         var stepped = new GimmickSteppedEngine(null, [new TestBpm(0, 0, 120)], 0, 2, "OPENING", def);
         stepped.Events.Add(new("lwtext", 100, 0, 0, 2, 1, 0));
