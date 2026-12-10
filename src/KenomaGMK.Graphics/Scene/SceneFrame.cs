@@ -23,11 +23,35 @@ public readonly struct SceneStageCommand
     public SceneStageCommand(NativeSurfaceCommand surface) { DrawOrder = surface.DrawOrder; Surface = surface; }
 }
 
+/// <summary>Host bindings for the five ordered scene commands. The frame owns dispatch and draw order.</summary>
+public interface ISceneStageSink
+{
+    void Draw(NativeSpriteCommand sprite);
+    void Draw(NativeRectCommand rectangle);
+    void Draw(NativeLineCommand line);
+    void Draw(NativeTextCommand text);
+    void Draw(NativeSurfaceCommand surface);
+}
+
 /// <summary>渲染一帧所需的公共命令。时间以毫秒表示；列表按引用传入，生成者应在消费者绘制完成前保持内容有效。</summary>
 public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool ProxyMode00,
     IReadOnlyList<ProxyEffectFrame> Proxies, IReadOnlyDictionary<string, double> Globals,
     IReadOnlyList<NativeSpriteCommand> Sprites, IReadOnlyList<string> Unimplemented)
 {
+    public void ExecuteStage<T>(string stage, List<SceneStageCommand> scratch, T sink) where T : ISceneStageSink
+    {
+        CollectStageCommands(stage, scratch);
+        foreach (var command in scratch)
+        {
+            if (command.Sprite is { } sprite) sink.Draw(sprite);
+            else if (command.Rectangle is { } rectangle) sink.Draw(rectangle);
+            else if (command.Line is { } line) sink.Draw(line);
+            else if (command.Text is { } text) sink.Draw(text);
+            else if (command.Surface is { } surface) sink.Draw(surface);
+            else throw new InvalidOperationException("Empty command in scene stage " + stage);
+        }
+    }
+
     /// <summary>Evaluated application-surface width; the GUI and fixed proxy history have separate grids.</summary>
     public int ApplicationWidth { get; init; } = 320;
 
@@ -417,6 +441,8 @@ public sealed record NativeTextCommand(string Text, float X, float Y, string Fon
 {
     /// <summary>换行宽度。</summary>
     public float WrapWidth { get; init; }
+    /// <summary>Use draw_text_ext word wrapping instead of the original story TextDrawer.</summary>
+    public bool WordWrap { get; init; }
     /// <summary>相邻文本行的间距。</summary>
     public float LineHeight { get; init; } = 10;
     /// <summary>阶段内绘制序号。</summary>

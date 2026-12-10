@@ -71,12 +71,12 @@ public static class NativeBehaviorEmitter
     public static void AddText(List<NativeTextCommand> output, ref int order, string text, double x, double y,
         uint colorBgr = 0xFFFFFF, double alpha = 1, int align = 0, string font = "", double scale = 1,
         string stage = GimmickStages.Gui, float wrapWidth = 0, bool outline = false, uint outlineColorBgr = 0,
-        Matrix3x2? transform = null)
+        Matrix3x2? transform = null, bool wordWrap = false)
     {
         if (!double.IsFinite(x + y + alpha + scale) || alpha <= 0 || scale == 0) return;
         output.Add(new(text, (float)x, (float)y, font, (float)scale, colorBgr, (float)alpha, align, stage)
         {
-            WrapWidth = wrapWidth,
+            WrapWidth = wrapWidth, WordWrap = wordWrap,
             Outline = outline,
             OutlineColorBgr = outlineColorBgr,
             DrawOrder = ++order,
@@ -333,7 +333,7 @@ public static class NativeBehaviorEmitter
             AddSprite(sprites, ref order, "sp_stopmotion_opbar", 98, 65, colorBgr: color);
             AddSprite(sprites, ref order, "sp_stopmotion_opbar", 98, 65, 1, mod("sm_bar_progress"), colorBgr: color, frame: 1);
             if (bar < data.BarTexts.Length)
-                AddText(texts, ref order, data.BarTexts[bar], 210, 136, color, 1, 0, font, 1, GimmickStages.Scene, 40, outlined, 0);
+                AddText(texts, ref order, data.BarTexts[bar], 210, 136, color, 1, 0, font, 1, GimmickStages.Scene, 40, outlined, 0, wordWrap: true);
             AddText(texts, ref order, (mod("sm_bar_progress") * 100).ToString("F2", CultureInfo.InvariantCulture) + "%",
                 97, 158, color, 1, 2, font, 1, GimmickStages.Scene, 0, outlined, 0);
         }
@@ -571,7 +571,7 @@ public static class NativeBehaviorEmitter
         int latchedVariantIndex,
         Func<string, double> mod,
         List<NativeSpriteCommand> sprites,
-        ref int order)
+        ref int order, int? atlasFrames = null)
     {
         var variants = behavior.SpriteLists.GetValueOrDefault("variants");
         string sprite;
@@ -588,9 +588,9 @@ public static class NativeBehaviorEmitter
             sprite = behavior.Sprite("atlas");
             double raw = mod(behavior.Mods.GetValueOrDefault("frame", ""));
             if (!double.IsFinite(raw)) return;
-            index = (int)Math.Floor(raw);
-            if (definition?.Sprites.TryGetValue(sprite, out var spec) == true && spec.EffectiveFrameCount > 0)
-                index = (index % spec.EffectiveFrameCount + spec.EffectiveFrameCount) % spec.EffectiveFrameCount;
+            int count = atlasFrames ?? (definition?.Sprites.TryGetValue(sprite, out var spec) == true ? spec.EffectiveFrameCount : 0);
+            double whole = Math.Floor(raw);
+            index = count > 0 ? (int)((whole % count + count) % count) : (int)whole;
         }
         int before=sprites.Count;
         AddBox(sprites, definition?.Sprites, ref order, sprite,

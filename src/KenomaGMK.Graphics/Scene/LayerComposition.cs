@@ -29,6 +29,15 @@ public static class PlayfieldLayerBands
 /// <summary>以图片中心为原点的四个世界坐标。角命名与后端三角形绕序无关。</summary>
 public readonly record struct ImageQuad(Vector2 TopLeft, Vector2 TopRight, Vector2 BottomLeft, Vector2 BottomRight)
 {
+    /// <summary>Map the original (possibly atlas-trimmed) pixel bounds through a sprite pose.</summary>
+    public static ImageQuad FromPixels(Matrix3x2 pose, float x, float y, float width, float height) => new(
+        Vector2.Transform(new(x,y),pose), Vector2.Transform(new(x+width,y),pose),
+        Vector2.Transform(new(x,y+height),pose), Vector2.Transform(new(x+width,y+height),pose));
+
+    public static Matrix3x2 SpritePose(Vector2 origin, Vector2 scale, float angle, Vector2 position) =>
+        Matrix3x2.CreateTranslation(-origin) * Matrix3x2.CreateScale(scale)
+        * Matrix3x2.CreateRotation(-angle * System.MathF.PI / 180) * Matrix3x2.CreateTranslation(position);
+
     /// <summary>变换四个归一化局部角；矩阵已包含宿主图像尺寸、旋转、偏移及缩放。</summary>
     public static ImageQuad Transform(Matrix3x2 matrix) => new(
         Vector2.Transform(new(-.5f,-.5f),matrix), Vector2.Transform(new(.5f,-.5f),matrix),

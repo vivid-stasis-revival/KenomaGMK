@@ -166,6 +166,18 @@ public record NativeStoryState(string Speaker, IReadOnlyList<string> Lines, doub
         return (plain.ToString(), jitter, rcolor);
     }
 
+    /// <summary>Apply the text command's authored wrapping rule; the host supplies its actual font metrics.</summary>
+    public static void DrawLines(KenomaGMK.Graphics.Scene.NativeTextCommand command,
+        Func<string,float> measure, Action<string,float> draw)
+    {
+        float y = command.Y;
+        if (command.WrapWidth <= 0) { draw(command.Text,y); return; }
+        var rows = command.WordWrap
+            ? KenomaGMK.Graphics.Scene.CustomTextLayout.WrapLines(command.Text,command.WrapWidth,measure)
+            : Wrap(command.Text,measure,command.WrapWidth);
+        foreach (string row in rows) { draw(row,y); y += command.LineHeight; }
+    }
+
     /// <summary>复刻 TextDrawer 的换行：在空格处向前看整个单词，宽度超过 <paramref name="limit"/> 逻辑像素才断行。</summary>
     /// <param name="text">待排版文本。</param>
     /// <param name="width">测量字符串宽度的函数。</param>
