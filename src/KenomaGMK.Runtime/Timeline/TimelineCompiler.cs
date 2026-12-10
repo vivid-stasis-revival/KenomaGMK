@@ -184,7 +184,7 @@ internal static class TimelineCompiler
             if (nativeData?.SideCallbacks.ContainsKey(e.Name) == true)
             {
                 if (nativeData.PositiveSideCallbacks.Contains(e.Name) && e.To <= 0) continue;
-                Emit(1);
+                Emit(1,e.Order);
                 continue;
             }
 
@@ -232,7 +232,7 @@ internal static class TimelineCompiler
                 continue;
             }
 
-            if (customObject && CustomScope.IsSideCallback(e.Name)) { Emit(1); continue; }
+            if (customObject && CustomScope.SideKind(e.Name) != null) { Emit(1,e.Order); continue; }
 
             currentEnd = Math.Max(currentEnd, start + span);
             if (customObject && e.Name == "fx_colorise")

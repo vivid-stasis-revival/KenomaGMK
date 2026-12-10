@@ -35,13 +35,13 @@ public sealed class FrameTargets<T> : IDisposable
 
     public delegate bool LayerFilter(T source, T destination, out T sample);
 
-    /// <summary>Accumulate one isolated layer on a fresh transparent surface, optionally run
+    /// <summary>Accumulate one isolated layer on a freshly cleared surface, optionally run
     /// its material, then blend the resulting image into the existing world exactly once.
     /// Firework masks have a fixed logical grid; filtered room layers use the application grid.</summary>
     public bool ExecuteLayer(RenderPipeline.Attachment sourceSlot, T world, Action<T> drawCleared,
         Action<T,T> composite, LayerFilter? filter = null)
     {
-        if (sourceSlot != (filter == null ? RenderPipeline.Attachment.FireworkMask : RenderPipeline.Attachment.IsolatedLayer))
+        if (sourceSlot != RenderPipeline.Attachment.IsolatedLayer && (sourceSlot != RenderPipeline.Attachment.FireworkMask || filter != null))
             throw new ArgumentException("Invalid scratch role for layer pass.",nameof(sourceSlot));
         var equal = System.Collections.Generic.EqualityComparer<T>.Default;
         var source = this[sourceSlot];

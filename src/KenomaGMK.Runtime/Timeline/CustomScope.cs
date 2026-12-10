@@ -10,9 +10,14 @@ public static class CustomScope
 {
     /// <summary>判断名称是否属于已知侧边实例回调。</summary>
     /// <param name="name">候选回调名。</param>
-    /// <returns>属于已登记侧边回调时为 true。</returns>
-    public static bool IsSideCallback(string name) => name is "unraveling_sidething" or "sides"
-        or "apocalypse_sidething" or "astellion_sidething";
+    /// <returns>对应的实例种类；未知回调返回 null。</returns>
+    public static string? SideKind(string name) => name switch
+    {
+        "unraveling_sidething" or "sides" => "unravel",
+        "apocalypse_sidething" => "apocalypse",
+        "astellion_sidething" => "astellion",
+        _ => null
+    };
     /// <summary>受 ENABLE_STARPARTICLE 开关约束的星体控制名。</summary>
     public static readonly HashSet<string> Stars = new("starspawner_timer starspd_multiplier starspd_low starspd_high startrans_alpha starchgcol_alpha active_startrans active_starchgcol starchgcol_up_rgb starchgcol_down_rgb".Split(' '));
     /// <summary>原版对象专用而自定义对象未注册的控制名。</summary>

@@ -259,14 +259,30 @@ public static class GimmickStageEmitter
         double timeMs,
         List<NativeSpriteCommand> sprites)
     {
-        if (definition == null || definition.SideCallbacks.Count == 0) return;
+        bool custom = definition?.ObjectName == "obj_custom_gimmick";
+        if (!custom && definition?.SideCallbacks.Count is null or 0) return;
         foreach (var e in events)
+            AppendSideEvent(definition,custom,e.Name,e.Value,(timeMs-e.TimeMs)/1000,e.SourceOrder,sprites);
+    }
+
+    /// <summary>Offline hosts can seek directly to the visible callback window instead of replaying the live event buffer.</summary>
+    public static void AppendSideCallbacks(GimmickDefinition? definition, bool custom,
+        IReadOnlyList<CustomTimeline.Callback> callbacks, double time, List<NativeSpriteCommand> sprites)
+    {
+        if (!custom && definition?.SideCallbacks.Count is null or 0) return;
+        for (int i=SortedSearch.LowerBound(callbacks,time-1,static cb=>cb.Time);i<callbacks.Count&&callbacks[i].Time<=time;i++)
         {
-            if (!definition.SideCallbacks.TryGetValue(e.Name, out var kind)) continue;
-            if (definition.PositiveSideCallbacks.Contains(e.Name) && e.Value <= 0) continue;
-            double age = (timeMs - e.TimeMs) / 1000.0;
-            AppendSideInstance(kind, age, e.SourceOrder, sprites);
+            var cb=callbacks[i];
+            AppendSideEvent(definition,custom,cb.Name,cb.Value,time-cb.Time,cb.SourceOrder>=0?cb.SourceOrder:cb.Index,sprites);
         }
+    }
+
+    static void AppendSideEvent(GimmickDefinition? definition,bool custom,string name,double value,double age,
+        int sourceOrder,List<NativeSpriteCommand> sprites)
+    {
+        string? kind=custom ? CustomScope.SideKind(name) : definition?.SideCallbacks.GetValueOrDefault(name);
+        if(kind!=null && (custom || definition?.PositiveSideCallbacks.Contains(name)!=true || value>0))
+            AppendSideInstance(kind,age,sourceOrder,sprites);
     }
 
     public static void AppendSideInstance(string kind, double age, int seedIndex, List<NativeSpriteCommand> sprites)
