@@ -29,44 +29,14 @@ public static class CustomGimmickEmitter
         List<NativeSpriteCommand> sprites,
         List<NativeRectCommand> rects)
     {
-        void Rect(float x, float y, float w, float h, uint colorBgr, double alpha, string stage)
-        {
-            if (alpha > 0) rects.Add(new(new(x, y, w, h), colorBgr, (float)Math.Min(1, alpha), stage));
-        }
-        void Sprite(string name, float x, float y, float sx, float sy, double alpha, int frame,
-            string stage, uint colorBgr = 0xFFFFFF, bool stretch = false, Vector4? clip = null)
-        {
-            if (alpha > 0)
-                sprites.Add(new(name, new(x, y), new(sx, sy), 0, (float)Math.Min(1, alpha), frame, colorBgr, stage, 0, 0, false)
-                { StretchToScreen = stretch, Clip = clip });
-        }
-
-        if (dfEnabled)
-        {
-            float pos = (float)readMod("df_sideline"), lineAlpha = (float)readMod("df_sideline_alpha");
-            Sprite("sp_df_sideline", -1 + 114 * pos, 0, 1, 1, lineAlpha, 0, GimmickStages.BeforeRails);
-            Sprite("sp_df_sideline", 320 - 114 * pos, 0, 1, 1, lineAlpha, 0, GimmickStages.BeforeRails);
-            Rect(-1, -1, 322, 182, 0xFFFFFF, readMod("df_whitebg"), GimmickStages.BeforeRails);
-            float top = (float)Math.Clamp(readMod("df_grid_top"), 0, 180);
-            float bottom = (float)Math.Clamp(readMod("df_grid_bottom"), 0, 180);
-            if (bottom > top && readMod("df_grid_alpha") > 0)
-                Sprite("sp_df_grid", 0, 0, 1, 1, readMod("df_grid_alpha"), 0, GimmickStages.BeforeRails, stretch: true, clip: new(0, top, 320, bottom - top));
-        }
-
+        int order = 0;
+        if (dfEnabled) NativeBehaviorEmitter.EmitGridBase(null, null, readMod, true, sprites, rects, ref order);
         foreach (var ev in events)
         {
             double age = time - ev.TimeMs / 1000.0;
-            if (age < 0) continue;
-            if (dfEnabled && ev.Name == "df_sideline2" && age < .75)
-            {
-                float d = (float)Math.Sqrt(1 - Math.Pow(age / .75 - 1, 2));
-                Sprite("sp_df_sideline", 90 * d, 0, 1, 1, 1 - d, 0, GimmickStages.BeforeRails, colorBgr: 0);
-                Sprite("sp_df_sideline", 319 - 90 * d, 0, 1, 1, 1 - d, 0, GimmickStages.BeforeRails, colorBgr: 0);
-            }
-            foreach (var side in LoreleiSides.At(ev.Name, age))
-                Sprite("sp_lorelei_sidething", (float)side.X, (float)side.Y, side.Direction, 1, side.Alpha, side.Frame, GimmickStages.BeforeRails);
+            if (dfEnabled && ev.Name == "df_sideline2") NativeBehaviorEmitter.EmitGridFlash(null, age, sprites, ref order);
+            NativeBehaviorEmitter.EmitLoreleiSide("sp_lorelei_sidething", ev.Name, age, sprites, ref order);
         }
-
         if (stars != null)
         {
             int dummyOrder = 10000;
@@ -74,23 +44,34 @@ public static class CustomGimmickEmitter
                 NativeBehaviorEmitter.EmitCustomStars(stars.At(time, mask), sprites, ref dummyOrder);
         }
 
-        Rect(0, 0, 320, 180, 0xFFFFFF, readMod("wflash"), GimmickStages.Cover);
-        int phase = ((int)Math.Floor(beat * 16) % 4 + 4) % 4;
-        for (int i = 0; i < 4; i++)
-            Sprite("sp_static", i is 1 or 2 ? 160 : 0, i >= 2 ? 90 : 0, 2.5f, 1.40625f, readMod("static"), (phase + i) % 4, GimmickStages.Cover);
-        // 源画布按 sp_cover2、sp_cover3、sp_cover4(cover1) 依次以黑色底纹贴全屏。
-        foreach (var (name, sprite) in new[] { ("cover2", "sp_cover2"), ("cover3", "sp_cover3"), ("cover1", "sp_cover4") })
-            Sprite(sprite, 0, 0, 1, 1, readMod(name), 0, GimmickStages.Cover, colorBgr: 0, stretch: true);
+        AppendCovers(beat, readMod, sprites, rects, ref order);
+        int blipOrder = 20000;
+        NativeBehaviorEmitter.EmitEndBlip(EndBlipBirth(callbacks, time), time, sprites, rects, ref blipOrder);
+    }
 
-        double? blipBirth = null;
+    public static double? EndBlipBirth(IReadOnlyList<CustomTimeline.Callback> callbacks, double time)
+    {
+        double? birth = null;
         foreach (var cb in callbacks)
         {
             if (cb.Time > time) break;
-            if (cb.Name == "sg_endblip") blipBirth = cb.Time;
-            else if (cb.Name == "sg_endblip_destroy") blipBirth = null;
+            if (cb.Name == "sg_endblip") birth = cb.Time;
+            else if (cb.Name == "sg_endblip_destroy") birth = null;
         }
-        int blipOrder = 20000;
-        NativeBehaviorEmitter.EmitEndBlip(blipBirth, time, sprites, rects, ref blipOrder);
+        return birth;
+    }
+
+    public static void AppendCovers(double beat, Func<string,double> mod,
+        List<NativeSpriteCommand> sprites, List<NativeRectCommand> rects, ref int order)
+    {
+        NativeBehaviorEmitter.AddRect(rects, ref order, 0, 0, 320, 180, 0xFFFFFF, mod("wflash"), GimmickStages.Cover);
+        int phase = (int)((Math.Floor(beat * 16) % 4 + 4) % 4);
+        for (int i = 0; i < 4; i++)
+            NativeBehaviorEmitter.AddSprite(sprites, ref order, "sp_static", i is 1 or 2 ? 160 : 0, i >= 2 ? 90 : 0,
+                2.5, 1.40625, mod("static"), (phase + i) % 4, stage: GimmickStages.Cover);
+        foreach (var (name, sprite) in new[] { ("cover2", "sp_cover2"), ("cover3", "sp_cover3"), ("cover1", "sp_cover4") })
+            NativeBehaviorEmitter.AddSprite(sprites, ref order, sprite, 0, 0, alpha: mod(name), colorBgr: 0,
+                stage: GimmickStages.Cover, stretchToScreen: true);
     }
 
     public static void AppendText(

@@ -450,41 +450,61 @@ public static class NativeBehaviorEmitter
         List<NativeRectCommand> rects,
         ref int order)
     {
-        var specs = definition?.Sprites;
-        double lineAlpha = useLineAlphaMod ? mod("df_sideline_alpha") : 1;
-        double left = -1 + mod("df_sideline") * 114, right = 320 - mod("df_sideline") * 114;
-        AddBox(sprites, specs, ref order, "sp_df_sideline", left, 0, 1, 180, lineAlpha, stage: GimmickStages.BeforeRails);
-        AddBox(sprites, specs, ref order, "sp_df_sideline", right, 0, 1, 180, lineAlpha, stage: GimmickStages.BeforeRails);
-        AddBox(sprites, specs, ref order, behavior.Text("mountain", "sp_lorelei_mountain"), 0, 0, 320, 180,
-            mod("lr_mountain_bg"), stage: GimmickStages.BeforeRails);
-        if (mod("df_whitebg") > 0)
-            AddRect(rects, ref order, -1, -1, 322, 182, behavior.Flag("redBackground") ? 255u : 0xFFFFFFu, mod("df_whitebg"), GimmickStages.BeforeRails);
-        float top = (float)Math.Clamp(mod("df_grid_top"), 0, 180), bottom = (float)Math.Clamp(mod("df_grid_bottom"), 0, 180);
-        if (bottom > top && mod("df_grid_alpha") > 0)
-        {
-            int before = sprites.Count;
-            AddBox(sprites, specs, ref order, behavior.Text("grid", "sp_df_grid"), 0, 0, 320, 180,
-                mod("df_grid_alpha"), stage: GimmickStages.BeforeRails);
-            if (sprites.Count > before)
-                sprites[^1] = sprites[^1] with { Clip = new(0, top, 320, bottom - top) };
-        }
+        EmitGridBase(definition, behavior, mod, useLineAlphaMod, sprites, rects, ref order);
         string sideSprite = behavior.Text("sides", "sp_lorelei_sidething");
         foreach (var e in events)
         {
             double age = (timeMs - e.TimeMs) / 1000.0;
-            if (age < 0) continue;
-            if (e.Name == "df_sideline2" && age < .75)
-            {
-                double t = age / .75, amount = Math.Sqrt(1 - (t - 1) * (t - 1));
-                AddBox(sprites, specs, ref order, "sp_df_sideline", 90 * amount, 0, 1, 180, 1 - amount, colorBgr: 0, stage: GimmickStages.BeforeRails);
-                AddBox(sprites, specs, ref order, "sp_df_sideline", 319 - 90 * amount, 0, 1, 180, 1 - amount, colorBgr: 0, stage: GimmickStages.BeforeRails);
-            }
+            if (e.Name == "df_sideline2") EmitGridFlash(definition?.Sprites, age, sprites, ref order);
             if (definition?.Callbacks.ContainsKey(e.Name) != true)
-            {
-                foreach (var side in LoreleiSides.At(e.Name, age))
-                    AddSprite(sprites, ref order, sideSprite, side.X, side.Y, side.Direction, 1, side.Alpha, side.Frame, stage: GimmickStages.BeforeRails);
-            }
+                EmitLoreleiSide(sideSprite, e.Name, age, sprites, ref order);
         }
+    }
+
+    public static void EmitGridBase(GimmickDefinition? definition, GimmickBehaviorDefinition? behavior,
+        Func<string,double> mod, bool useLineAlphaMod, List<NativeSpriteCommand> sprites, List<NativeRectCommand> rects, ref int order)
+    {
+        var specs = definition?.Sprites;
+        double lineAlpha = useLineAlphaMod ? mod("df_sideline_alpha") : 1;
+        double left = -1 + mod("df_sideline") * 114, right = 320 - mod("df_sideline") * 114;
+        GridLine(specs, sprites, ref order, left, lineAlpha);
+        GridLine(specs, sprites, ref order, right, lineAlpha);
+        if (behavior != null) AddBox(sprites, specs, ref order, behavior.Text("mountain", "sp_lorelei_mountain"), 0, 0, 320, 180,
+            mod("lr_mountain_bg"), stage: GimmickStages.BeforeRails);
+        if (mod("df_whitebg") > 0)
+            AddRect(rects, ref order, -1, -1, 322, 182, behavior?.Flag("redBackground") == true ? 255u : 0xFFFFFFu, mod("df_whitebg"), GimmickStages.BeforeRails);
+        float top = (float)Math.Clamp(mod("df_grid_top"), 0, 180), bottom = (float)Math.Clamp(mod("df_grid_bottom"), 0, 180);
+        if (bottom > top && mod("df_grid_alpha") > 0)
+        {
+            int before = sprites.Count;
+            AddBox(sprites, specs, ref order, behavior?.Text("grid", "sp_df_grid") ?? "sp_df_grid", 0, 0, 320, 180,
+                mod("df_grid_alpha"), stage: GimmickStages.BeforeRails);
+            if (sprites.Count > before)
+                sprites[^1] = sprites[^1] with { Clip = new(0, top, 320, bottom - top) };
+        }
+    }
+
+    static void GridLine(IReadOnlyDictionary<string,GimmickSprite>? specs, List<NativeSpriteCommand> sprites,
+        ref int order, double x, double alpha, uint color = 0xFFFFFF)
+    {
+        if (specs?.ContainsKey("sp_df_sideline") == true)
+            AddBox(sprites, specs, ref order, "sp_df_sideline", x, 0, 1, 180, alpha, colorBgr: color, stage: GimmickStages.BeforeRails);
+        else AddSprite(sprites, ref order, "sp_df_sideline", x, 0, alpha: alpha, colorBgr: color, stage: GimmickStages.BeforeRails);
+    }
+
+    public static void EmitGridFlash(IReadOnlyDictionary<string,GimmickSprite>? specs, double age,
+        List<NativeSpriteCommand> sprites, ref int order)
+    {
+        if (age < 0 || age >= .75) return;
+        double t = age / .75, amount = Math.Sqrt(1 - (t - 1) * (t - 1));
+        GridLine(specs, sprites, ref order, 90 * amount, 1 - amount, 0);
+        GridLine(specs, sprites, ref order, 319 - 90 * amount, 1 - amount, 0);
+    }
+
+    public static void EmitLoreleiSide(string sprite, string callback, double age, List<NativeSpriteCommand> sprites, ref int order)
+    {
+        foreach (var side in LoreleiSides.At(callback, age))
+            AddSprite(sprites, ref order, sprite, side.X, side.Y, side.Direction, 1, side.Alpha, side.Frame, stage: GimmickStages.BeforeRails);
     }
 
     public static void EmitNativeSlashes(string type, IReadOnlyList<NativeEffectEvent> events, double timeMs,

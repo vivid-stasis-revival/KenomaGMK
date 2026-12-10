@@ -265,48 +265,53 @@ public static class GimmickStageEmitter
             if (!definition.SideCallbacks.TryGetValue(e.Name, out var kind)) continue;
             if (definition.PositiveSideCallbacks.Contains(e.Name) && e.Value <= 0) continue;
             double age = (timeMs - e.TimeMs) / 1000.0;
-            if (age < 0 || age > 1) continue;
-            bool apocalypse = kind == "apocalypse", astellion = kind == "astellion";
-            double life = apocalypse ? 1d / 3 : .3875;
-            double Distance(double t) => 800 * t - (apocalypse ? 900 * t * t : 0);
-            foreach (int direction in new[] { 1, -1 })
+            AppendSideInstance(kind, age, e.SourceOrder, sprites);
+        }
+    }
+
+    public static void AppendSideInstance(string kind, double age, int seedIndex, List<NativeSpriteCommand> sprites)
+    {
+        if (age < 0 || age > 1) return;
+        bool apocalypse = kind == "apocalypse", astellion = kind == "astellion";
+        double life = apocalypse ? 1d / 3 : .3875;
+        double Distance(double t) => 800 * t - (apocalypse ? 900 * t * t : 0);
+        foreach (int direction in new[] { 1, -1 })
+        {
+            double start = direction == 1 ? 150 : 170;
+            if (astellion && age < .25)
             {
-                double start = direction == 1 ? 150 : 170;
-                if (astellion && age < .25)
+                uint seed = unchecked((uint)seedIndex * 47 + (direction == 1 ? 9127u : 19213u));
+                float x = (direction == 1 ? 0 : 200) + (float)Math.Floor(ParticleMotion.Hash(seed) * 121);
+                float y = (float)Math.Floor(ParticleMotion.Hash(seed + 1) * 181);
+                float scale = (float)Math.Min(1, age / .125);
+                sprites.Add(new("sp_ast_particle", new(x, y), new(scale, scale), 0,
+                    (float)(age <= .125 ? 1 : 1 - (age - .125) / .125), 0,
+                    Color.HsvToBgr(ParticleMotion.Hash(seed + 2)), GimmickStages.BeforeRails, 260, 0, false));
+            }
+            if (!astellion)
+            {
+                for (int i = 0; i * .0067 < life && i * .0067 <= age; i++)
                 {
-                    uint seed = unchecked((uint)e.SourceOrder * 47 + (direction == 1 ? 9127u : 19213u));
-                    float x = (direction == 1 ? 0 : 200) + (float)Math.Floor(ParticleMotion.Hash(seed) * 121);
-                    float y = (float)Math.Floor(ParticleMotion.Hash(seed + 1) * 181);
-                    float scale = (float)Math.Min(1, age / .125);
-                    sprites.Add(new("sp_ast_particle", new(x, y), new(scale, scale), 0,
-                        (float)(age <= .125 ? 1 : 1 - (age - .125) / .125), 0,
-                        Color.HsvToBgr(ParticleMotion.Hash(seed + 2)), GimmickStages.BeforeRails, 260, 0, false));
+                    double birth = i * .0067, elapsed = age - birth;
+                    if (elapsed >= .6) continue;
+                    uint seed = unchecked((uint)seedIndex * 65537 + (uint)i * 41 + (direction == 1 ? 7301u : 9413u));
+                    float x = (float)(start - Distance(birth) * direction);
+                    float y = (float)(Math.Min(160, Math.Floor(ParticleMotion.Hash(seed) * 141) + 20) - elapsed * 30);
+                    float scale = (float)((.3 + .2 * ParticleMotion.Hash(seed + 1)) * (1 - .5 * elapsed / .6));
+                    double hue = (direction == 1
+                        ? (apocalypse ? 16 : 128) + Math.Floor(ParticleMotion.Hash(seed + 2) * (apocalypse ? 25 : 43))
+                        : 192 + Math.Floor(ParticleMotion.Hash(seed + 2) * 33)) / 255.0;
+                    double alpha = .6 * Math.Min(elapsed / .06, (1 - elapsed / .6) / .9);
+                    sprites.Add(new("sp_particle", new(x, y), new(scale, scale), (float)(540 * elapsed * direction),
+                        (float)alpha, 0, Color.HsvToBgr(hue), GimmickStages.BeforeRails, 260, 0, false));
                 }
-                if (!astellion)
-                {
-                    for (int i = 0; i * .0067 < life && i * .0067 <= age; i++)
-                    {
-                        double birth = i * .0067, elapsed = age - birth;
-                        if (elapsed >= .6) continue;
-                        uint seed = unchecked((uint)e.SourceOrder * 65537 + (uint)i * 41 + (direction == 1 ? 7301u : 9413u));
-                        float x = (float)(start - Distance(birth) * direction);
-                        float y = (float)(Math.Min(160, Math.Floor(ParticleMotion.Hash(seed) * 141) + 20) - elapsed * 30);
-                        float scale = (float)((.3 + .2 * ParticleMotion.Hash(seed + 1)) * (1 - .5 * elapsed / .6));
-                        double hue = (direction == 1
-                            ? (apocalypse ? 16 : 128) + Math.Floor(ParticleMotion.Hash(seed + 2) * (apocalypse ? 25 : 43))
-                            : 192 + Math.Floor(ParticleMotion.Hash(seed + 2) * 33)) / 255.0;
-                        double alpha = .6 * Math.Min(elapsed / .06, (1 - elapsed / .6) / .9);
-                        sprites.Add(new("sp_particle", new(x, y), new(scale, scale), (float)(540 * elapsed * direction),
-                            (float)alpha, 0, Color.HsvToBgr(hue), GimmickStages.BeforeRails, 260, 0, false));
-                    }
-                }
-                if (age <= life)
-                {
-                    sprites.Add(new(astellion ? "sp_sidebar4" : "sp_sidebar3",
-                        new((float)(start - Distance(age) * direction), 90), new(direction, 1), 0,
-                        (float)(apocalypse ? Math.Max(0, 1 - 3 * age) : .4), 0, 0xFFFFFF,
-                        GimmickStages.BeforeRails, 260, 1, false));
-                }
+            }
+            if (age <= life)
+            {
+                sprites.Add(new(astellion ? "sp_sidebar4" : "sp_sidebar3",
+                    new((float)(start - Distance(age) * direction), 90), new(direction, 1), 0,
+                    (float)(apocalypse ? Math.Max(0, 1 - 3 * age) : .4), 0, 0xFFFFFF,
+                    GimmickStages.BeforeRails, 260, 1, false));
             }
         }
     }
