@@ -90,6 +90,14 @@ internal static class UnifiedEmitterChecks
                 throw new Exception($"Pictured speech frame mismatch at {value}");
         }
 
+        var room = new GimmickRoomLayer { Sprite = "strip", Visible = true, OffsetX = -4, FrameMod = "frame", TileHorizontal = true };
+        var sampledRoom = GimmickStageEmitter.EvaluateRoomLayer(def, room, [], 0, _ => 4294967297, _ => 0, _ => 0, 3)!;
+        var tiles = RoomLayerGeometry.Tiles(sampledRoom, 16, 16).ToArray();
+        if (sampledRoom.Frame != 2 || tiles.Length != 21 || tiles[0].X != -4 || tiles[^1].X != 316)
+            throw new Exception("Negative tiled offset or long room animation frame lost");
+        if (RoomLayerGeometry.Tiles(sampledRoom with { Offset = new(400, 0), TileHorizontal = false }, 16, 16).Any())
+            throw new Exception("Fully clipped room sprite was emitted");
+
         // 4. Stepped engine + NativeSteppedBehaviors smoke checks across key behaviors
         var stepped = new GimmickSteppedEngine(null, [new TestBpm(0, 0, 120)], 0, 2, "OPENING", def);
         stepped.Events.Add(new("lwtext", 100, 0, 0, 2, 1, 0));

@@ -350,28 +350,38 @@ public static class GimmickStageEmitter
         List<NativeRoomLayerFrame> rooms)
     {
         if (definition == null) return;
-        double seconds = Math.Max(0, timeMs / 1000.0);
         foreach (var layer in definition.RoomLayers)
+            if (EvaluateRoomLayer(definition, layer, events, timeMs, mod, scalar, animationFrameForSpeedMod) is { } frame)
+                rooms.Add(frame);
+    }
+
+    public static NativeRoomLayerFrame? EvaluateRoomLayer(GimmickDefinition definition, GimmickRoomLayer layer,
+        IReadOnlyList<NativeEffectEvent> events, double timeMs, Func<string,double> mod, Func<GimmickScalar,double> scalar,
+        Func<string,double> animationFrameForSpeedMod, int frameCount = 0, bool evaluateHiddenEffect = true)
+    {
+        double seconds = Math.Max(0, timeMs / 1000.0);
+        double Bind(string key, double fallback) => layer.Bindings.TryGetValue(key, out var b) ? scalar(b) : fallback;
+        double visibility = layer.VisibleMod is { } vm ? mod(vm) : layer.Visible ? 1 : 0;
+        double opacity = double.IsFinite(visibility) && visibility >= .5
+            ? layer.Alpha * (layer.AlphaMod is { } am ? mod(am) : 1) * Bind("alpha", 1) : 0;
+        float alpha = double.IsFinite(opacity) ? (float)Math.Clamp(opacity, 0, 1) : 0;
+        double frame = Bind("frame", layer.FrameMod is { } fm ? mod(fm)
+            : layer.FrameSpeedMod is { } fs ? animationFrameForSpeedMod(fs) : seconds * layer.FramesPerSecond);
+        if (!double.IsFinite(frame)) frame = 0;
+        if (frameCount > 0) frame = (Math.Floor(frame) % frameCount + frameCount) % frameCount;
+        string? layerSprite = layer.Sprite;
+        if (layer.FrameSelectionEvent is { } selector && definition.Console is { AreaBackgrounds.Length: > 0 } console)
         {
-            double Bind(string key, double fallback) => layer.Bindings.TryGetValue(key, out var b) ? scalar(b) : fallback;
-            bool visible = layer.VisibleMod is { } vm ? mod(vm) >= .5 : layer.Visible;
-            float alpha = visible ? (float)Math.Clamp(layer.Alpha * (layer.AlphaMod is { } am ? mod(am) : 1) * Bind("alpha", 1), 0, 1) : 0;
-            double frame = Bind("frame", layer.FrameMod is { } fm ? mod(fm)
-                : layer.FrameSpeedMod is { } fs ? animationFrameForSpeedMod(fs) : seconds * layer.FramesPerSecond);
-            string? layerSprite = layer.Sprite;
-            if (layer.FrameSelectionEvent is { } selector && definition.Console is { AreaBackgrounds.Length: > 0 } console)
-            {
-                var bg = OperationConsoleState.Background(console, layerSprite ?? "", double.IsFinite(frame) ? (int)Math.Floor(frame) : 0,
-                    selector, events, timeMs, layer.FrameSelectionSeed);
-                layerSprite = bg.Sprite;
-                frame = bg.Frame;
-            }
-            double x = Bind("x", layer.OffsetX + seconds * layer.ScrollX);
-            double y = Bind("y", layer.OffsetY + seconds * layer.ScrollY);
-            if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(frame)) continue;
-            rooms.Add(new(layer.Name, layerSprite, layer.Depth, new((float)x, (float)y), alpha, (int)Math.Floor(frame),
-                layer.ColorBgr, layer.Stretch, layer.TileHorizontal, layer.TileVertical, layer.FilterOnly,
-                layer.Effect is { } effect ? RoomEffectEvaluator.ToShaderPass(effect, scalar) : null));
+            var bg = OperationConsoleState.Background(console, layerSprite ?? "", double.IsFinite(frame) ? (int)Math.Floor(frame) : 0,
+                selector, events, timeMs, layer.FrameSelectionSeed);
+            layerSprite = bg.Sprite;
+            frame = bg.Frame;
         }
+        double x = Bind("x", layer.OffsetX + seconds * layer.ScrollX);
+        double y = Bind("y", layer.OffsetY + seconds * layer.ScrollY);
+        if (!double.IsFinite(x) || !double.IsFinite(y) || Math.Abs(x) > float.MaxValue || Math.Abs(y) > float.MaxValue) return null;
+        return new(layer.Name, layerSprite, layer.Depth, new((float)x, (float)y), alpha, (int)Math.Floor(frame),
+            layer.ColorBgr, layer.Stretch, layer.TileHorizontal, layer.TileVertical, layer.FilterOnly,
+            layer.Effect is { } effect && (alpha > 0 || evaluateHiddenEffect) ? RoomEffectEvaluator.ToShaderPass(effect, scalar) : null);
     }
 }
