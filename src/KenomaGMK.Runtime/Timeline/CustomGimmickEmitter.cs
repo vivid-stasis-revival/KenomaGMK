@@ -74,6 +74,32 @@ public static class CustomGimmickEmitter
                 stage: GimmickStages.Cover, stretchToScreen: true);
     }
 
+    public readonly record struct TextBlock(IReadOnlyList<string> Rows,CustomTextLayout Layout,int Alignment,uint Rgb,float Alpha);
+
+    /// <summary>Resolve authored text once. A measuring editor may request an invisible block;
+    /// the host still owns its font, glyph advances, optional trailing-space policy and selection bounds.</summary>
+    public static TextBlock? EvaluateText(string id,string cue,Func<string,double> readMod,float lineHeight,
+        Func<string,float>? measure,bool includeInvisible=false,bool trimUnwrapped=false)
+    {
+        if (string.IsNullOrWhiteSpace(cue)) return null;
+        bool legacy = id.Length == 0;
+        string suffix = legacy ? "" : "_" + id;
+        double M(string key) => readMod(key + suffix);
+        double alpha = M("textalp"), scale = M("textscale");
+        if ((!includeInvisible && alpha <= 0) || Math.Abs(scale) < .001 || Math.Abs(scale) > 1000) return null;
+        float x = (float)(M("textX") + (legacy ? 0 : readMod("textX" + suffix + "b")));
+        float y = (float)(M("textY") + (legacy ? 0 : readMod("textY" + suffix + "b")));
+        int alignH = legacy ? 1 : CustomTextLayout.Mod3(M("textalignh"));
+        int alignV = legacy ? 0 : CustomTextLayout.Mod3(M("textalignv"));
+        double width = legacy ? -1 : M("textmaxwidth") * 10;
+        var rows = CustomTextLayout.WrapLines(cue,width,measure);
+        if(trimUnwrapped && width<=0) for(int i=0;i<rows.Count;i++) rows[i]=rows[i].TrimEnd();
+        var layout = CustomTextLayout.Create(x, y, (float)scale, (float)M("textrot"), lineHeight,
+            legacy ? -1 : M("textsep"), rows.Count, alignV);
+        uint rgb=(uint)Math.Clamp(M(legacy ? "textcolhex" : "textcolrgb"),0,16777215);
+        return new(rows,layout,alignH,rgb,(float)alpha);
+    }
+
     public static void AppendText(
         IReadOnlyList<SongTextTrack<SongCue>> tracks,
         double beat,
@@ -85,24 +111,14 @@ public static class CustomGimmickEmitter
     {
         foreach (var track in tracks)
         {
-            string cue = track.At(beat);
-            if (string.IsNullOrWhiteSpace(cue)) continue;
-            bool legacy = track.Id.Length == 0;
-            string suffix = legacy ? "" : "_" + track.Id;
-            double M(string key) => readMod(key + suffix);
-            double alpha = M("textalp"), scale = M("textscale");
-            if (alpha <= 0 || Math.Abs(scale) < .001 || Math.Abs(scale) > 1000) continue;
-            float x = (float)(M("textX") + (legacy ? 0 : readMod("textX" + suffix + "b")));
-            float y = (float)(M("textY") + (legacy ? 0 : readMod("textY" + suffix + "b")));
-            int alignH = legacy ? 1 : CustomTextLayout.Mod3(M("textalignh"));
-            int alignV = legacy ? 0 : CustomTextLayout.Mod3(M("textalignv"));
-            var rows = CustomTextLayout.WrapLines(cue, legacy ? -1 : M("textmaxwidth") * 10, measure);
-            var layout = CustomTextLayout.Create(x, y, (float)scale, (float)M("textrot"), lineHeight,
-                legacy ? -1 : M("textsep"), rows.Count, alignV);
-            float top = layout.Top, step = layout.Step;
-            var matrix = layout.Matrix;
-            uint rgb = (uint)Math.Clamp(M(legacy ? "textcolhex" : "textcolrgb"), 0, 16777215);
-            uint bgr = Color.RgbToBgr(rgb);
+            if(EvaluateText(track.Id,track.At(beat),readMod,lineHeight,measure) is not {} block) continue;
+            var rows=block.Rows;
+            var layout=block.Layout;
+            float top=layout.Top,step=layout.Step;
+            var matrix=layout.Matrix;
+            uint bgr=Color.RgbToBgr(block.Rgb);
+            int alignH=block.Alignment;
+            float alpha=block.Alpha;
             foreach (string row in rows)
             {
                 output.Add(new(row, 0, top, font, 1, bgr, (float)alpha, alignH, GimmickStages.Subtitles) { Transform = matrix });
