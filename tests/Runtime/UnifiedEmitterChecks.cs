@@ -137,6 +137,10 @@ internal static class UnifiedEmitterChecks
             throw new Exception("NativeSteppedBehaviors firework burst fragment count mismatch");
 
         // 8. CustomGimmickEmitter fireworks + decorations + text + slashes
+        var launch = CustomGimmickEmitter.EvaluateFireworkGroups(0.1,
+            [new CustomTimeline.Firework(0.1, 0.4, 0.4, 100, 60, 123)], (_, _) => 0).Single().Rockets.Single();
+        if (launch.X != 100 || launch.Y != 190 || launch.Size != 28 || launch.Angle != 0)
+            throw new Exception($"Custom firework launch geometry: {launch}");
         var fwGroups = CustomGimmickEmitter.EvaluateFireworkGroups(0.5,
             [new CustomTimeline.Firework(0.1, 0.4, 0.4, 100, 60, 123)], (_, _) => 0xFF0000);
         if (fwGroups.Count != 1 || fwGroups[0].Fragments.Count != 30)

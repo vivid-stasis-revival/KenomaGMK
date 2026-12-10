@@ -212,7 +212,7 @@ public static class CustomGimmickEmitter
                 {
                     double progress = Math.Clamp((time - f.Launch) / Math.Max(.001, f.FlightEnd - f.Launch), 0, 1);
                     double q = progress * (2 - progress), size = 14 * (2 - q);
-                    rockets.Add(new(f.X, 190 + (f.Y - 190) * q, size, -360 * q));
+                    rockets.Add(new(X: f.X, Y: 190 + (f.Y - 190) * q, Size: size, Angle: -360 * q));
                 }
                 else
                 {
