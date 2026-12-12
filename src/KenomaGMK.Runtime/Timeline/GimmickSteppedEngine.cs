@@ -126,7 +126,7 @@ public sealed class GimmickSteppedEngine
             list.Add(new(m, name, start, m.DurationBeats * 60000 / bpm));
         }
         scheduled = list.OrderBy(static t => t.Source.StartBeat).ToArray();
-        HasProxyTracks = scheduled.Any(t => t.Source.Proxy >= 0
+        HasProxyTracks = scheduled.Any(t => t.Source.Proxy >= 0 && t.Name != ChartModNames.ResetScrollSpeed
             && definition?.CallbackMods.Contains(t.Name) != true
             && definition?.Signals.ContainsKey(t.Name) != true
             && definition?.SourceNoOps.ContainsKey(t.Name) != true);
@@ -289,6 +289,11 @@ public sealed class GimmickSteppedEngine
             var scheduledTween = scheduled[cursor++];
             if (skipScheduledMod?.Invoke(scheduledTween.Name) == true) continue;
             if (definition?.SourceNoOps.ContainsKey(scheduledTween.Name) == true) continue;
+            if (scheduledTween.Name == ChartModNames.ResetScrollSpeed)
+            {
+                Set("scrollspeed", scrollSpeed);
+                continue;
+            }
             if (definition?.Signals.TryGetValue(scheduledTween.Name, out var route) == true)
             {
                 if (route.MinimumExclusive is { } min && scheduledTween.Source.To <= min) continue;

@@ -33,6 +33,19 @@ internal static class SteppedEngineAndLiveMpfChecks
         engine.Advance(1000, seek: false, frameDeltaMs: 16, resolvedRoom: "scene_gameplay");
         Check(Math.Abs(engine.Value("velocity") - 3.5) < 1e-6, "Stepped engine CURRENT_FROM at activation after older active tween");
 
+        var resetDef = new GimmickDefinition { ExtraMods = ["reset_scrollspeed"], CallbackMods = ["reset_scrollspeed"] };
+        var resetBlock = new VsbBlock(0, 0, "obj_custom_gimmick", [
+            new(0,0,0,0,1,9,9,(byte)ModCatalog.TryEncode("scrollspeed")!,-1),
+            new(1,0,1,4,1,100,99,129,-1)], []);
+        var resetEngine = new GimmickSteppedEngine(resetBlock,
+            [new TempoSegmentMs(0,0,120)], 0, 2.6, "FINALE", resetDef);
+        resetEngine.Advance(0,false,null,"scene_gameplay");
+        Check(resetEngine.Value("scrollspeed")==9, "pre-reset stepped scroll");
+        resetEngine.Advance(500,false,null,"scene_gameplay");
+        Check(resetEngine.Value("scrollspeed")==2.6, "global start callback resets to player scroll");
+        resetEngine.Advance(0,true,null,"scene_gameplay");
+        Check(resetEngine.Value("scrollspeed")==9, "backward seek before reset");
+
         // 2. NativeFunctionKernels parity between stateless and stepped execution
         var program = new GimmickFunctionProgram
         {

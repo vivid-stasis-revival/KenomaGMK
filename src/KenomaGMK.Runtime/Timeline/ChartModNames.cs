@@ -3,6 +3,8 @@ namespace KenomaGMK.Runtime.Timeline;
 /// <summary>已登记且可进入 Custom 轨道/事件求值的基础名字；图片和文本名称另按带 ID 的模式检查。</summary>
 public static class ChartModNames
 {
+    public const string ResetScrollSpeed = "reset_scrollspeed";
+
     static ChartModNames()
     {
         Supported.Add("lr_slash");
@@ -11,6 +13,7 @@ public static class ChartModNames
         Supported.Add("fx_film");
         foreach (string name in new[] { "fx_twirl", "sg_endblip", "sg_endblip_destroy", "df_sideline2" }) Supported.Add(name);
         Supported.Add("playspeed");
+        Supported.Add(ResetScrollSpeed);
         Supported.Add("prtrD");
         Supported.Add("prtrX");
         Supported.Add("prtrY");

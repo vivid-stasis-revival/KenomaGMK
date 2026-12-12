@@ -31,6 +31,26 @@ internal static class CustomTimelineChecks
             timeline.Fireworks.Single().Burst!=1.5 || timeline.End!=3.5 || timeline.Resolutions.Single().Scale!=8 ||
             timeline.Get("scfw_star_col",1)!=16711680 || timeline.Get("scfw_burst_col",1)!=16777215)
             throw new InvalidDataException("自制协议特殊事件错误。");
+        var speedChart = new Chart { ObjectName = "obj_custom_gimmick" };
+        void Speed(double beat, double duration, double from, double to, string name) =>
+            speedChart.Mods.Add(new(beat,duration,"linear",from,to,name,-1,speedChart.Mods.Count));
+        Speed(0,0,0,7,"scrollspeed");
+        Speed(1,5,99,100,"reset_scrollspeed");
+        Speed(1.5,0,8,8,"scrollspeed");
+        Speed(2,2,573613,10,"scrollspeed");
+        Speed(2,0,0,0,"reset_scrollspeed"); // callback precedes the same-beat tween
+        Speed(3,0,0,0,"reset_scrollspeed"); // does not cancel the active tween
+        Speed(5,0,0,0,"!reset_scrollspeed");
+        var speedMap = new GimmickTimeline(speedChart,new() { BaseBpm=60,ScrollSpeed=4,Duration=5 });
+        foreach (double speed in new[] { 4d, 2.6 })
+        {
+            speedMap.SetScrollSpeed(speed);
+            foreach (var (time,expected) in new[] { (0d,7d),(1,speed),(2,speed),(3,(speed+10)/2),(5,10),(1.25,speed) })
+                if (Math.Abs(speedMap.Get("scrollspeed",time)-expected)>1e-9) throw new Exception("reset_scrollspeed seek/live speed");
+        }
+        if (speedChart.Diagnostics.Any(d=>d.Message.Contains("Unsupported mod")) ||
+            !ModWeights.TryWeight("reset_scrollspeed",out var weight) || weight!=0)
+            throw new Exception("reset_scrollspeed registration");
         var emissions=new List<(double Time,int Groups)>();
         var issues=new List<Diagnostic>();
         KenomaGMK.Runtime.Particles.BurstSchedule.Plaudite(

@@ -72,7 +72,8 @@ internal static class TimelineCompiler
             return Initial(name, proxy);
         }
 
-        foreach (var (e, i) in mods.Select((e, i) => (e, i)).OrderBy(item => item.e.Beat).ThenBy(item => item.e.Order))
+        foreach (var (e, i) in mods.Select((e, i) => (e, i)).OrderBy(item => item.e.Beat)
+            .ThenBy(item => item.e.Name == ChartModNames.ResetScrollSpeed ? 0 : 1).ThenBy(item => item.e.Order))
         {
             if (e.Name.StartsWith('!')) continue;
             if (nativeData?.SourceNoOps.TryGetValue(e.Name, out string? sourceReason) == true)
@@ -96,6 +97,17 @@ internal static class TimelineCompiler
             {
                 callbacks.Add(new(start, e.Name, e.To, sequence++, order));
                 currentEnd = Math.Max(currentEnd, start + life);
+            }
+
+            if (e.Name == ChartModNames.ResetScrollSpeed)
+            {
+                // CGMK start callback writes cc.mod_scrollspeed once, before this tick's
+                // chart tweens. It neither cancels an active scroll tween nor uses v1/v2.
+                var last = tracks.GetValueOrDefault(("scrollspeed", -1))?.LastOrDefault();
+                if (last == null || last.Duration <= 0 || start > last.Time + last.Duration)
+                    Constant("scrollspeed", scroll, i, e, start);
+                currentEnd = Math.Max(currentEnd, start);
+                continue;
             }
 
             if (customObject && e.Name is "set_resolution" or "sc_firework_color" or "sc_firework")

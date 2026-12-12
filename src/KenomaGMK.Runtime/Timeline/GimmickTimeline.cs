@@ -199,6 +199,11 @@ public sealed partial class GimmickTimeline
             {
                 double atStart = Evaluate(updated, segment.Time, updated.InitialValue);
                 var mod = segment.Source;
+                if (mod?.Name == ChartModNames.ResetScrollSpeed)
+                {
+                    updated.Add(segment with { Data = new(segment.Time, 0, speed, speed, "linear") });
+                    continue;
+                }
                 double from = mod?.From == 573613 ? atStart : segment.Data.From;
                 double to = mod?.To == 573613 ? atStart : segment.Data.To;
                 updated.Add(new(new(segment.Time, segment.Duration, from, to, segment.Data.Ease), segment.SourceIndex, mod));
