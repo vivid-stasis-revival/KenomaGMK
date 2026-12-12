@@ -9,10 +9,11 @@ var dir = Directory.CreateTempSubdirectory();
 try
 {
     string path = Path.Combine(dir.FullName, "a.vsc");
-    File.WriteAllText(path, "1000,0,3\n0,2,2,500,fx:undefined\n1000,0,2\n0,2,1,-2\n2000,3,0,t:4|b:240");
+    File.WriteAllText(path, "1000,0,3\n0,2,2,500,fx:undefined\n1000,0,2\n0,2,1,-2\n0,2,1,bad\n2000,3,0,t:4|b:240");
     var chart = VscReader.Load(path);
-    Check(chart.Notes.Count == 4 && chart.Diagnostics.Count == 1, "VSC 行恢复");
-    Check(chart.Notes[1].Lane == 3 && chart.Notes[2].Lane == 2, "同刻稳定顺序");
+    Check(chart.Notes.Count == 5 && chart.Diagnostics.Single().Line == 5, "VSC 行恢复");
+    Check(chart.Notes[1].IsReversedHold && chart.Notes[1].End == -.002, "允许负数尾锚");
+    Check(chart.Notes[2].Lane == 3 && chart.Notes[3].Lane == 2, "同刻稳定顺序");
     Check(chart.Notes[0].End == .5 && chart.Notes[0].ModExtra!["fx"] == null, "Hold 与第五列");
     var changeMap = BpmMap.FromChanges([(-1d, (object)90), (1d, 120), (1d, 240)], 333, -20);
     Check(changeMap.Segments.Count == 2 && changeMap.BpmAtBeat(-1) == 90 && changeMap.BpmAtBeat(1.5) == 240 &&

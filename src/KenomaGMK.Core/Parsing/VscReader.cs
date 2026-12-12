@@ -61,10 +61,7 @@ public static class VscReader
                         throw new FormatException("Hold requires absolute end time in milliseconds.");
                     }
                     end = Number(parts[3]) / 1000;
-                    if (end < time)
-                    {
-                        throw new FormatException("Hold ends before its start.");
-                    }
+                    // 6222 的负长条用较早的绝对尾锚绘制，仍在第一列指定的时刻按下。
                     // 回写毫秒：extra[1] 沿用 VSB 的槽位含义，hold 存绝对结束毫秒，报告和导出共用同一表示。
                     (extra ??= new())[1] = end * 1000;
                 }

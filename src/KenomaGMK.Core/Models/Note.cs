@@ -15,6 +15,14 @@ namespace KenomaGMK.Core;
 public record Note(double Time, int Type, int Lane, double End, IReadOnlyDictionary<int, object> Extra,
     IReadOnlyDictionary<string, string?>? ModExtra = null)
 {
+    /// <summary>6222 允许尾锚早于按键时刻。保留 End 原值用于运动和回写，不交换两个时间。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsReversedHold => Type == 2 && End < Time;
+
+    /// <summary>理想命中时的结算终点。负长条进入按住队列时，尾判已经到期。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double JudgementEnd => IsReversedHold ? Time : End;
+
     /// <summary>没有二进制扩展字段时共享的空只读字典。</summary>
     public static IReadOnlyDictionary<int, object> EmptyExtra { get; } = ReadOnlyDictionary<int, object>.Empty;
 }

@@ -109,7 +109,8 @@ public sealed class ScoreState
                     double period = 60000 / bpm.BpmAtBeat(bpm.Beat(n.Time));
                     int parts = (int)Math.Min(MaxHoldParts, Math.Floor(Math.Max(0, (n.End - n.Time) * 1000 - HoldTailGrace) / period));
                     AddHit(new(n.Time, n.Lane, HitKind.Note, 0));
-                    AddHit(new(n.End, n.Lane, HitKind.Note, (n.Time - n.End) * 1000));
+                    // obj_pressed_holds 只在头判后才检查尾判。负长度没有 tick，头尾同刻各计一次。
+                    AddHit(new(n.JudgementEnd, n.Lane, HitKind.Note, (n.Time - n.JudgementEnd) * 1000));
                     if (parts > 0)
                     {
                         holdStreams.Add(new(n.Time, period, parts, n.Lane));

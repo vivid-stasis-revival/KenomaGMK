@@ -268,17 +268,25 @@ internal static class CoreSyntaxChecks
         Check(collected.Count == 1 && collected[0].TimeMs == 1000f && collected[0].Type == 2 && collected[0].End == 500d,
             "VsbReader.ReadNotes decodes notes and stops before 0xE0 mod block");
 
-        // Reversed hold raw doc should throw by default, succeed with allowReversedHolds=true
+        // Reverse Holds are playable in 6222. A caller may explicitly request the old strict check.
         var rawOnlyNotes = ms.ToArray()[..^3].Concat(new byte[] { 0xFF }).ToArray();
         var docReversed = VsbReader.ReadRaw(rawOnlyNotes, "reversed.vsb");
         Check(docReversed.SourcePath == "reversed.vsb" && docReversed.Notes.Single().TryGetExtra(1, out var endField) && endField.AsNumber() == 500d,
             "VsbReader.ReadRaw(span, sourcePath) and TryGetExtra work");
         bool threw = false;
-        try { docReversed.ToChart(); } catch (InvalidDataException) { threw = true; }
-        Check(threw, "VsbDocument.ToChart rejects reversed hold by default");
-        var allowedChart = docReversed.ToChart(allowReversedHolds: true);
-        Check(allowedChart.Notes.Single().End == 0.5d && allowedChart.Notes.Single().Time == 1d,
-            "VsbDocument.ToChart(allowReversedHolds: true) preserves reversed hold");
+        try { docReversed.ToChart(allowReversedHolds: false); } catch (InvalidDataException) { threw = true; }
+        Check(threw, "VsbDocument.ToChart explicit strict mode");
+        string vsb = Path.Combine(root, "reversed.vsb"), reverseVsc = Path.Combine(root, "reversed.vsc");
+        File.WriteAllBytes(vsb, rawOnlyNotes);
+        File.WriteAllText(reverseVsc, "1000,2,1,500\n");
+        foreach (var parsed in new[] { docReversed.ToChart(), VsbReader.Load(vsb), VscReader.Load(reverseVsc) })
+        {
+            var hold = parsed.Notes.Single();
+            Check(!parsed.Diagnostics.Any(d => d.Error) && hold.IsReversedHold && hold.Time == 1 && hold.End == .5 &&
+                Convert.ToDouble(hold.Extra[1]) == 500, "preserve absolute reverse hold anchors on all input paths");
+        }
+        File.WriteAllText(reverseVsc, "1000,2,1,NaN\n1000,2,4,500\n1000,2,1\n");
+        Check(VscReader.Load(reverseVsc).Diagnostics.Count(d => d.Error) == 3, "invalid holds still fail validation");
 
         Check(Easings.TryBinaryId("linear") == 1 && Easings.TryBinaryId("EaseOutCirc") == 19 && Easings.TryBinaryId("") == 0
             && Easings.TryBinaryId("inOutBack") == null, "Easings.TryBinaryId");

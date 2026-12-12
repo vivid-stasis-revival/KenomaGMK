@@ -136,7 +136,7 @@ public sealed class VsbDocument
     }
 
     /// <summary>将无损 VSB 文档投影为运行用 <see cref="Chart"/>，执行与严格读取一致的数值/轨道校验与扩展表映射。</summary>
-    public Chart ToChart(Func<string, IReadOnlyList<string>>? resolveExtraMods = null, int maxEvents = 1_000_000, bool allowReversedHolds = false)
+    public Chart ToChart(Func<string, IReadOnlyList<string>>? resolveExtraMods = null, int maxEvents = 1_000_000, bool allowReversedHolds = true)
     {
         var chart = new Chart
         {
@@ -164,6 +164,7 @@ public sealed class VsbDocument
             }
             double start = note.TimeMs / 1000d;
             double end = note.Type == 2 && extra != null && extra.TryGetValue(1, out var e) ? Convert.ToDouble(e) / 1000d : start;
+            if (!double.IsFinite(end)) throw new InvalidDataException("Non-finite hold end in VSB.");
             if (!allowReversedHolds && note.Type == 2 && end < start) throw new InvalidDataException("Hold ends before its start.");
             if ((note.Type is 0 or 2 or 6 && note.Lane > 3) || (note.Type is 1 or 7 or 8 && note.Lane > 2))
                 throw new InvalidDataException($"Invalid lane {note.Lane} for note type {note.Type}.");

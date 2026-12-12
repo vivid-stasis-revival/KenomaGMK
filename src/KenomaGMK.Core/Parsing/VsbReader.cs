@@ -211,10 +211,7 @@ public static class VsbReader
         }
         // 二进制里的时间是毫秒，统一在此除以 1000 转成秒；extra[1] 对 hold 是绝对结束时刻（毫秒），原样保留。
         double end = type == 2 && extra != null && extra.TryGetValue(1, out var e) ? Convert.ToDouble(e) / 1000 : time / 1000d;
-        if (type == 2 && end < time / 1000d)
-        {
-            throw new InvalidDataException("Hold ends before its start.");
-        }
+        if (!double.IsFinite(end)) throw new InvalidDataException("Non-finite hold end in VSB.");
         if ((type is 0 or 2 or 6 && lane > 3) || (type is 1 or 7 or 8 && lane > 2))
         {
             throw new InvalidDataException($"Invalid lane {lane} for note type {type}.");

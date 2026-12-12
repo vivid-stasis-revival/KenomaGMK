@@ -149,9 +149,7 @@ fn check_note(kind: u8, lane: u8, time: f64, end: f64) -> Result<()> {
     {
         return Err(format!("invalid lane {lane} for note type {kind}"));
     }
-    if end < time {
-        return Err("hold ends before start".into());
-    }
+    // 6222 uses an earlier absolute hold end as a visual anchor, not a malformed range.
     Ok(())
 }
 /// 解析 VSC 文本并按起始时间稳定排列音符。
@@ -906,6 +904,27 @@ pub fn parse_vsm(text: &str, c: &mut Chart) -> Result<()> {
         c.diagnostics.push((line, "K/G accepts trailing // comments, but the original read_mods_file does not strip them. Remove trailing comments before using this file in the game.".into()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod reverse_hold_tests {
+    use super::*;
+
+    #[test]
+    fn preserve_reverse_anchors_in_both_formats() {
+        let mut vsb = b"VSC\x01\x00\xc0\xa0\xa2\x02\xa3\x01\xa4".to_vec();
+        vsb.extend_from_slice(&1000f32.to_le_bytes());
+        vsb.extend_from_slice(&[0xa6, 0xb6, 1]);
+        vsb.extend_from_slice(&500f32.to_le_bytes());
+        vsb.extend_from_slice(&[0xa7, 0xa1, 0xc1, 0xff]);
+        for chart in [parse_vsc("1000,2,1,500").unwrap(), parse_vsb(&vsb).unwrap()] {
+            assert_eq!(chart.notes.len(), 1);
+            let n = &chart.notes[0];
+            assert_eq!((n.kind, n.lane, n.time, n.end), (2, 1, 1.0, 0.5));
+        }
+        assert!(check_note(2, 4, 1.0, 0.5).is_err());
+        assert!(check_note(2, 1, 1.0, f64::NAN).is_err());
+    }
 }
 
 #[cfg(test)]

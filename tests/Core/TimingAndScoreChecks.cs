@@ -32,6 +32,20 @@ internal static class TimingAndScoreChecks
         Check(score.AccScore(10) > 0 && score.ExScore(10) == score.Judged(10) * 3, "ScoreState rolling metrics");
         Check(score.HitsBetween(1.4, 1.6, includeHoldTicks: true).Any(static h => h.Kind == ScoreState.HitKind.Mine), "ScoreState mine window");
 
+        var reverse = new Chart();
+        reverse.Notes.Add(new(2, 0, 1, 2, Note.EmptyExtra));
+        reverse.Notes.Add(new(3, 2, 0, .5, Note.EmptyExtra));
+        var idx = new NoteIndex(reverse.Notes, bpm);
+        var span = idx.PreviewSpans(1, 1.5).GetEnumerator();
+        Check(span.MoveNext() && span.CurrentIndex == 1 && span.Current.Value.EndBeat < span.Current.Value.Beat &&
+            idx.Runtime[1].Time == 3 && idx.Runtime[1].End == .5 && !span.MoveNext(), "reverse hold visual span and raw motion anchors");
+        Check(!idx.PreviewVisible(1, 1.5).Any() && idx.PreviewSpans(2.9, 3).Count() == 1 &&
+            !idx.PreviewSpans(3.01, 4).Any(), "reverse hold stays visible until its actual head");
+        var reverseScore = new ScoreState(reverse, bpm);
+        Check(reverseScore.NoteCount == 3 && reverseScore.HoldStreamCount == 0 && reverseScore.Judged(1) == 0 &&
+            reverseScore.Judged(2.99) == 1 && reverseScore.Judged(3) == 3 &&
+            reverseScore.HitsBetween(3, 3).Count(h => h.Lead == 0) == 2, "one reverse press resolves head and tail at the later time");
+
         var density = new EventDensity(chart, bpm);
         var bins = density.Bins(2, 2);
         Check(bins.Length == 2 && bins[0] == 1 && bins[1] == 1 && density.Peak == 1, "EventDensity");

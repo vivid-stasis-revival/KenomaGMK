@@ -22,6 +22,7 @@ public sealed class NoteIndex
     readonly IntervalIndex<Item> index;
     readonly IntervalIndex<Item>? previewIndex;
     readonly ushort[]? previewOrdinals;
+    readonly double maxReversedLead;
 
     public NoteRuntimeData[] Runtime { get; }
     public NoteRuntimeData[]? PreviewRuntime { get; }
@@ -41,7 +42,8 @@ public sealed class NoteIndex
         {
             var n = source[i];
             if (n.Type is 3 or 4 or 5) continue;
-            items[next++] = new(new(n, map?.Beat(n.Time) ?? double.NaN, map?.Beat(Math.Max(n.Time, n.End)) ?? double.NaN), n.Time, n.End, i);
+            if (n.IsReversedHold) maxReversedLead = Math.Max(maxReversedLead, n.Time - n.End);
+            items[next++] = new(new(n, map?.Beat(n.Time) ?? double.NaN, map?.Beat(n.End) ?? double.NaN), n.Time, n.End, i);
         }
         index = new(items, owned: true);
         var preview = DensePreview.Reduce(index.Entries, static e => e.Start,
@@ -83,10 +85,16 @@ public sealed class NoteIndex
         => new((enabled ? previewIndex ?? index : index).Overlap(earliestEnd, latestStart),
             enabled ? previewOrdinals : null, DensePreview.ValidStackLayers(layers));
 
+    /// <summary>绘制用区间查询。较早的尾锚也可以进入视野；按键查询和原生批处理下标仍按头时刻排列。</summary>
+    public PreviewQuery PreviewSpans(double from, double to, int layers = DensePreview.DefaultStackLayers, bool enabled = true)
+        => maxReversedLead == 0 ? PreviewVisible(from, to, layers, enabled)
+            : PreviewVisible(from, Math.BitIncrement(to + maxReversedLead), layers, enabled) with { VisualEnd = to };
+
     public readonly struct PreviewQuery(IntervalIndex<Item>.Query query, ushort[]? ordinals, int layers)
         : IEnumerable<IntervalIndex<Item>.Entry>
     {
-        public PreviewEnumerator GetEnumerator() => new(query.GetEnumerator(), ordinals, layers);
+        internal double? VisualEnd { get; init; }
+        public PreviewEnumerator GetEnumerator() => new(query.GetEnumerator(), ordinals, layers) { VisualEnd = VisualEnd };
         IEnumerator<IntervalIndex<Item>.Entry> IEnumerable<IntervalIndex<Item>.Entry>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
@@ -94,13 +102,18 @@ public sealed class NoteIndex
     public struct PreviewEnumerator(IntervalIndex<Item>.Enumerator source, ushort[]? ordinals, int layers)
         : IEnumerator<IntervalIndex<Item>.Entry>
     {
+        internal double? VisualEnd { get; init; }
         public IntervalIndex<Item>.Entry Current => source.Current;
         public int CurrentIndex => source.CurrentIndex;
         object IEnumerator.Current => Current;
         public bool MoveNext()
         {
             while (source.MoveNext())
-                if (ordinals == null || ordinals[source.CurrentIndex] < layers) return true;
+            {
+                if (ordinals != null && ordinals[source.CurrentIndex] >= layers) continue;
+                if (VisualEnd is double to && source.Current.Start > to && source.Current.End > to) continue;
+                return true;
+            }
             return false;
         }
         public void Dispose() { }
