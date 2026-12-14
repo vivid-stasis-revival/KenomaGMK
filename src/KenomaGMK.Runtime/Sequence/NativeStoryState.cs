@@ -17,6 +17,9 @@ public record NativeStoryState(string Speaker, IReadOnlyList<string> Lines, doub
     IReadOnlySet<int>? JitterCharacters = null, double EffectTime = 0, bool SpeakerLeftAligned = false,
     IReadOnlySet<int>? RColorCharacters = null)
 {
+    public static StoryWindow? ActiveWindow(IStorySequence sequence, double time, Func<string, bool> triggered) =>
+        sequence.StoryWindows.LastOrDefault(w => w.Start <= time && (w.Destroy == null || time < w.Destroy) && triggered(w.Trigger));
+
     /// <summary>
     /// 按绝对时间还原文本框状态，不依赖上一帧，因此倒拖和导出得到同一结果。
     /// time 单位秒；Y 与换行宽度都在 320×180 逻辑空间里。
@@ -30,7 +33,7 @@ public record NativeStoryState(string Speaker, IReadOnlyList<string> Lines, doub
     public static NativeStoryState? Sample(IStorySequence sequence, double time, Func<string, bool> triggered, Func<string, float> width,
         NativeStoryContext? context = null)
     {
-        var window = sequence.StoryWindows.LastOrDefault(w => w.Start <= time && (w.Destroy == null || time < w.Destroy) && triggered(w.Trigger));
+        var window = ActiveWindow(sequence, time, triggered);
         if (window == null) return null;
         // 原版的入场 tween：1 秒内从 y=180 缓动到 132，行数变化时再以当前位置为新起点重新起 tween。
         double tweenTime = window.Start, from = 180, to = 132, span = 1;

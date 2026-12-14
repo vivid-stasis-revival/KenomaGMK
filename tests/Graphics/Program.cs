@@ -105,6 +105,19 @@ SurfaceChecks.Run();
     Console.WriteLine("UniformBlock: integer encoding, vector offset and array stride passed");
 }
 {
+    var app = Pipeline.LogicalExtent;
+    var hd = Pipeline.SourceGrid(1440);
+    var desktop = Pipeline.PlanPresentation(app, hd, true, "desktop", false);
+    if (desktop.World != app || desktop.Output != hd || !desktop.Desktop || !desktop.SeparateWorld ||
+        !Pipeline.PlanPresentation(app, app, false, "desktop", false).SeparateWorld)
+        throw new Exception("Desktop must sample a distinct, source-sized application.");
+    var story = Pipeline.PlanPresentation(app, hd, false, null, true);
+    if (story.World != app || story.Output != hd || story.Desktop ||
+        Pipeline.PlanPresentation(app, hd, false, null, false).Output != app ||
+        Pipeline.PlanPresentation(hd, app, false, null, true).Output != hd)
+        throw new Exception("Story GUI grid leaked into gameplay or downsampled an oversized source.");
+}
+{
     Span<Pipeline.FrameStep> storage=stackalloc Pipeline.FrameStep[Pipeline.MaxFrameSteps];
     var frame=new Pipeline.FrameComposition{BackgroundFilters=true,Mask=true,LateProxy=true,RoomFilters=true,
         ObjectShader=true,PostAfterProxy=true,Quantize=true,AfterEffects=true,UnfilteredProxy=true,

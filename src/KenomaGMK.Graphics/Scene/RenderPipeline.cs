@@ -14,6 +14,24 @@ public static partial class RenderPipeline
         => distorted && !sourceConsumer && presentation.Width >= source.Width && presentation.Height >= source.Height
             ? presentation : source;
 
+    public readonly record struct PresentationPlan(Extent World, Extent Output, bool Desktop)
+    {
+        // The desktop reads the application even when both grids happen to be identical.
+        public bool SeparateWorld => Desktop || World != Output;
+    }
+
+    /// <summary>Draw GUI uses 320x180 coordinates, not necessarily a 320x180 raster.
+    /// Times reads an intact application surface (including Draw End feedback) in GUI Begin.
+    /// Story portraits and text use the drawable grid without changing ordinary Draw backgrounds.</summary>
+    public static PresentationPlan PlanPresentation(Extent source, Extent presentation, bool distorted,
+        string? activeComposite, bool storyGui)
+    {
+        bool desktop = activeComposite == "desktop";
+        var world = ApplicationExtent(source, presentation, distorted, desktop);
+        var output = desktop || storyGui ? ApplicationExtent(world, presentation, true, false) : world;
+        return new(world, output, desktop);
+    }
+
     public static bool DistortsPresentation(NativeShaderPass pass)
     {
         return Active("uHDistortAmp") || Active("uVDistortAmp") || Active("uFishAmp") || Active("fish")

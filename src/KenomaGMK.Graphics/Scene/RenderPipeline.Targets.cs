@@ -11,7 +11,7 @@ public static partial class RenderPipeline
         LayerBlurA,LayerBlurB,LayerAccumA,LayerAccumB,UnfilteredProxySource,
         ApplicationCapture,WindowFiltered,Mask,IsolatedLayer,IsolatedResult,CompositeApplication,
         ProxyHistory,FeedbackSample,MenuSource,BackgroundA,BackgroundB,UnderwaterInput,PreQuantize,PostA,PostB,FilterA,FilterB,ContentCapture,
-        PostBlurA,PostBlurB,PostAccumA,PostAccumB,FireworkMask
+        PostBlurA,PostBlurB,PostAccumA,PostAccumB,FireworkMask,PreGuiWorld
     }
 
     /// <summary>The source width is an evaluated chart/project setting, not the window width.
@@ -22,7 +22,7 @@ public static partial class RenderPipeline
         return new(width,checked(width/16*9));
     }
 
-    public static bool NeedsPassExtent(Attachment slot) => slot is Attachment.PreQuantize or Attachment.PostA or Attachment.PostB
+    public static bool NeedsPassExtent(Attachment slot) => slot is Attachment.PreGuiWorld or Attachment.PreQuantize or Attachment.PostA or Attachment.PostB
         or Attachment.FilterA or Attachment.FilterB or Attachment.ContentCapture or Attachment.PostBlurA or Attachment.PostBlurB
         or Attachment.PostAccumA or Attachment.PostAccumB;
     public static bool LinearSampling(Attachment slot) => slot is Attachment.FilterA or Attachment.FilterB;
