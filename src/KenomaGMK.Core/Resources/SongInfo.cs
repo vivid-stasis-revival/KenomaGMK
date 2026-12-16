@@ -149,7 +149,20 @@ public sealed class SongInfo
     public string DisplayDifficulty(string difficulty) => UsesEncore(difficulty) && !Encore!.HideBackstage
         ? "BACKSTAGE" : ShatterOf(difficulty)?.DifficultyName ?? Normalize(difficulty);
     public SlotData? SlotOf(string difficulty) => slots.GetValueOrDefault(Slot(difficulty));
-    ShatterData? ShatterOf(string difficulty) => Normalize(difficulty) == "SHATTER" ? Shatter : null;
+
+    /// <summary>原版 start_song_shatter 允许 difficulty_name 作为文件名。普通槽已有等级时不能被同名支线覆盖。</summary>
+    public bool UsesShatter(string difficulty)
+    {
+        if (Shatter == null) return false;
+        string key = Normalize(difficulty);
+        if (key == "SHATTER") return true;
+        if (Shatter.DifficultyName?.Trim() is not { Length: > 0 } alias || key != Normalize(alias))
+            return false;
+        var slot = SlotOf(key);
+        return !UsesEncore(key) && slot?.Display == null && slot?.Constant == null;
+    }
+
+    ShatterData? ShatterOf(string difficulty) => UsesShatter(difficulty) ? Shatter : null;
 
     public SongView Effective(string difficulty)
     {

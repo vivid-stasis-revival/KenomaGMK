@@ -167,6 +167,20 @@ internal static class CoreSyntaxChecks
         Check(encore.Backstage && encore.UsesEncore && encore.Name == "Hidden Title" && encore.AudioId == "enc_bgm", "ENCORE/BACKSTAGE override");
         var shatter = info.Effective("SHATTER");
         Check(shatter.Level == "15+" && shatter.Designer == "AuthorS", "SHATTER sidecar resolution");
+        string side = Path.Combine(dir, "shatterinfo.json");
+        File.WriteAllText(side, """{"difficulty_name":"Legacy","difficulty_number":42,"note_designer":"S"}""");
+        info = SongInfo.Read(dir)!;
+        Check(info.Effective("LEGACY") is { Level: "42", Designer: "S", DisplayDifficulty: "Legacy" }
+            && info.Effective("SHATTER").Level == "42" && info.Effective("OTHER").Level == null,
+            "Custom SHATTER alias and canonical name");
+        File.WriteAllText(side, """{"difficulty_name":"FINALE","difficulty_number":"25+"}""");
+        info = SongInfo.Read(dir)!;
+        Check(!info.UsesShatter("FINALE") && SongInfo.Level(info.Effective("FINALE")) == "14",
+            "Explicit main difficulty wins over matching alias");
+        File.WriteAllText(side, """{"difficulty_name":"ENCORE","difficulty_number":"25+"}""");
+        Check(SongInfo.Read(dir)!.Effective("ENCORE") is { Backstage: true, Level: null }, "Keep enc_data");
+        File.Delete(Path.Combine(dir, "info.json"));
+        Check(SongInfo.Read(dir)!.Effective("encore").Level == "25+", "Standalone ENCORE sidecar");
     }
 
     static void CheckNoteSkinProfile(string root)
