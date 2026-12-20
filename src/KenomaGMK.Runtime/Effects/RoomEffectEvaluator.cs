@@ -119,6 +119,11 @@ public static class RoomEffectEvaluator
         return true;
     }
 
+    // Draw End samples the live switch (Starcrashers), not just the Create value.
+    public static bool FeedbackBeforePost(GimmickDefinition? definition, Func<string, double> readMod) =>
+        definition is { HudBeforePost: true } &&
+        (definition.HudAfterPostWhenPositive is not { } gate || readMod(gate) <= 0);
+
     public static NativeRenderPolicy BuildPolicy(
         GimmickDefinition? definition,
         string objectName,
@@ -147,7 +152,7 @@ public static class RoomEffectEvaluator
             DisableJacketMultiply = definition.DisableJacketMultiply,
             FadeFixedHudWithUiAlpha = objectName is "obj_self_gimmick" or "obj_stopmotion_gimmick"
                 || (objectName == "obj_astellion_gimmick" && resolvedRoom == "scene_gameplay_fl_astellion"),
-            HudBeforePost = definition.HudBeforePost && (definition.HudAfterPostWhenPositive == null || readMod(definition.HudAfterPostWhenPositive) <= 0),
+            HudBeforePost = FeedbackBeforePost(definition, readMod),
             UseCommonPostProcessing = definition.UseCommonPostProcessing,
             UseNativeColorControls = definition.UseNativeColorControls ?? true,
             UseCommonWhiteFlash = definition.UseCommonWhiteFlash,

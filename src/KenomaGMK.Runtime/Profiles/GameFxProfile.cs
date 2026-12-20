@@ -187,7 +187,9 @@ public sealed class GameFxProfile
                 {
                     result.Room = roomName;
                 }
+                // A manifest that explicitly requests gameplay is a room selection, not a guess.
                 result.AutoFallback = preset == "auto" && selected == "gameplay" && chart.ObjectName != "obj_base_gimmick"
+                    && options.Native?.Data?.RoomPreset == null && options.Native?.ModsSuppressed != true
                     && result.RoomAssociation == null;
                 if (result.AutoFallback)
                     chart.Diagnostics.Add(new("fx", 0,

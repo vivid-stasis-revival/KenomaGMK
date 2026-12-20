@@ -82,6 +82,23 @@ try
     var note = raw.Notes.Single();
     Check(note.Offset == 6 && BitConverter.SingleToInt32Bits(note.TimeMs) == int.MinValue &&
         note.Extras.Count == 2 && note.LastField(1)!.Value is sbyte signed && signed == -1, "负零与重复 extra");
+    byte[] DrawLimit(byte id, float duration, float to, byte proxy) =>
+        [86,83,67,1,0,0xe0,0xe2,0xe9, .. BitConverter.GetBytes(914.5f), .. BitConverter.GetBytes(duration),
+        1,0,0,0,0, .. BitConverter.GetBytes(to),id,proxy,0xe3,0xe1,0xff];
+    const float inf = float.PositiveInfinity;
+    File.WriteAllBytes(path, DrawLimit(73, 0, inf, 255));
+    var reset = VsbReader.LoadRaw(path);
+    Check(reset.Mods.Single().To == inf && reset.ToChart().Mods.Single().To == float.MaxValue &&
+        VsbReader.Load(path).Mods.Single().To == float.MaxValue, "raw vs projected drawuntil reset");
+    foreach (byte[] bad in new[] { DrawLimit(72, 0, inf, 255), DrawLimit(73, 1, inf, 255),
+        DrawLimit(73, 0, inf, 0), DrawLimit(73, 0, -inf, 255), DrawLimit(73, 0, float.NaN, 255) })
+    {
+        File.WriteAllBytes(path, bad);
+        try { VsbReader.Load(path); throw new Exception("invalid VSB target accepted"); }
+        catch (InvalidDataException) { }
+        try { VsbReader.ReadRaw(bad).ToChart(); throw new Exception("invalid raw target projected"); }
+        catch (InvalidDataException) { }
+    }
     File.WriteAllBytes(path,[86,83,67,1,0,0xe0]);
     try { VsbReader.Load(path); throw new Exception("截断 VSB 被接受"); }
     catch (InvalidDataException) { }

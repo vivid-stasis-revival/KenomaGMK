@@ -11,7 +11,8 @@ public static partial class RenderPipeline
     {
         Background, BackgroundFilters, Mask, WorldGeometry, EarlyProxy, WorldForeground,
         RoomFilters, Quantize, SaveProxySource, ObjectShader, AfterEffects, SaveApplication,
-        LateProxy, WorldComposite, ScreenFilter, PresentWorld, Gui, GuiComposite, FinalGui
+        LateProxy, WorldComposite, ScreenFilter, PresentWorld, Gui, GuiComposite, FinalGui,
+        DrawEndFeedback
     }
     public enum FrameImage { Current, ProxySnapshot, ApplicationSnapshot }
     public enum WriteGrid { Output, InputScratch, OutputScratch }
@@ -35,6 +36,20 @@ public static partial class RenderPipeline
         public bool ScreenFilter {get;init;}
         public bool InspectApplication {get;init;}
         public bool FinalGui {get;init;}
+        public bool HudBeforePost {get;init;}
+        public float? FinalGuiOpacity {get;init;}
+    }
+    // PrepareFrame and BuildComposition are synchronous on each render worker.
+    // Consume the sample once; the compiled frame can then execute on any worker.
+    [ThreadStatic] static float? preparedFeedback;
+    public static void PrepareFeedbackOpacity(double alpha) =>
+        preparedFeedback = double.IsFinite(alpha) && alpha < 1 ? (float)Math.Max(0, alpha) : null;
+
+    static float? TakeFeedbackOpacity()
+    {
+        var value = preparedFeedback;
+        preparedFeedback = null;
+        return value;
     }
     public const int MaxFrameSteps=24;
 
@@ -73,7 +88,9 @@ public static partial class RenderPipeline
         CompositeApplication = compositeSource == "application",
         ScreenFilter = screenFilter,
         InspectApplication = inspectApplication,
-        FinalGui = finalGui
+        // Even with FX disabled, keep fading feedback out of the portrait/text pass.
+        FinalGui = finalGui || (compositeAfterGui && preparedFeedback.HasValue),
+        FinalGuiOpacity = TakeFeedbackOpacity()
     };
 
     // Application-source composites run on the captured surface before presentation.
@@ -97,6 +114,9 @@ public static partial class RenderPipeline
         if(frame.EarlyProxy)steps[i++]=new(FramePass.EarlyProxy);
         if(frame.WorldForeground)steps[i++]=new(FramePass.WorldForeground);
         if(frame.RoomFilters)steps[i++]=new(FramePass.RoomFilters);
+        // 6222 Draw_73: the application surface includes feedback before Draw_74
+        // or any GUI Begin shader/proxy takes a snapshot.
+        if(frame.HudBeforePost)steps[i++]=new(FramePass.DrawEndFeedback);
         bool fork=frame.LateProxy&&frame.UnfilteredProxy;
         bool latePost=frame.LateProxy&&frame.PostAfterProxy;
         if(frame.Quantize&&(fork||latePost))steps[i++]=new(FramePass.Quantize,Grid:fork&&!latePost&&frame.ObjectShader?WriteGrid.InputScratch:WriteGrid.Output);
@@ -115,7 +135,7 @@ public static partial class RenderPipeline
         {
             steps[i++]=new(FramePass.Gui);
             if(frame.Composite&&frame.CompositeAfterGui)steps[i++]=new(FramePass.GuiComposite,compositeSource);
-            if(frame.FinalGui)steps[i++]=new(FramePass.FinalGui);
+            if(frame.FinalGui&&!frame.HudBeforePost)steps[i++]=new(FramePass.FinalGui);
         }
         return steps[..i];
     }

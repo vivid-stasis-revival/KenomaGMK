@@ -378,10 +378,26 @@ public static class NativeBehaviorEmitter
         if (r.Age < 0 || r.Age >= 1) return;
         double e = OutExpo(r.Age), w = 161 * e, h = 91 * e;
         int frame = (int)Math.Round(1 + 4 * (1 - e), MidpointRounding.ToEven);
-        if (specs != null && specs.TryGetValue(r.Red ? "sp_sc_centerrect_red" : "sp_sc_centerrect_black", out var sp) && sp.EffectiveFrameCount > 0)
+        string name = r.Red ? "sp_sc_centerrect_red" : "sp_sc_centerrect_black";
+        if (specs != null && specs.TryGetValue(name, out var sp) && sp.EffectiveFrameCount > 0)
+        {
             frame = Math.Clamp(frame, 0, sp.EffectiveFrameCount - 1);
-        AddBox(sprites, specs, ref order, r.Red ? "sp_sc_centerrect_red" : "sp_sc_centerrect_black",
-            160 - w, 90 - h, w * 2, h * 2, frame: frame, stage: GimmickStages.BehindMask);
+            // 6222: both 16x16 sprites use 5px nine-slice margins. Frame n is a
+            // solid n-pixel outline with a transparent center, not a scaled bitmap.
+            if (sp is { Width: 16, Height: 16, EffectiveFrameCount: 6 } &&
+                specs.TryGetValue("sp_pixel", out var pixel) && pixel is { Width: 1, Height: 1 })
+            {
+                double x = 160 - w, y = 90 - h;
+                double dx = Math.Min(w, frame), dy = Math.Min(h, frame);
+                uint color = r.Red ? 0x0000FFu : 0u;
+                AddBox(sprites, specs, ref order, "sp_pixel", x, y, 2*w, dy, colorBgr: color, stage: GimmickStages.BehindMask);
+                AddBox(sprites, specs, ref order, "sp_pixel", x, 90+h-dy, 2*w, dy, colorBgr: color, stage: GimmickStages.BehindMask);
+                AddBox(sprites, specs, ref order, "sp_pixel", x, y+dy, dx, 2*(h-dy), colorBgr: color, stage: GimmickStages.BehindMask);
+                AddBox(sprites, specs, ref order, "sp_pixel", 160+w-dx, y+dy, dx, 2*(h-dy), colorBgr: color, stage: GimmickStages.BehindMask);
+                return;
+            }
+        }
+        AddBox(sprites, specs, ref order, name, 160 - w, 90 - h, w * 2, h * 2, frame: frame, stage: GimmickStages.BehindMask);
     }
 
     internal static void MaskStar(MaskStarPose s, List<NativeSpriteCommand> sprites, ref int order)

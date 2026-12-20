@@ -1,5 +1,7 @@
 using KenomaGMK.Core;
+using KenomaGMK.Runtime.Behaviors;
 using KenomaGMK.Runtime.Definitions;
+using KenomaGMK.Runtime.Effects;
 using KenomaGMK.Runtime.Profiles;
 using KenomaGMK.Runtime.Timeline;
 
@@ -43,6 +45,9 @@ internal static class CatalogProfileChecks
             CheckCatalogPriority(dir.FullName);
             CheckGameFxCatalogAndAssociations(dir.FullName);
             CheckNativeProfileAndResolver(dir.FullName);
+            CheckPlayModes(dir.FullName);
+            CheckHudCounter(dir.FullName);
+            CheckDrawEndAndCaptions(dir.FullName);
             CheckCheckerboardAndJackets(dir.FullName);
             Console.WriteLine("PASS Catalog, definitions, validation & profile checks");
         }
@@ -91,6 +96,107 @@ internal static class CatalogProfileChecks
         try { GimmickValidation.Validate(GimmickDefinitionReader.Read(cyclicJson)); }
         catch (InvalidDataException ex) when (ex.Message.Contains("Cyclic", StringComparison.Ordinal)) { rejected = true; }
         Check(rejected, "GimmickValidation rejects cyclic modAliases");
+    }
+
+    static void CheckPlayModes(string root)
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(root, "play-modes")).FullName;
+        string normal = Path.Combine(folder, "FINALE.vsb");
+        string story = Path.Combine(folder, "finale_story.vsb");
+        File.WriteAllText(normal, "");
+        Check(NativePlayMode.ResolveChart(normal, "story", out bool pair) == normal && !pair,
+            "Missing sibling must keep the requested chart");
+        File.WriteAllText(story, "");
+        Check(NativePlayMode.ResolveChart(normal, "rhythm", out pair) == normal && pair,
+            "Free play should expose the story sibling before switching");
+        Check(NativePlayMode.ResolveChart(normal, "STORY").Equals(story, StringComparison.OrdinalIgnoreCase) &&
+              NativePlayMode.ResolveChart(story, "rhythm").Equals(normal, StringComparison.OrdinalIgnoreCase),
+              "Switch VSB variants in both directions");
+        Check(NativePlayMode.ResolveChart("FINALE.vsc", "story") == "FINALE.vsc", "VSC must not switch");
+
+        var chart = new Chart { ObjectName = "obj_astellion_gimmick" };
+        chart.Mods.Add(new(0, 0, "linear", 1, 0, "uialpha", -1, 0));
+        string file = Path.Combine(folder, "mode.json");
+        File.WriteAllText(file, """{"version":2,"objectName":"obj_astellion_gimmick"}""");
+        var config = new NativeGimmickProfile.LoadOptions { ExplicitDefinitionPath = file, PlayMode = "rhythm" };
+        var rhythm = NativeGimmickProfile.Load(chart, config);
+        var silent = new GimmickTimeline(chart, new() { Native = rhythm, Duration = 1 });
+        Check(rhythm.ModsSuppressed && rhythm.ForkForRender(chart).ModsSuppressed && chart.Mods.Count == 1 &&
+              silent.Get("uialpha", .5) == 1, "ASTELLION free play suppressed only at runtime");
+        var full = NativeGimmickProfile.Load(chart, config with { PlayMode = "story" });
+        Check(full.ResourceRoom == "scene_gameplay_fl_astellion" && !full.ModsSuppressed &&
+              new GimmickTimeline(chart, new() { Native = full, Duration = 1 }).Get("uialpha", .5) == 0,
+              "ASTELLION story reloads the same source");
+
+        var ctx = NativeSongContext.FromOptional();
+        Check(NativePlayMode.Route(ctx, "obj_plaudite_gimmick", "story").KnownPlauditeTrueEnding == true &&
+              NativePlayMode.Route(ctx, "obj_plaudite_gimmick", "rhythm").KnownPlauditeTrueEnding == false,
+              "Plaudite ending selection");
+        foreach (var name in new[] { "obj_unraveling_gimmick", "obj_starcrashers_gimmick" })
+        {
+            chart.ObjectName = name;
+            File.WriteAllText(file, $$"""{"version":2,"objectName":"{{name}}"}""");
+            bool hasVariant = name == "obj_unraveling_gimmick";
+            foreach (string mode in new[] { "rhythm", "story", "rhythm" })
+            {
+                var profile = NativeGimmickProfile.Load(chart, config with { PlayMode = mode });
+                bool suppress = hasVariant && mode == "rhythm";
+                Check(profile.HasPlayModeVariant == hasVariant && profile.ModsSuppressed == suppress,
+                    $"{name} {mode} exposed incorrect mode controls");
+                var timeline = new GimmickTimeline(chart, new() { Native = profile, Duration = 1 });
+                Check(timeline.Get("uialpha", .5) == (suppress ? 1 : 0) && chart.Mods.Count == 1,
+                    $"{name} {mode} lost source events or used the wrong playback branch");
+            }
+        }
+    }
+
+    static void CheckDrawEndAndCaptions(string root)
+    {
+        var def = new GimmickDefinition { HudBeforePost = true, HudAfterPostWhenPositive = "blackfade_alpha" };
+        Check(RoomEffectEvaluator.FeedbackBeforePost(def, _ => 0) &&
+            !RoomEffectEvaluator.FeedbackBeforePost(def, _ => .01) &&
+            !RoomEffectEvaluator.FeedbackBeforePost(null, _ => 0), "Dynamic feedback gate");
+        var baseChart = new Chart();
+        var profile = NativeGimmickProfile.Load(baseChart, new() { SongRoot = Path.Combine(root, "safestate") });
+        var designer = profile.ForkForRender(baseChart).ChartCaption;
+        Check(designer == NativeChartCaption.Designer &&
+            NativeChartCaptions.At(designer, .5)?.Header.Alpha == .5f &&
+            NativeChartCaptions.At(designer, 40.51)?.Body.Text == "Tari" &&
+            NativeChartCaptions.At(designer, 40.5)?.Body.Text == "Timid" &&
+            NativeChartCaptions.At(designer, 136.6)?.Body.Text == "AriaL", "Designer fade, boundary and rewind");
+        var samples = NativeChartCaptions.Resolve("DeSPAROLA", "safestate");
+        Check(NativeChartCaptions.Resolve("Other", "desparola") == NativeChartCaption.None &&
+            samples == NativeChartCaption.Samples && NativeChartCaptions.At(samples, .1) == null &&
+            NativeChartCaptions.At(samples, .536)?.Header.Text == "Cu" &&
+            NativeChartCaptions.At(samples, 17)?.Header.Text == "Current Samples" &&
+            NativeChartCaptions.At(samples, 19.286)?.Body is { Text: "Darklove", WordWrap: true, WrapWidth: 100 } &&
+            NativeChartCaptions.At(samples, 19.287)?.Body.Text == "Darklove / execution_program" &&
+            NativeChartCaptions.At(samples, 190)?.Body.Text == "" &&
+            NativeChartCaptions.At(samples, 193)?.Body.Text == "Last Wish", "Sample windows, title priority and wrap");
+    }
+
+    static void CheckHudCounter(string root)
+    {
+        var chart = new Chart { ObjectName = "obj_stopmotion_gimmick" };
+        chart.Mods.Add(new(1, 0, "linear", 0, 8266, "sm_cyclecount", -1, 0));
+        chart.Mods.Add(new(2, 2, "linear", 8266, 8269, "sm_cyclecount", -1, 1));
+        chart.Mods.Add(new(5, 0, "linear", 8269, 0, "sm_cyclecount", -1, 2));
+        string file = Path.Combine(root, "cycle.json");
+        File.WriteAllText(file, """
+            {"version":2,"objectName":"obj_stopmotion_gimmick","extraMods":["sm_cyclecount"],
+             "behaviors":[{"type":"crt-console","mods":{"sm_cyclecount":"sm_cyclecount"}}]}
+            """);
+        GimmickTimeline Load(string mode) => new(chart, new()
+        {
+            Duration = 6, BaseBpm = 60,
+            Native = NativeGimmickProfile.Load(chart, new() { PlayMode = mode, ExplicitDefinitionPath = file })
+        });
+        var story = Load("story");
+        Check(NativeHudCounter.At(story, 3) is { Text: "8268", Label: "CYCLE COUNT", HideJudgement: true },
+            "Stopmotion should round the active counter and suppress judgement");
+        Check(NativeHudCounter.At(story, 5) == null && NativeHudCounter.At(story, 1)?.Text == "8266" &&
+            NativeHudCounter.At(story, 0) == null && NativeHudCounter.At(Load("rhythm"), 3) == null,
+            "Cycle counter leaked past reset, reverse seek or gameplay room");
     }
 
     static void CheckCatalogPriority(string root)

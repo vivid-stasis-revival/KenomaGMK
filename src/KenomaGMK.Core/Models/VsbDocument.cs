@@ -179,12 +179,13 @@ public sealed class VsbDocument
             IReadOnlyList<string> extraMods = resolveExtraMods?.Invoke(block.ObjectName) ?? [];
             foreach (var mod in block.Mods)
             {
-                if (!float.IsFinite(mod.StartBeat) || !float.IsFinite(mod.DurationBeats) || !float.IsFinite(mod.From) || !float.IsFinite(mod.To))
+                if (!float.IsFinite(mod.StartBeat) || !float.IsFinite(mod.DurationBeats) || !float.IsFinite(mod.From))
                     throw new InvalidDataException("Non-finite number in VSB.");
                 if ((long)chart.Mods.Count + chart.PerFrame.Count >= maxEvents)
                     throw new InvalidDataException("Too many gimmick events.");
                 chart.Mods.Add(new(mod.StartBeat, mod.DurationBeats, Easings.BinaryName(mod.EaseId),
-                    mod.From, mod.To, ModCatalog.Decode(mod.ModId, block.ObjectName, extraMods), mod.Proxy, chart.Mods.Count));
+                    mod.From, VsbReader.ModTarget(mod.To, mod.DurationBeats, mod.ModId, mod.Proxy),
+                    ModCatalog.Decode(mod.ModId, block.ObjectName, extraMods), mod.Proxy, chart.Mods.Count));
             }
             foreach (var cb in block.Callbacks)
             {

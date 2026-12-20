@@ -150,6 +150,54 @@ SurfaceChecks.Run();
     Console.WriteLine("RenderPipeline: complete frame order, snapshot fork, final HUD and inspection boundaries passed.");
 }
 
+// Draw End must operate on the room-filter result, before the first snapshot
+// and post shader, even when the host requests a final GUI group as well.
+{
+    Pipeline.PrepareFeedbackOpacity(.5);
+    var frame = Pipeline.BuildComposition(Pipeline.ProxyBoundary.AfterRoom,
+        roomFilters:true, objectShader:true, unfilteredProxy:true, finalGui:true) with { HudBeforePost = true };
+    var draws = 0;
+    Pipeline.ExecuteFrame(frame, 1, new Pipeline.FrameOperations<int>
+    {
+        RoomFilters = _ => 2, Present = x => x, Proxy = (x, _) => x,
+        Geometry = (pass, input) =>
+        {
+            if (pass == Pipeline.FramePass.FinalGui) throw new Exception("Duplicate GUI feedback");
+            if (pass == Pipeline.FramePass.DrawEndFeedback)
+            {
+                if (input != 2 || Color.White.A != .5f) throw new Exception("Wrong Draw End target/opacity");
+                draws++;
+            }
+            return true;
+        },
+        Capture = (x, _) => draws == 1 ? x : throw new Exception("Snapshot omitted feedback"),
+        ObjectShader = (x, _) => draws == 1 && Color.White.A == 1 ? x : throw new Exception("Shader feedback order")
+    });
+    if (draws != 1) throw new Exception("Draw End count");
+}
+
+// Story GUI is always full strength. Only the separate feedback pass fades.
+foreach (double opacity in new[] { 0, .5, 1 })
+{
+    Pipeline.PrepareFeedbackOpacity(opacity);
+    var f = Pipeline.BuildComposition(Pipeline.ProxyBoundary.None, compositeAfterGui:true, finalGui:opacity == 1);
+    bool gui = false, feedback = false;
+    Pipeline.ExecuteFrame(f, 0, new Pipeline.FrameOperations<int>
+    {
+        Present = x => x, Capture = (x, _) => x,
+        Geometry = (pass, _) =>
+        {
+            if (pass == Pipeline.FramePass.Gui) gui = Color.White.A == 1 && f.FinalGui;
+            if (pass == Pipeline.FramePass.FinalGui)
+                feedback = Color.White.A == opacity && Color.Hex(0).Alpha(.5).A == opacity * .5;
+            return true;
+        }
+    });
+    if (!gui || feedback != (opacity > 0) || Color.White.A != 1 ||
+        Pipeline.BuildComposition(Pipeline.ProxyBoundary.None, compositeAfterGui:true).FinalGui)
+        throw new Exception("Feedback fade escaped its frame or changed story GUI.");
+}
+
 if (args.Length == 2 && args[0] == "--gpu") GpuSmoke.Run(args[1]);
 
 // 首遍半径为开方值，随后交替取负号，强度向下量化到 8 位。

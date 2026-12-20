@@ -58,8 +58,16 @@ public static partial class RenderPipeline
                 case FramePass.WorldGeometry:
                 case FramePass.WorldForeground:
                 case FramePass.Gui:
-                case FramePass.FinalGui:
                     if (!gpu.Geometry(step.Pass,world)) return world;
+                    break;
+                case FramePass.DrawEndFeedback:
+                case FramePass.FinalGui:
+                    // Feedback is a separate draw group, not part of the story GUI.
+                    if (frame.FinalGuiOpacity is <= 0) break;
+                    var previous = Color.DrawOpacity;
+                    Color.DrawOpacity = frame.FinalGuiOpacity;
+                    try { if (!gpu.Geometry(step.Pass, world)) return world; }
+                    finally { Color.DrawOpacity = previous; }
                     break;
                 default: throw new InvalidOperationException("Unknown frame pass: " + step.Pass);
             }

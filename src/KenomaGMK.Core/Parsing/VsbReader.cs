@@ -270,14 +270,15 @@ public static class VsbReader
                             var duration = Float(r, c != null);
                             var ease = r.ReadByte();
                             var from = Float(r, c != null);
-                            var to = Float(r, c != null);
+                            // To precedes the ID. Defer validation until the track is known.
+                            var to = r.ReadSingle();
                             var id = r.ReadByte();
                             var proxy = r.ReadSByte();
                             // GameMaker 把非正的 duration 当作立即赋值。
                             // Order 用当前计数，保留同一拍事件的二进制先后顺序。
                             if (raw != null) raw.AddMod((int)at, beat, duration, ease, from, to, id, proxy);
                             else c!.Mods.Add(new(beat, duration, Easings.BinaryName(ease),
-                                from, to, ModCatalog.Decode(id, c.ObjectName, extraMods), proxy, c.Mods.Count));
+                                from, ModTarget(to, duration, id, proxy), ModCatalog.Decode(id, c.ObjectName, extraMods), proxy, c.Mods.Count));
                         }
                         else if (m == 236)
                         {
@@ -302,6 +303,18 @@ public static class VsbReader
                     throw Bad(r, f);
             }
         }
+    }
+
+    // cc.Create initializes drawuntil to infinity. nulctrlex resets it with a
+    // global immediate write. Keep raw bits in VsbDocument, but keep timeline,
+    // JSON and interpolation finite. All representable note times fit in f32.
+    internal static float ModTarget(float value, float duration, byte id, sbyte proxy)
+    {
+        if (float.IsFinite(value)) return value;
+        if (float.IsPositiveInfinity(value) && duration == 0 && proxy == -1 &&
+            id < ModCatalog.GlobalNames.Count && ModCatalog.GlobalNames[id] == "drawuntil")
+            return float.MaxValue;
+        throw new InvalidDataException("Non-finite number in VSB.");
     }
 
     static InvalidDataException Bad(Input r, int value) => new($"Unexpected VSC1 tag 0x{value:X2} at byte {r.Position - 1}.");

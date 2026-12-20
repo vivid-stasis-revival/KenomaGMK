@@ -73,6 +73,7 @@ public sealed partial class GimmickTimeline
 
     public GimmickTimeline(Chart c, Options options)
     {
+        if (options.Native != null) c = options.Native.PlaybackChart(c);
         chart = c;
         Func<string, bool, bool> config = options.Config ?? (static (_, fallback) => fallback);
         DegreeProxyTilt = IsCustomGimmick && config("NEW_PRTRX_CALCULATION", false);
@@ -175,7 +176,11 @@ public sealed partial class GimmickTimeline
         }
         if (screenGlow && options.Fx?.Find("FX_glow") == null)
             c.Diagnostics.Add(new("renderer", 0, "Scene glow requires the original FX_glow layer settings; the missing layer is not rendered."));
-        if ((ambientParticles || c.Mods.Any(e => e.Name is "pburstleft" or "pburstright" or "fx_particleglow")) && options.Fx?.Find("glow") == null)
+        // cc.Step guards the particle setting with layer_exists("glow"). These
+        // rooms have a foreground glow only, not a missing particle pass.
+        bool roomWithoutParticleGlow = options.Fx?.Room is "scene_gameplay_firstbreath" or "scene_gameplay_lastwish";
+        if (!roomWithoutParticleGlow && (ambientParticles || hasSideBursts || c.Mods.Any(e => e.Name == "fx_particleglow"))
+            && options.Fx?.Find("glow") == null)
             c.Diagnostics.Add(new("renderer", 0, "Background particle glow requires the original glow layer settings; the missing layer is not rendered."));
         if (Native?.Data?.ParticleEmitter is { } emitter && Native.Sprites.ContainsKey(emitter.Sprite))
             BuildObjectParticles(Math.Min(End, 3600), emitter);
@@ -215,7 +220,7 @@ public sealed partial class GimmickTimeline
     public GimmickTimeline ForkForRender(Chart owner, NativeGimmickProfile? profile)
     {
         var copy = (GimmickTimeline)MemberwiseClone();
-        copy.chart = owner;
+        copy.chart = profile?.PlaybackChart(owner) ?? owner;
         copy.Native = profile;
         copy.Tracks = Tracks.ToDictionary(pair => pair.Key, pair =>
         {
@@ -228,7 +233,21 @@ public sealed partial class GimmickTimeline
         return copy;
     }
 
-    public void PrepareFrame(double time) => NativeTracks?.PrepareFrame(time);
+    public void PrepareFrame(double time)
+    {
+        NativeTracks?.PrepareFrame(time);
+        KenomaGMK.Graphics.Scene.RenderPipeline.PrepareFeedbackOpacity(FeedbackOpacity(time));
+    }
+
+    // SELF freezes song time at storycheck2. Before that cue uialpha is also
+    // zero, but the old-TV gameplay still needs its feedback.
+    public double FeedbackOpacity(double time)
+    {
+        if (Native?.Data is not { ObjectName: "obj_self_gimmick", Interludes.Count: > 0 } ||
+            !callbackTimes.TryGetValue("storycheck2", out var cues) || cues.Count == 0 || time < cues[0])
+            return 1;
+        return Math.Clamp(Get("uialpha", time), 0, 1);
+    }
 
     bool TryNativeBase(string name, double time, int proxy, out double value)
     {

@@ -25,11 +25,13 @@ public readonly record struct Color(float R, float G, float B, float A = 1)
     public static Color FromBgr(uint bgr, float alpha = 1) =>
         new((bgr & 255) / 255f, ((bgr >> 8) & 255) / 255f, ((bgr >> 16) & 255) / 255f, alpha);
 
-    /// <summary>复制颜色并替换不透明度。</summary>
-    public Color Alpha(double a) => this with { A = (float)Math.Clamp(a, 0, 1) };
+    // GameMaker draw_set_alpha for the synchronous feedback pass only.
+    [ThreadStatic] internal static float? DrawOpacity;
+    /// <summary>以当前绘制组的透明度为基准设置局部 alpha。</summary>
+    public Color Alpha(double a) => this with { A = (float)Math.Clamp(a, 0, 1) * (DrawOpacity ?? 1) };
 
-    /// <summary>返回不透明的白色。</summary>
-    public static Color White => new(1, 1, 1);
+    /// <summary>当前绘制组的白色调制色。</summary>
+    public static Color White => new(1, 1, 1, DrawOpacity ?? 1);
 
     /// <summary>色相 h 与饱和度 s 均为 0..1；明度恒为 1。</summary>
     public static Color Hsv(float h, float s)

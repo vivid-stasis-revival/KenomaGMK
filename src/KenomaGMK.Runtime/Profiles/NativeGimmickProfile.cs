@@ -1,6 +1,8 @@
 using System.Text.Json;
 using KenomaGMK.Core;
+using KenomaGMK.Runtime.Behaviors;
 using KenomaGMK.Runtime.Definitions;
+using KenomaGMK.Runtime.Sequence;
 using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Profiles;
@@ -18,6 +20,24 @@ public interface INativeAssetResolver
 public sealed class NativeGimmickProfile
 {
     public GimmickDefinition? Data { get; private set; }
+    public string? PlayMode { get; private set; }
+    public bool HasPlayModeVariant { get; private set; }
+    public NativeChartCaption ChartCaption { get; private set; }
+    /// <summary>Unsaved preview defaults only; explicit player data always takes precedence.</summary>
+    public NativeStoryContext? PreviewStoryContext { get; private set; }
+    public bool ModsSuppressed { get; private set; }
+
+    // The editor and chart exporter must retain the source events even when
+    // cc would not execute them. Only the playback timeline sees this copy.
+    internal Chart PlaybackChart(Chart source)
+    {
+        if (!ModsSuppressed) return source;
+        var copy = source.CopyForSession();
+        copy.Mods.Clear();
+        copy.PerFrame.Clear();
+        copy.ObjectName = "obj_base_gimmick";
+        return copy;
+    }
     public string? Manifest { get; private set; }
     public string? DefinitionSource { get; private set; }
     public string AssetsRoot { get; private set; } = "";
@@ -56,7 +76,9 @@ public sealed class NativeGimmickProfile
         var copy = new NativeGimmickProfile
         {
             Data = Data, Manifest = Manifest, DefinitionSource = DefinitionSource, AssetsRoot = AssetsRoot,
-            SongContext = SongContext, ResourceManifest = ResourceManifest, ResourceRoom = ResourceRoom,
+            PlayMode = PlayMode, ModsSuppressed = ModsSuppressed, HasPlayModeVariant = HasPlayModeVariant,
+            SongContext = SongContext, ChartCaption = ChartCaption, PreviewStoryContext = PreviewStoryContext,
+            ResourceManifest = ResourceManifest, ResourceRoom = ResourceRoom,
             ResourcePackLoaded = ResourcePackLoaded, chart = owner
         };
         copy.DefinitionMigrations.AddRange(DefinitionMigrations);
@@ -86,6 +108,8 @@ public sealed class NativeGimmickProfile
         public string Profile { get; init; } = "auto";
         public string AssetsRoot { get; init; } = "";
         public NativeSongContext? SongContext { get; init; }
+        /// <summary>rhythm / story。未指定时保留已有宿主传入的房间与剧情标志。</summary>
+        public string? PlayMode { get; init; }
         public string? NativeRoom { get; init; }
         public string? StoryPlayerName { get; init; }
         public ImageSizeReader? ReadImageSize { get; init; }
@@ -96,13 +120,29 @@ public sealed class NativeGimmickProfile
     /// <summary>加载、校验并解析对象定义与资源；不创建 GPU 纹理。</summary>
     public static NativeGimmickProfile Load(Chart chart, LoadOptions options)
     {
-        var result = new NativeGimmickProfile { chart = chart, AssetsRoot = options.AssetsRoot };
+        var result = new NativeGimmickProfile
+        {
+            chart = chart, AssetsRoot = options.AssetsRoot,
+            PlayMode = options.PlayMode == null ? null : NativePlayMode.Normalize(options.PlayMode)
+        };
         if (options.Profile == "core") return result;
+        if (result.PlayMode == NativePlayMode.Rhythm && NativePlayMode.StoryOnly(chart.ObjectName))
+        {
+            result.ModsSuppressed = true;
+            result.HasPlayModeVariant = true;
+            result.ResourceRoom = "scene_gameplay";
+            result.SongContext = (options.SongContext ?? result.SongContext) with { Room = result.ResourceRoom };
+            return result;
+        }
 
         GimmickDefinition definition;
         string definitionRoot;
         try
         {
+            // Base charts have no definition, but cc's song helpers still run.
+            result.SongContext = options.SongContext ?? NativeSongContext.Resolve(options.SongRoot,
+                nativeRoom: options.NativeRoom, unlimited: options.Unlimited);
+            result.ChartCaption = NativeChartCaptions.Resolve(result.SongContext.SongName, options.SongRoot);
             var source = GimmickCatalog.Resolve(chart.ObjectName, options.SongRoot, options.ExplicitDefinitionPath,
                 options.Profile, options.AssetsRoot, options.Unlimited);
             if (source == null) return result;
@@ -116,8 +156,26 @@ public sealed class NativeGimmickProfile
                     "External object definition not found; using the definition embedded in this build. Assets: " + options.AssetsRoot));
             }
             GimmickValidation.Validate(definition);
-            result.SongContext = options.SongContext ?? NativeSongContext.Resolve(options.SongRoot, nativeRoom: options.NativeRoom, unlimited: options.Unlimited);
+            // Context patches may remove the very rules or defaults that distinguish the two modes.
+            result.HasPlayModeVariant = NativePlayMode.HasObjectVariant(definition, result.SongContext);
+            if (result.PlayMode is { } mode)
+                result.SongContext = NativePlayMode.Route(result.SongContext, definition.ObjectName, mode);
             definition = result.SongContext.ApplyDefinition(definition);
+            if (options.StoryPlayerName == null && result.PlayMode != null)
+            {
+                bool previewSave = NativePlayMode.HasSaveDialogue(definition);
+                result.HasPlayModeVariant |= previewSave;
+                if (previewSave || result.PlayMode == NativePlayMode.Story)
+                    result.PreviewStoryContext = new("Player", previewSave && result.PlayMode == NativePlayMode.Story ? 27 : 0);
+            }
+            if (result.PlayMode == NativePlayMode.Rhythm && definition.ObjectName is ("obj_self_gimmick" or "obj_stopmotion_gimmick"))
+            {
+                // obj_note_rendering and the console helpers only use these in the special room.
+                definition.SkinRules.Clear();
+                foreach (string mod in new[] { "stopmotionnoteskin", "sm_bar_show", "sm_bar_progress", "sm_bg_fade_alpha", "sm_bg_enable", "self_gravebg" })
+                    if (definition.ExtraMods.Contains(mod))
+                        definition.SourceNoOps.TryAdd(mod, "Not read outside the story room.");
+            }
             foreach (var behavior in definition.Behaviors)
             {
                 foreach (var (role, name) in behavior.Mods)
@@ -133,7 +191,7 @@ public sealed class NativeGimmickProfile
                 }
             }
             GimmickValidation.Validate(definition);
-            result.ResourceRoom = options.NativeRoom ?? definition.SourceRoom;
+            result.ResourceRoom = result.SongContext.Room ?? options.NativeRoom ?? definition.SourceRoom;
             if (options.Profile == "auto" && definition.ObjectName != chart.ObjectName)
                 throw new InvalidDataException($"Object definition is for {definition.ObjectName}, not {chart.ObjectName}.");
             result.Data = definition;
@@ -166,7 +224,7 @@ public sealed class NativeGimmickProfile
                     foreach (var (name, sprite) in external) spriteDefinitions[name] = sprite;
                 }
                 if (JsonSchemaMembers.TryGet(root, "room", out var room) && room.ValueKind == JsonValueKind.String)
-                    result.ResourceRoom = options.NativeRoom ?? room.GetString();
+                    result.ResourceRoom = result.SongContext.Room ?? options.NativeRoom ?? room.GetString();
                 JsonElement source = root;
                 bool hasParameters = true;
                 foreach (string part in definition.ParameterObjectPath.Split('.', StringSplitOptions.RemoveEmptyEntries))
@@ -370,7 +428,7 @@ public sealed class NativeGimmickProfile
         }
 
         if (definition.Sequence?.Story.Any(cue => cue.FormatPlayerName || cue.Speaker == "DO_ST") == true
-            && string.IsNullOrWhiteSpace(options.StoryPlayerName))
+            && string.IsNullOrWhiteSpace(options.StoryPlayerName ?? result.PreviewStoryContext?.PlayerName))
             result.Fail("story-context", "NativeStoryContext.PlayerName, StoryProgress and SelectedTitle are needed for source-save-dependent dialogue.");
         if (definition.ParticleEmitter is { FidelityNote: { } note } emitter && result.Sprites.ContainsKey(emitter.Sprite))
             result.chart?.Diagnostics.Add(new("native-gimmick/particles", 0, note));

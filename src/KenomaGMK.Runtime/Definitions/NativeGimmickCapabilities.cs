@@ -69,7 +69,7 @@ public static class NativeGimmickCapabilities
         "grid-sides" => ["df_sideline", "df_sideline2", "df_whitebg", "df_grid_alpha", "df_grid_top", "df_grid_bottom",
             "lr_mountain_bg", "lr_slash", "lr_slash_color", "lr_sides_blue", "lr_sides_red",
             "lr_sides_rev_blue", "lr_sides_rev_red", "df_countdown"],
-        "crt-console" => ["stopmotionnoteskin", "sm_bar_show", "sm_bar_progress", "storycheck1", "storycheck2",
+        "crt-console" => ["stopmotionnoteskin", "sm_bar_show", "sm_bar_progress", "sm_cyclecount", "storycheck1", "storycheck2",
             "temporaryshadercreate", "temporaryshaderdestroy", "sm_leftbg_frameset", "sm_rightbg_frameset",
             "sm_pushcommand", "sm_killcommand", "self_satcolor", "self_satalpha", "self_satframe",
             "self_tsukicolor", "self_tsukialpha", "self_tsukiframe", "self_destsg", "self_gravefg"],

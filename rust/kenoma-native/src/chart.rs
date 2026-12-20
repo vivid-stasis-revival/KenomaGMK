@@ -621,7 +621,7 @@ pub(crate) fn parse_vsb_with_layout(bytes: &[u8]) -> Result<(Chart, usize, bool)
                                     let duration = r.f32()?;
                                     let ease = r.byte()?;
                                     let from = r.f32()?;
-                                    let to = r.f32()?;
+                                    let mut to = f32::from_le_bytes(r.bytes()?) as f64;
                                     let id = r.byte()?;
                                     let proxy = r.byte()? as i8;
                                     let name = if id < 128 {
@@ -633,6 +633,13 @@ pub(crate) fn parse_vsb_with_layout(bytes: &[u8]) -> Result<(Chart, usize, bool)
                                     } else {
                                         format!("{}:mod_{id}", c.object_name)
                                     };
+                                    // Match VsbReader.ModTarget: only an immediate global
+                                    // drawuntil reset can use the runner's +infinity sentinel.
+                                    if to == f64::INFINITY && duration == 0.0 && proxy == -1 && name == "drawuntil" {
+                                        to = f32::MAX as f64;
+                                    } else if !to.is_finite() {
+                                        return Err("VSB non-finite f32".into());
+                                    }
                                     let ease = EASES
                                         .split_whitespace()
                                         .nth(ease as usize)
@@ -904,6 +911,32 @@ pub fn parse_vsm(text: &str, c: &mut Chart) -> Result<()> {
         c.diagnostics.push((line, "K/G accepts trailing // comments, but the original read_mods_file does not strip them. Remove trailing comments before using this file in the game.".into()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod draw_until_tests {
+    use super::*;
+
+    #[test]
+    fn only_global_instant_drawuntil_accepts_positive_infinity() {
+        let record = |id: u8, duration: f32, target: f32, proxy: u8| {
+            let mut vsb = b"VSC\x01\x00\xe0\xe2\xe9".to_vec();
+            vsb.extend_from_slice(&914.5f32.to_le_bytes());
+            vsb.extend_from_slice(&duration.to_le_bytes());
+            vsb.push(1);
+            vsb.extend_from_slice(&0f32.to_le_bytes());
+            vsb.extend_from_slice(&target.to_le_bytes());
+            vsb.extend_from_slice(&[id, proxy, 0xe3, 0xe1, 0xff]);
+            parse_vsb(&vsb)
+        };
+        let inf = f32::INFINITY;
+        assert_eq!(record(73, 0., inf, 255).unwrap().mods[0].to, f32::MAX as f64);
+        assert!(record(72, 0., inf, 255).is_err());
+        assert!(record(73, 1., inf, 255).is_err());
+        assert!(record(73, 0., inf, 0).is_err());
+        assert!(record(73, 0., -inf, 255).is_err());
+        assert!(record(73, 0., f32::NAN, 255).is_err());
+    }
 }
 
 #[cfg(test)]
