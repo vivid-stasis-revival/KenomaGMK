@@ -8,6 +8,26 @@ namespace KenomaGMK.Runtime.Timeline;
 /// </summary>
 public static class CustomScope
 {
+    public const int Legacy200Skin = 4;
+
+    /// <summary>CGM 注册的皮肤编号，与宿主磁盘皮肤表的条目数无关。</summary>
+    public static string SkinName(int id) => id switch
+    {
+        1 => "stopmotion", 2 => "extendnova", 3 => "stargazers", Legacy200Skin => "legacy200", _ => "normal"
+    };
+
+    public static bool IsPresentationCallback(string name) => name is "uimode" or "bgparticles200" or "changeskin";
+
+    // These callbacks receive the raw endpoints. ORIGINAL_FROM in val2 selects val1,
+    // not the previous track value. Invalid skin indices leave the previous skin in place.
+    internal static double? PresentationValue(string name, double from, double to)
+    {
+        double value = to == 573613 ? from : to;
+        if (name != "changeskin") return value >= .5 ? 1 : 0;
+        double skin = Math.Round(value, MidpointRounding.ToEven);
+        return skin is >= 0 and <= Legacy200Skin ? skin : null;
+    }
+
     /// <summary>判断名称是否属于已知侧边实例回调。</summary>
     /// <param name="name">候选回调名。</param>
     /// <returns>对应的实例种类；未知回调返回 null。</returns>

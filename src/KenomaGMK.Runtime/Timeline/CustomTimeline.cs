@@ -70,6 +70,9 @@ public sealed class CustomTimeline
     }
 
     public int CustomResolutionAt(double time,int normalWidth) => TimelineCompiler.ResolutionAt(Resolutions,time,End,normalWidth);
+    public bool LegacyUiAt(double time) => Get("uimode", time) >= .5;
+    public bool LegacyParticlesAt(double time) => Get("bgparticles200", time) >= .5;
+    public int CustomSkinAt(double time) => CustomSkinChangeEnabled ? (int)Get("changeskin", time) : 0;
 
     /// <summary>交换输入 RGB 与 GameMaker BGR 的红蓝分量。</summary>
     public static uint SwapColor(double value)

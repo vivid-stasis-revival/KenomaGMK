@@ -22,6 +22,9 @@ public sealed class MpfSchedule
     readonly Func<string, double, double> ease;
     readonly Action<string, int, double, double?> write;
     readonly Action<MpfCallback>? callback;
+    // Offline playback exposes only callbacks whose effects it can reconstruct.
+    // Reject unsupported names while the registering script is still identifiable.
+    internal Predicate<string>? AcceptCallback { get; init; }
     int nextOrder;
 
     /// <summary>write 接收名称、代理、值和 tween 注册秒数（直接写入传 null）。limitTotal 在整个采样周期限制十万项，否则仅限制未完成项。epsilon 是秒队列的浮点边界容差。</summary>
@@ -88,6 +91,7 @@ public sealed class MpfSchedule
         if (!double.IsFinite(start) || !double.IsFinite(duration) || !double.IsFinite(from) || !double.IsFinite(to))
             throw new InvalidDataException("Non-finite MPF schedule value.");
         if (callback == null) throw new NotSupportedException("MPF callback receiver is unavailable.");
+        if (AcceptCallback?.Invoke(name) == false) throw new NotSupportedException("MPF callback unavailable: " + name);
         int order = Register();
         seconds.Enqueue(new(Kind.Callback, name, -1, start, duration, from, to, "", 0, order), (start, order));
     }

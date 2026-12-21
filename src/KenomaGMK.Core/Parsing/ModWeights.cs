@@ -91,6 +91,9 @@ public static class ModWeights
     public static readonly IReadOnlyDictionary<string, double> External = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
     {
         ["custom_episode"] = 0,
+        ["uimode"] = 0,
+        ["bgparticles200"] = 0,
+        ["changeskin"] = 0,
         ["reset_scrollspeed"] = 0,
         ["lr_slash"] = 0,
         ["lr_slash_color"] = 0,

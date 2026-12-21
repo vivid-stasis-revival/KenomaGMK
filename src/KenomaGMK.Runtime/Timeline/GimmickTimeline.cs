@@ -125,6 +125,7 @@ public sealed partial class GimmickTimeline
             {
                 Chart = c,
                 Bpm = Bpm,
+                CustomSkinChangeEnabled = CustomSkinChangeEnabled,
                 TimelineEnd = End,
                 NoteValue = new ScoreState(c, Bpm).NoteValue,
                 Sources = mpfSources,
@@ -184,6 +185,7 @@ public sealed partial class GimmickTimeline
             c.Diagnostics.Add(new("renderer", 0, "Background particle glow requires the original glow layer settings; the missing layer is not rendered."));
         if (Native?.Data?.ParticleEmitter is { } emitter && Native.Sprites.ContainsKey(emitter.Sprite))
             BuildObjectParticles(Math.Min(End, 3600), emitter);
+        BuildLegacyUiTransitions();
         NativeTracks = options.NativeTrackFactory != null
             ? options.NativeTrackFactory(this)
             : NativeTrackRuntime.TryCreate(Tracks, Initial, options.NativeMode, options.NativeDiagnostic);
@@ -262,6 +264,16 @@ public sealed partial class GimmickTimeline
 
     public double Initial(string name, int proxy) =>
         ModDefaults.Initial(name, proxy, Scroll, IsCustomGimmick, Native?.Data?.Defaults);
+
+    /// <summary>旧版 HUD、轨道与命中反馈，不切换音符或背景粒子。</summary>
+    public bool LegacyUiAt(double time) => IsCustomGimmick && Get("uimode", time) >= .5;
+
+    /// <summary>旧版背景粒子独立于 HUD 和音符皮肤。</summary>
+    public bool LegacyParticlesAt(double time) => IsCustomGimmick && Get("bgparticles200", time) >= .5;
+
+    /// <summary>CGM 的实际皮肤由回调写入；MPF 直接修改同名变量不替换精灵表。</summary>
+    public int CustomSkinAt(double time) => !CustomSkinChangeEnabled ? 0 :
+        mpfScripts?.SkinAt(time) ?? (int)NativeRawValue("changeskin", time);
 
     string ResolveNativeMod(string name)
     {

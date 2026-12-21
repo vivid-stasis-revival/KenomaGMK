@@ -8,6 +8,18 @@ static void Check(bool condition, string label)
 var dir = Directory.CreateTempSubdirectory();
 try
 {
+    var legacySkin = Legacy200SkinLayout.Default;
+    NoteSkinFrame Legacy(int type, int lane) => legacySkin.Frames[legacySkin.FrameIndex(type, lane)];
+    Check(legacySkin.Frames.Count == 13 && Legacy(0, 0) == Legacy(2, 1) &&
+        Legacy(0, 2) is { SourceFrame: 1, LocalX: -11, LocalY: -3 } &&
+        Legacy(6, 3).File == "sp_lg_chip_mine_1.png" &&
+        Legacy(1, 1) is { Width: 107, LocalX: -53 } && Legacy(8, 2).SourceSprite == "sp_lg_bumper_timing" &&
+        Legacy(7, 0) is { Width: 45, LocalX: -22 } && legacySkin.FrameIndex(8, 3) == -1 &&
+        legacySkin.FrameIndex(0, -1) == -1 && legacySkin.FrameIndex(3, 0) == -1, "Legacy200 帧、原点与轨道映射");
+    foreach (var frame in legacySkin.Frames) File.WriteAllBytes(Path.Combine(dir.FullName, frame.File), [0]);
+    var legacyDisk = new Legacy200SkinLayout(dir.FullName);
+    Check(legacyDisk.Frames.All(f => Path.IsPathRooted(f.File) && File.Exists(f.File)), "Legacy200 可选磁盘路径");
+
     string path = Path.Combine(dir.FullName, "a.vsc");
     File.WriteAllText(path, "1000,0,3\n0,2,2,500,fx:undefined\n1000,0,2\n0,2,1,-2\n0,2,1,bad\n2000,3,0,t:4|b:240");
     var chart = VscReader.Load(path);

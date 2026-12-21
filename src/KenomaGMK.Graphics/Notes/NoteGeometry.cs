@@ -55,4 +55,22 @@ public readonly struct HoldGeometry
         relativeHeight = height / length;
         return true;
     }
+
+    /// <summary>CGM legacy200：替换 24×1 的条身，先按原有端帽计算长度，再扩展并裁剪。
+    /// 左侧在 Allison 叠加时向现代几何和配色过渡；右侧始终使用粉色。端帽不随本体扩展移动。</summary>
+    public bool ClipLegacy200Body(float minY, float maxY, bool right, double overlay,
+        out float top, out float height, out Color edge, out Color fill)
+    {
+        double mix = right || !double.IsFinite(overlay) ? 0 : Math.Clamp(overlay, 0, 1);
+        float legacy = (float)(1 - mix);
+        float start = BodyTop - 6 * legacy;
+        // 对超长条直接从下端帽推回边界，避免 start + BodyLength 抵消造成抖动。
+        float end = Math.Max(BodyTop, BodyBottom) + (Pressed ? 0 : 7) * legacy;
+        top = Math.Max(minY, start);
+        height = Math.Min(maxY, end) - top;
+        float channel(int a, int b) => (float)Math.Truncate(a + (b - a) * mix) / 255;
+        edge = right ? Color.Hex(0xffb4f5) : new(channel(180, 206), channel(237, 255), channel(255, 233));
+        fill = right ? Color.Hex(0xff8cef) : new(channel(140, 180), channel(228, 255), channel(255, 220));
+        return height > 0;
+    }
 }

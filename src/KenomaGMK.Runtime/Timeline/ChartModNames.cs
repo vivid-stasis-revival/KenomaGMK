@@ -22,8 +22,9 @@ public static class ChartModNames
         // Custom Episodes 模组注册的全局 mod：到点在谱面上浮出一段对白（story.json），
         // 不影响判定也不改任何演出参数。value1/value2 用不到，作者写 _ 即可。
         Supported.Add("custom_episode");
-        // obj_custom_gimmick 的 InitSkinChange 用 addExtraMod 注册的，默认 0（正常皮肤），
-        // 取值 0-3 是 lane_sprites 那两张表的下标，越界由 NoteSkinProfile 折回 0。
+        // CGM legacy200: three independent callbacks, only changeskin is config-gated.
+        Supported.Add("uimode");
+        Supported.Add("bgparticles200");
         Supported.Add("changeskin");
         // freeze 是全局 mod，带 start/end 回调，把音符滚动用的时钟钉在事件起点上；默认 0 = 不冻结
         // （gml_Object_cc_Create_0.gml:153）。展开成闭锁轨道的逻辑在 Timeline 构造函数里。

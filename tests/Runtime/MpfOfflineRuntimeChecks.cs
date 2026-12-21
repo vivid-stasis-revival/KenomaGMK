@@ -1,5 +1,6 @@
 using KenomaGMK.Core;
 using KenomaGMK.Runtime.Mpf;
+using KenomaGMK.Runtime.Timeline;
 
 /// <summary>验证 KenomaGMK.Runtime.Mpf 的公共函数注册表、IMpfSessionHost 统一分派、离线游戏状态、原生优先级及项目文件发现。</summary>
 internal static class MpfOfflineRuntimeChecks
@@ -100,6 +101,38 @@ internal static class MpfOfflineRuntimeChecks
             var forked = runtime.Fork(static (_, _, _) => double.NegativeInfinity, static (_, _, _) => double.NegativeInfinity);
             Check(forked.TryValue("cover1", 3.6, -1, out double fv) && Math.Abs(fv - 0.302) < 1e-6,
                 "Fork shares immutable write history with independent native precedence lookup");
+
+            File.WriteAllText(Path.Combine(cmpf, "GLOBAL.presentation.vsmpf"), """
+                ::Init::
+                set_mod_val("uimode", 1);
+                set_mod_val("bgparticles200", 0.49);
+                set_mod_val("changeskin", 4);
+                call_callback_mod_at("changeskin", 1, 10, 0, 4);
+                call_callback_mod_at("bgparticles200", 2, 5, 1, 573613);
+                ::Main::
+                ::Finish::
+                call_callback_mod("changeskin", 0, 0, 0);
+                call_callback_mod("bgparticles200", 0, 0, 0);
+                """);
+            var custom = new Chart { ObjectName = "obj_custom_gimmick" };
+            custom.PerFrame.Add(new(0, 4, "presentation"));
+            custom.Mods.Add(new(1.005, 0, "linear", 0, 0, "uimode", -1, 0));
+            custom.Mods.Add(new(3, 0, "linear", 0, 2, "changeskin", -1, 1));
+            var presentation = new GimmickTimeline(custom, new()
+            {
+                BaseBpm = 60, Config = (name, fallback) => name == "ENABLE_SKIN_CHANGE" || fallback,
+                MpfSources = MpfSourceCatalog.FindFiles(root, "ENCORE")
+            });
+            Check(!custom.Diagnostics.Any(d => d.Error) && presentation.LegacyUiAt(.5) &&
+                !presentation.LegacyParticlesAt(.5) && presentation.CustomSkinAt(.5) == 0,
+                "Direct MPF writes change HUD and particle variables but do not replace lane sprites");
+            Check(presentation.CustomSkinAt(1) == 4 && !presentation.LegacyUiAt(1.005)
+                && presentation.LegacyParticlesAt(2), "Legacy callback schedule and VSM override");
+            Check(presentation.CustomSkinAt(3) == 2 && presentation.CustomSkinAt(4) == 0 &&
+                !presentation.LegacyParticlesAt(4), "Later skin selection and MPF finish");
+            var copy = presentation.ForkForRender(custom.CopyForSession(), null);
+            Check(copy.LegacyUiAt(.5) && copy.CustomSkinAt(2) == 4 && copy.LegacyParticlesAt(2),
+                "Presentation callbacks survive fork and reverse seek");
         }
         finally
         {

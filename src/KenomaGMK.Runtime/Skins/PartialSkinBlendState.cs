@@ -38,8 +38,12 @@ public class PartialSkinBlendState
     /// <param name="changes">按时间升序排列的换肤事件（秒）。</param>
     /// <param name="overlay">按秒读取 chorus_greenleft_overlay 的值。</param>
     public PartialSkinBlendState(double end, bool custom, IEnumerable<double> changes, Func<double,double> overlay)
+        : this(end, custom, changes, overlay, null) { }
+
+    PartialSkinBlendState(double end, bool custom, IEnumerable<double> changes, Func<double,double> overlay,
+        Func<double, int>? skinAt)
     {
-        int cachedAlpha = 0;
+        int cachedAlpha = 0, lastSkin = 0;
         State current = states[0];
         using var events = changes.GetEnumerator();
         bool hasChange = events.MoveNext();
@@ -48,16 +52,19 @@ public class PartialSkinBlendState
             double time = tick / 60.0, value = overlay(time);
             if (custom)
             {
-                // 即使皮肤 ID 未变，changeskin 仍替换所有轨道精灵表；仅当量化标志变化时才重新应用叠加层。
+                // CGM invalidates its bake when the underlying sprite set changes,
+                // even if the same quantized amount is still active.
                 while (hasChange && events.Current <= time)
                 {
                     hasChange = events.MoveNext();
-                    if (current.Active) states.Add(current = new(time, 0, false, false));
+                    cachedAlpha = -1;
                 }
+                int skin = skinAt?.Invoke(time) ?? 0;
                 value = double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
                 int mark = (int)Math.Round(value * 255, MidpointRounding.ToEven);
-                if (mark != cachedAlpha)
+                if (mark != cachedAlpha || skin != lastSkin)
                 {
+                    lastSkin = skin;
                     cachedAlpha = mark;
                     states.Add(current = new(time, value, mark > 0, mark >= 255));
                 }
@@ -73,10 +80,9 @@ public class PartialSkinBlendState
     static readonly ConditionalWeakTable<GimmickTimeline, PartialSkinBlendState> TimelineCache = new();
 
     public PartialSkinBlendState(GimmickTimeline timeline)
-        : this(timeline.End, timeline.IsCustomGimmick,
-            timeline.CustomSkinChangeEnabled && timeline.Tracks.TryGetValue(("changeskin", -1), out var changes)
-                ? changes.Select(static s => s.Time) : [],
-            time => timeline.Get("chorus_greenleft_overlay", time)) { }
+        : this(timeline.End, timeline.IsCustomGimmick, [],
+            time => timeline.Get("chorus_greenleft_overlay", time),
+            timeline.CustomSkinChangeEnabled ? timeline.CustomSkinAt : null) { }
 
     public static State At(GimmickTimeline timeline, double time) =>
         TimelineCache.GetValue(timeline, static key => new(key)).Sample(time);

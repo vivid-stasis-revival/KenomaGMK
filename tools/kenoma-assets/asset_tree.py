@@ -8,6 +8,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def legacy200_frames():
+    """Optional CGM extension, separate from the four stock note skins."""
+    counts = dict(asset_frame=2, asset_receptors=5, bumper=3, bumper_mine=3, bumper_timing=3,
+                  chip=2, chip_mine=2, combofont=95, coursescore_overlay=1, diamonddust=4,
+                  frame_lower=1, frame_upper=1, holdFill=3, holdbody=2, noteparticle=5,
+                  notetypes=8, playfield_frame=1, press=2, receptors=1)
+    for group, count in counts.items():
+        for frame in range(count):
+            yield f'sp_lg_{group}_{frame}.png'
+
+
 def references(value, extensions):
     if isinstance(value, dict):
         value = value.values()
@@ -52,6 +63,9 @@ def collect(root):
                  'underwater_noise_sprite', 'zoom_blur_noise'):
         add(root / 'GameFX' / f'_filter_{name}.png')
     add(root / 'GameFX/sp_noise2.png')
+    if (root / 'Legacy200/sp_lg_asset_frame_0.png').is_file():
+        for frame in legacy200_frames():
+            add(root / 'Legacy200' / frame)
     rooms = list((root / 'RoomFX').glob('scene_gameplay*.fx.json'))
     # Some native variants have a suffix after _gimmick, notably Credits Encore.
     objects = list((root / 'Gimmicks').glob('obj_*/manifest.json'))

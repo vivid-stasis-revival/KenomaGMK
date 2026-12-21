@@ -116,6 +116,15 @@ internal static class TimelineCompiler
                 continue;
             }
 
+            if (customObject && CustomScope.IsPresentationCallback(e.Name))
+            {
+                // Like the source callbacks, write the global controller once at start.
+                if (CustomScope.PresentationValue(e.Name, e.From, e.To) is { } value)
+                    Constant(e.Name, value, i, e, start);
+                currentEnd = Math.Max(currentEnd, start);
+                continue;
+            }
+
             if (customObject && e.Name is "set_resolution" or "sc_firework_color" or "sc_firework")
             {
                 switch (e.Name)

@@ -1,4 +1,5 @@
 using KenomaGMK.Core;
+using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Mpf;
 
@@ -11,6 +12,7 @@ public sealed class MpfOfflineTimeline
     {
         public required Chart Chart { get; init; }
         public required IBeatClock Bpm { get; init; }
+        public bool CustomSkinChangeEnabled { get; init; }
         public required double TimelineEnd { get; init; }
         public required double NoteValue { get; init; }
         public required MpfSourceCatalog.Result Sources { get; init; }
@@ -112,6 +114,7 @@ public sealed class MpfOfflineTimeline
     readonly Environment env;
     readonly Dictionary<string, ScriptEntry> scripts;
     readonly Dictionary<(string Name, int Proxy), List<Write>> writes;
+    readonly List<(double Time, int Skin)> skinCallbacks;
     readonly Func<string, int, double, double> nativeWriteTime;
     readonly Func<string, int, double, double> nativeStartTime;
     readonly MpfSchedule schedule;
@@ -123,15 +126,22 @@ public sealed class MpfOfflineTimeline
     public double End { get; private set; }
     public bool HasProxyWrites => writes.Keys.Any(static key => key.Proxy >= 0);
     public bool Supports(string name) => scripts.ContainsKey(name);
+    internal IEnumerable<double> WriteTimes(string name) =>
+        writes.TryGetValue((name, -1), out var track) ? track.Select(static write => write.Time) : [];
 
     MpfOfflineTimeline(Environment env)
     {
         this.env = env;
         scripts = new Dictionary<string, ScriptEntry>(StringComparer.Ordinal);
         writes = [];
+        skinCallbacks = [];
         nativeWriteTime = env.NativeTrackWriteTime;
         nativeStartTime = env.NativeTrackStartTime;
-        schedule = new(MpfWriteOrder.Registration, 1e-8, true, Easings.Eval, WriteMod);
+        schedule = new(MpfWriteOrder.Registration, 1e-8, true, Easings.Eval, WriteMod, ApplyPresentation)
+        {
+            AcceptCallback = name => env.Chart.ObjectName == "obj_custom_gimmick" &&
+                CustomScope.IsPresentationCallback(name) && (name != "changeskin" || env.CustomSkinChangeEnabled)
+        };
         adapter = new(this);
     }
 
@@ -140,6 +150,7 @@ public sealed class MpfOfflineTimeline
         env = source.env;
         scripts = source.scripts;
         writes = source.writes;
+        skinCallbacks = source.skinCallbacks;
         nativeWriteTime = writeTime;
         nativeStartTime = startTime;
         schedule = source.schedule;
@@ -187,6 +198,24 @@ public sealed class MpfOfflineTimeline
         else track.Add(new(currentTime, value, tweenRegistered));
     }
 
+    void ApplyPresentation(MpfCallback callback)
+    {
+        if (CustomScope.PresentationValue(callback.Name, callback.From, callback.To) is not { } value) return;
+        if (callback.Name == "changeskin")
+        {
+            // The skin callback replaces lane_sprites; it does not write mod_changeskin.
+            skinCallbacks.Add((currentTime, (int)value));
+        }
+        else WriteMod(callback.Name, -1, value, currentTime);
+    }
+
+    internal int? SkinAt(double time)
+    {
+        int index = SortedSearch.UpperBound(skinCallbacks, time, static x => x.Time) - 1;
+        if (index < 0 || skinCallbacks[index].Time < nativeStartTime("changeskin", -1, time)) return null;
+        return skinCallbacks[index].Skin;
+    }
+
     void ExtendEnd(double time)
     {
         if (!double.IsFinite(time) || time > 3600)
@@ -215,7 +244,9 @@ public sealed class MpfOfflineTimeline
         int i = SortedSearch.UpperBound(list, time, static write => write.Time) - 1;
         if (i < 0) return false;
         Write selected = list[i];
-        double tick = Math.Floor(time * 60 + 1e-8) / 60;
+        // Discrete chart callbacks are visible at the exact event time, even between MPF ticks.
+        double tick = env.Chart.ObjectName == "obj_custom_gimmick" && name is "uimode" or "bgparticles200"
+            ? time : Math.Floor(time * 60 + 1e-8) / 60;
         double nativeWrite = nativeWriteTime(name, proxy, tick);
         if (nativeWrite >= selected.Time - 1e-9)
         {
