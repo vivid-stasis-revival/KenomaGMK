@@ -16,7 +16,7 @@ public sealed record NativeSongContext(int? SongId, string Source)
     public string? Room { get; init; }
     public Dictionary<string, JsonElement> Variables { get; init; } = [];
 
-    /// <summary>按显式 song_id 优先、其次 song_root 下 info.json/song.json 的顺序解析上下文。</summary>
+    /// <summary>优先使用工程或主曲元数据的 song_id。缺失时按 chart_id 查曲库，不使用难度显示名或 enc_data。</summary>
     public static NativeSongContext Resolve(string? songRoot, string? songName = null, int? explicitSongId = null,
         string? nativeRoom = null, bool obscureInfo = false, bool disablePause = false, bool plauditeTrueEnding = false,
         bool inBetweenspace = false, Dictionary<string, JsonElement>? variables = null, string? chartOrGimmickPath = null,
@@ -42,22 +42,39 @@ public sealed record NativeSongContext(int? SongId, string Source)
             if (idValue < 0) throw new InvalidDataException("NativeSongId must be nonnegative.");
             return Make(idValue, "explicit.NativeSongId");
         }
-        if (songRoot != null && SongResources.Existing(songRoot, "info.json", "song.json") is { } file)
+        if (string.IsNullOrWhiteSpace(songRoot)) return Make(null, "unspecified");
+        string? chartId = null;
+        if (SongResources.Existing(songRoot, "info.json", "song.json") is { } file)
         {
             try
             {
                 using var document = JsonDocument.Parse(ResourcePaths.ReadText(file, ResourceLimits.ManifestBytes, unlimited));
                 if (ReadSongId(document.RootElement) is { } parsedId) return Make(parsedId, file + "#song_id");
+                if (document.RootElement.TryGetProperty("chart_id", out var key) && key.ValueKind == JsonValueKind.String)
+                    chartId = key.GetString();
             }
             catch (Exception ex) when (ResourcePaths.IsResourceError(ex))
             {
                 return Make(null, "unavailable:" + file);
             }
         }
+        else
+        {
+            var folder = new DirectoryInfo(songRoot);
+            if (folder.Parent?.Name.Equals("Charts", StringComparison.OrdinalIgnoreCase) == true ||
+                string.Equals(Path.GetExtension(chartOrGimmickPath), ".vsb", StringComparison.OrdinalIgnoreCase))
+                chartId = folder.Name;
+        }
+        if (!string.IsNullOrWhiteSpace(chartId) &&
+            NativeSongIndex.Lookup(songRoot, chartId, unlimited) is { } match)
+        {
+            name ??= match.Name;
+            return Make(match.Id, match.Source);
+        }
         return Make(null, "unspecified");
     }
 
-    static int? ReadSongId(JsonElement item) => item.ValueKind == JsonValueKind.Object
+    internal static int? ReadSongId(JsonElement item) => item.ValueKind == JsonValueKind.Object
         && item.TryGetProperty("song_id", out var value)
         && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int id) && id >= 0 ? id : null;
 

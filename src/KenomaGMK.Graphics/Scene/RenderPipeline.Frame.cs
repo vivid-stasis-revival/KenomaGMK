@@ -114,6 +114,10 @@ public static partial class RenderPipeline
         if(frame.EarlyProxy)steps[i++]=new(FramePass.EarlyProxy);
         if(frame.WorldForeground)steps[i++]=new(FramePass.WorldForeground);
         if(frame.RoomFilters)steps[i++]=new(FramePass.RoomFilters);
+        // With only room effects, the foreground above those effects is still
+        // regular Draw (e.g. o_lastwish_cover at -1700), not a GUI overlay.
+        bool roomCover = frame.AfterEffects && !frame.ObjectShader && !frame.Quantize;
+        if(roomCover)steps[i++]=new(FramePass.AfterEffects);
         // 6222 Draw_73: the application surface includes feedback before Draw_74
         // or any GUI Begin shader/proxy takes a snapshot.
         if(frame.HudBeforePost)steps[i++]=new(FramePass.DrawEndFeedback);
@@ -123,7 +127,7 @@ public static partial class RenderPipeline
         if(fork)steps[i++]=new(FramePass.SaveProxySource);
         if(frame.ObjectShader&&!latePost)steps[i++]=new(FramePass.ObjectShader,Grid:frame.Quantize&&!fork?WriteGrid.OutputScratch:WriteGrid.Output);
         if(frame.Quantize&&!fork&&!latePost)steps[i++]=new(FramePass.Quantize);
-        if(frame.AfterEffects)steps[i++]=new(FramePass.AfterEffects);
+        if(frame.AfterEffects&&!roomCover)steps[i++]=new(FramePass.AfterEffects);
         if(frame.Composite&&frame.CompositeApplication)steps[i++]=new(FramePass.SaveApplication);
         if(frame.LateProxy)steps[i++]=new(FramePass.LateProxy,fork?FrameImage.ProxySnapshot:FrameImage.Current);
         if(frame.ObjectShader&&latePost)steps[i++]=new(FramePass.ObjectShader);

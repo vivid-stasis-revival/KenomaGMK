@@ -55,6 +55,10 @@ public sealed class GimmickDefinition
     public Dictionary<string, GimmickSignalDefinition> Signals { get; set; } = [];
     public Dictionary<string, GimmickFunctionProgram> FunctionPrograms { get; set; } = [];
     public List<GimmickSkinRule> SkinRules { get; set; } = [];
+    internal bool HasSkinRuleField { get; set; }
+    // Runtime provenance, not a manifest option. Both timeline compilers use this decision.
+    internal bool UsesNativeModTiming { get; set; }
+    internal GimmickSkinRule[]? RuntimeSkinRules { get; set; }
     public GimmickLifecycleDefinition? CompositeLifecycle { get; set; }
     public List<GimmickContextRule> ContextRules { get; set; } = [];
     public double? PlayfieldLayerDepth { get; set; }

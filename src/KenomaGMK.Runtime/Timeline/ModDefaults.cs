@@ -92,7 +92,8 @@ public static class ModDefaults
         foreach (string key in ModCatalog.GlobalNames) global[key] = 0;
         global["scrollspeed"] = scrollSpeed;
         global["velocity"] = global["notealp"] = global["uialpha"] = global["fx_contrast"] = global["pburstspeed"] = 1;
-        global["scorealph"] = global["holdoverlayalpha"] = global["bgalph"] = 1;
+        // o_noteoverlay.Draw uses full opacity until a chart supplies this control.
+        global["scorealph"] = global["holdoverlayalpha"] = global["noteoverlayalp"] = global["bgalph"] = 1;
         global["rainbow"] = -1;
         global["hide_combo"] = 0;
         global["boost_time"] = 300;

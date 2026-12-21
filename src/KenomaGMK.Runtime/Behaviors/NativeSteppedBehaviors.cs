@@ -4,6 +4,7 @@ using KenomaGMK.Graphics;
 using KenomaGMK.Graphics.Scene;
 using KenomaGMK.Runtime.Definitions;
 using KenomaGMK.Runtime.Particles;
+using KenomaGMK.Runtime.Profiles;
 using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Behaviors;
@@ -50,9 +51,10 @@ public sealed class NativeSteppedBehaviors
     double endingParticleTime = double.PositiveInfinity;
 
     public NativeCheckerFrame? CheckerFrame(GimmickDefinition? definition, GimmickSteppedEngine engine) =>
-        definition?.HasBehavior("checker-tint") == true
+        definition != null && (definition.Checkerboard || definition.HasBehavior("checker-tint"))
             ? new("sp_angelstar_checker", angelCheckerGeneration, (float)engine.Value("angelstar_checker_alpha"),
-                Color.HsvToBgr(engine.Value("curcolor") / 255.0), definition.CheckerMode ?? 0)
+                Color.HsvToBgr(definition.HasBehavior("checker-tint") ? engine.Value("curcolor") / 255.0 : 0),
+                Checkerboard.NativeMode(definition))
             : null;
 
     public void Reset(GimmickSteppedEngine engine)
@@ -67,7 +69,7 @@ public sealed class NativeSteppedBehaviors
         eventKeys.Clear();
         controlWrites.Clear();
         consoleCommands.Clear();
-        sideRandom = 27171;
+        sideRandom = SideStarFieldState.InitialSeed;
         maskRandom = MaskedStarFieldState.InitialSeed;
         particleSeed = 9127;
         starTimer = sideTimer = checkerOffset = 0;
@@ -93,29 +95,25 @@ public sealed class NativeSteppedBehaviors
         MaskedStarFieldState.FillChecker(checkerPixels,engine.Value("lasthours_checker_chance"),ref maskRandom);
     }
 
-    void SpawnSideStar(GimmickSteppedEngine engine, double seconds, int side, bool automatic, List<string> warnings)
+    void SpawnSideStar(GimmickSteppedEngine engine, double seconds, int? side, List<string> warnings)
     {
         if (particles.Count >= 100000)
         {
             if (!warnings.Contains("particle-budget")) warnings.Add("particle-budget");
             return;
         }
-        int Integer(int low, int high) => low + Math.Min(high - low, (int)(HashUnit(ref sideRandom) * (high - low + 1)));
-        double x = Integer(0, 110) + 210 * side, y = automatic ? Integer(-100, 80) : Integer(-10, 90);
-        int frame = Integer(0, 3);
-        double low = engine.Value("starspd_low"), high = engine.Value("starspd_high");
-        double speed = low + (high - low) * HashUnit(ref sideRandom);
+        var birth = SideStarFieldState.NextStar(ref sideRandom, side, engine.Value("starspd_low"), engine.Value("starspd_high"));
         particles.Add(new()
         {
             Kind = "side-star",
             Birth = seconds,
-            X = x,
-            Y = y,
-            Side = side,
-            Automatic = automatic,
-            Hue = ((x * .6 + 180 - 62 * (automatic ? 0 : side)) * .7) / 255,
-            Speed = speed,
-            Frame = frame
+            X = birth.X,
+            Y = birth.Y,
+            Side = birth.Side,
+            Automatic = !side.HasValue,
+            Hue = birth.Hue,
+            Speed = birth.Speed,
+            Frame = birth.Frame
         });
     }
 
@@ -166,15 +164,16 @@ public sealed class NativeSteppedBehaviors
                 case "starspawn" when definition.HasBehavior("side-starfield"):
                     for (int i = 0; i < Math.Min(4096, Math.Round(Math.Max(0, e.Value))); i++)
                     {
-                        SpawnSideStar(engine, birth, 0, false, warnings);
-                        SpawnSideStar(engine, birth, 1, false, warnings);
+                        SpawnSideStar(engine, birth, 0, warnings);
+                        SpawnSideStar(engine, birth, 1, warnings);
                     }
                     break;
                 case "sides" when definition.HasBehavior("side-starfield"):
-                    foreach (var p in particles.Where(static p => p.Kind == "side-star"))
+                    for (int strip = 0; strip < 2; strip++)
                     {
-                        p.X = Math.Floor(HashUnit(ref sideRandom) * 111) + 210 * p.Side;
-                        p.Y = Math.Floor(HashUnit(ref sideRandom) * 181);
+                        foreach (var p in particles)
+                            if (p.Kind == "side-star" && p.Side == strip)
+                                (p.X, p.Y) = SideStarFieldState.Relocate(ref sideRandom, strip);
                     }
                     break;
                 case "sg_endblip": endBlipBirth = birth; break;
@@ -282,7 +281,7 @@ public sealed class NativeSteppedBehaviors
         }
         if (definition.HasBehavior("masked-starfield") && engine.WasControlWritten("lasthours_checker_set", timeMs) && engine.Value("lasthours_checker_set") > 0)
         { RefreshChecker(engine); engine.Set("lasthours_checker_set", 0); }
-        if (definition.HasBehavior("checker-tint") && timeMs > 0 && engine.WasControlWritten("angelstar_checker_set", timeMs) && engine.Value("angelstar_checker_set") > 0)
+        if ((definition.Checkerboard || definition.HasBehavior("checker-tint")) && timeMs > 0 && engine.WasControlWritten("angelstar_checker_set", timeMs) && engine.Value("angelstar_checker_set") > 0)
         { angelCheckerGeneration++; engine.Set("angelstar_checker_set", 0); }
 
         checkerOffset -= dt * 60 * engine.Value("sg_bg_speed");
@@ -323,7 +322,9 @@ public sealed class NativeSteppedBehaviors
                     break;
             }
             if (p.Age >= p.Life || p.Kind == "inverse-dust" && ParticleMotion.InInverseMask(p.X)
-                || p.Y >= 185 && p.Kind.Contains("star") || p.Kind == "plaudite-dust" && ParticleMotion.OutsideField(p.X, p.Y))
+                || p.Kind == "side-star" && SideStarFieldState.OutsideStrip(p.Y)
+                || p.Y >= 185 && (p.Kind is "lane-star" or "mask-star")
+                || p.Kind == "plaudite-dust" && ParticleMotion.OutsideField(p.X, p.Y))
                 particles.RemoveAt(i);
         }
 
@@ -335,7 +336,7 @@ public sealed class NativeSteppedBehaviors
                 int guard = 0;
                 while (sideTimer <= 0 && guard++ < 100)
                 {
-                    SpawnSideStar(engine, seconds, (int)(HashUnit(ref sideRandom) * 2), true, warnings);
+                    SpawnSideStar(engine, seconds, null, warnings);
                     sideTimer += Math.Max(.4, engine.Value("sg_starspawner"));
                 }
             }

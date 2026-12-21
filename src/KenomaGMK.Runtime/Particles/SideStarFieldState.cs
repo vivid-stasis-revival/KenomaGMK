@@ -24,6 +24,35 @@ public sealed class SideStarFieldState
 
     public sealed record Pose(double X, double Y, double Angle, double Alpha, double Hue, int Frame, bool FromSpawner);
 
+    internal const uint InitialSeed = 27171;
+    static int Integer(ref uint seed, int min, int max) =>
+        min + Math.Min(max - min, (int)((double)ParticleMotion.Hash(seed++) * (max - min + 1)));
+
+    static int SideX(ref uint seed, int side) => Integer(ref seed, 0, 109) + 211 * side;
+
+    // 6222: starspawn rolls X before speed; the automatic spawner rolls speed, then side and X.
+    internal static (int Side, int X, int Y, int Frame, double Speed, double Hue) NextStar(
+        ref uint seed, int? side, double low, double high)
+    {
+        bool automatic = !side.HasValue;
+        int chosen = side.GetValueOrDefault();
+        int x = automatic ? 0 : SideX(ref seed, chosen);
+        double speed = low + (high - low) * ParticleMotion.Hash(seed++);
+        if (automatic)
+        {
+            chosen = Integer(ref seed, 0, 1) == 1 ? 0 : 1;
+            x = SideX(ref seed, chosen);
+        }
+        int y = automatic ? Integer(ref seed, -100, 80) : Integer(ref seed, -10, 90);
+        return (chosen, x, y, Integer(ref seed, 0, 3), speed, (x * .6 + 180) * .7 / 255);
+    }
+
+    // SGStar (type 12) overrides particle_system_remove: re-roll positions, not hue or lifetime.
+    internal static (int X, int Y) Relocate(ref uint seed, int side) =>
+        (SideX(ref seed, side), Integer(ref seed, 0, 180));
+
+    internal static bool OutsideStrip(double y) => y is < -100 or > 190;
+
     public List<Star> Stars { get; } = [];
     readonly GimmickTimeline timeline;
     readonly double[] travel;
@@ -36,28 +65,23 @@ public sealed class SideStarFieldState
         var alive = new List<Star>();
         var events = timeline.Callbacks.Where(e => e.Name is "sides" or "starspawn").ToArray();
         int cursor = 0;
-        uint seed = 27171;
+        uint seed = InitialSeed;
         double timer = 0;
-        double Random() => ParticleMotion.Hash(unchecked(seed++));
-        int Integer(int min, int max) => min + Math.Min(max - min, (int)(Random() * (max - min + 1)));
-        void Spawn(double time, int tick, int side, bool automatic)
+        void Spawn(double time, int tick, int? side)
         {
             if (Stars.Count >= 100000) return;
-            double x = Integer(0, 110) + 210 * side;
-            double y = automatic ? Integer(-100, 80) : Integer(-10, 90);
-            double hue = ((x * .6 + 180 - 62 * (automatic ? 0 : side)) * .7) / 255;
-            double low = timeline.Get("starspd_low", time), high = timeline.Get("starspd_high", time);
+            var birth = NextStar(ref seed, side, timeline.Get("starspd_low", time), timeline.Get("starspd_high", time));
             var star = new Star
             {
                 Birth = time,
-                Frame = Integer(0, 3),
-                Side = side,
-                FromSpawner = automatic,
-                Hue = hue,
-                Speed = low + (high - low) * Random(),
+                Frame = birth.Frame,
+                Side = birth.Side,
+                FromSpawner = !side.HasValue,
+                Hue = birth.Hue,
+                Speed = birth.Speed,
                 BirthTravel = travel[tick]
             };
-            star.Positions.Add(new(time, x, y, travel[tick]));
+            star.Positions.Add(new(time, birth.X, birth.Y, travel[tick]));
             Stars.Add(star);
             alive.Add(star);
         }
@@ -72,8 +96,15 @@ public sealed class SideStarFieldState
                 var e = events[cursor++];
                 if (e.Name == "sides")
                 {
-                    foreach (var star in alive)
-                        star.Positions.Add(new(time, Integer(0, 110) + 210 * star.Side, Integer(0, 180), travel[tick]));
+                    for (int side = 0; side < 2; side++)
+                    {
+                        foreach (var star in alive)
+                        {
+                            if (star.Side != side) continue;
+                            var position = Relocate(ref seed, side);
+                            star.Positions.Add(new(time, position.X, position.Y, travel[tick]));
+                        }
+                    }
                 }
                 else
                 {
@@ -85,8 +116,8 @@ public sealed class SideStarFieldState
                     }
                     for (int pair = 0; pair < count; pair++)
                     {
-                        Spawn(time, tick, 0, false);
-                        Spawn(time, tick, 1, false);
+                        Spawn(time, tick, 0);
+                        Spawn(time, tick, 1);
                     }
                 }
             }
@@ -94,7 +125,7 @@ public sealed class SideStarFieldState
             {
                 var star = alive[i];
                 var at = star.Positions[^1];
-                if (time - star.Birth >= 4 || at.Y + star.Speed * (travel[tick] - at.Travel) >= 185)
+                if (time - star.Birth >= 4 || OutsideStrip(at.Y + star.Speed * (travel[tick] - at.Travel)))
                 {
                     star.Death = time;
                     alive.RemoveAt(i);
@@ -106,7 +137,7 @@ public sealed class SideStarFieldState
                 timer--;
                 while (timer <= 0 && Stars.Count < 100000)
                 {
-                    Spawn(time, tick, Integer(0, 1), true);
+                    Spawn(time, tick, null);
                     timer += interval;
                 }
             }

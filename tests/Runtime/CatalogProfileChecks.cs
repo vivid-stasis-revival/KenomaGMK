@@ -38,13 +38,16 @@ internal static class CatalogProfileChecks
             HostCatalogSource.Register(name => name switch
             {
                 "room-associations.json" => """{"presets":{"acta est fabula, plaudite":"plaudite"}}""",
+                "song-ids.json" => """{"sample":31}""",
                 "legacy-per-frame-bindings.json" => """{"aberControl":{"abx":{"constant":2}}}""",
                 _ => null
             });
             CheckCompactRequiredSpritesAndCycles();
+            CheckSongIdentity(dir.FullName);
             CheckCatalogPriority(dir.FullName);
             CheckGameFxCatalogAndAssociations(dir.FullName);
             CheckNativeProfileAndResolver(dir.FullName);
+            CheckNativeNoisePage(dir.FullName);
             CheckPlayModes(dir.FullName);
             CheckHudCounter(dir.FullName);
             CheckDrawEndAndCaptions(dir.FullName);
@@ -58,6 +61,84 @@ internal static class CatalogProfileChecks
             GameFxProfile.RegisterBuiltInCatalogJson("[]");
             dir.Delete(true);
         }
+    }
+
+    static void CheckNativeModTiming(string assetsRoot, string songDir)
+    {
+        // 6222 Runner: exactly 1e-5 beats is a tie, but subtracting 64 from
+        // (64 + 1e-5) gives a slightly larger difference. Do not shift the query.
+        static double At(double beat, double anchor) =>
+            BpmMap.FromChanges([], 60, 0, nativePoints: [new(0, 60), new(anchor, 120)])
+                .NativeGimmickAtBeat(beat).Bpm;
+        Check(At(0, 1e-5) == 120 && At(0, Math.BitIncrement(1e-5)) == 60 &&
+              At(64, 64 + 1e-5) == 60 && At(64, 64 + 9e-6) == 120,
+            "Native BPM boundary must compare the actual beat difference");
+
+        const double change = 20.534759765625, offset = .125;
+        double nativeStart = change + (64 - change * 187 / 60) * 60 / 210 + offset;
+        var chart = new Chart { ObjectName = "obj_demo" };
+        chart.Notes.Add(new(change, 3, 0, change, new Dictionary<int, object> { [1] = 210d }));
+        chart.Mods.Add(new(64, 855, "linear", 100, 0, "velocity", -1, 0));
+        var shared = new NativeGimmickProfile.LoadOptions { AssetsRoot = assetsRoot };
+        foreach (var (config, original) in new[] {
+            (shared, true), (new NativeGimmickProfile.LoadOptions(), true),
+            (shared with { SongRoot = songDir }, false),
+            (shared with { ExplicitDefinitionPath = Path.Combine(songDir, "gimmick-object.json") }, false) })
+        {
+            var profile = NativeGimmickProfile.Load(chart, config);
+            var timeline = new GimmickTimeline(chart, new() { Native = profile, BaseBpm = 187, OffsetMs = offset * 1000 });
+            var segment = timeline.Tracks[("velocity", -1)].Single();
+            double start = original ? nativeStart : 64 * 60d / 187 + offset;
+            double duration = 855 * 60d / (original ? 210 : 187);
+            Check(profile.Data != null && timeline.Bpm.BpmAtBeat(64) == 187 &&
+                  Math.Abs(segment.Time - start) < 1e-11 && Math.Abs(segment.Duration - duration) < 1e-11,
+                $"Mod BPM selection and unrounded start with offset ({profile.DefinitionSource})");
+
+            var block = new VsbBlock(0, 0, chart.ObjectName,
+                [new(0, 0, 64, 855, 1, 100, 0, (byte)ModCatalog.TryEncode("velocity")!, -1)], []);
+            var ms = timeline.Bpm.Segments.Select(s => new BpmMap.Segment(s.Time * 1000, s.Beat, s.Bpm)).ToArray();
+            var live = new GimmickSteppedEngine(block, ms, offset * 1000, 1, "ENCORE", profile.Data);
+            live.Advance((start + duration / 2) * 1000, false, null, "scene_gameplay");
+            Check(live.TimeAtBeat(64).Bpm == 187 && Math.Abs(live.TriggerTime("velocity") - start * 1000) < 1e-8 &&
+                  Math.Abs(live.Value("velocity") - 50) < 1e-6, "Stepped mod timing must agree without changing the clock");
+        }
+    }
+
+    static void CheckSongIdentity(string root)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "Charts", "sample")).FullName;
+        var chart = Path.Combine(folder, "ENCORE.vsb");
+        var info = Path.Combine(folder, "info.json");
+        NativeSongContext Resolve(int? id = null) => NativeSongContext.Resolve(folder,
+            explicitSongId: id, chartOrGimmickPath: chart);
+
+        // Detached metadata: use the chart key, not the folder, title or encore override.
+        File.WriteAllText(info, """{"chart_id":"205","name":"sample","enc_data":{"song_id":31}}""");
+        Check(Resolve().SongId == null, "An unknown chart key became a song ID");
+        File.WriteAllText(info, """{"chart_id":"sample"}""");
+        Check(Resolve().SongId == 31, "Host chart index not applied");
+
+        File.WriteAllText(Path.Combine(root, "Charts", "conversion-report.json"),
+            """{"tool":"vs_custom_packager","songs":[{"status":"ready","chart_id":"sample","song_id":42}]}""");
+        Check(Resolve().SongId == 42, "Converter lost original identity");
+        File.WriteAllText(info, """{"chart_id":"sample","song_id":51,"enc_data":{"song_id":42}}""");
+        Check(Resolve().SongId == 51 && Resolve(17).SongId == 17, "Source or project ID precedence changed");
+        File.Delete(info);
+
+        byte[] table = [
+            .. "VSD\x01\0"u8, 0xa0, 0xa2,0xb2,0, 7,0,0,0, 0xa2,0xb8,4, .. "samplePlus\0"u8,
+            0xa2,0xb7,7,1, 0xc0, .. "1\0"u8, 0,0,128,63, .. "designer\0"u8, 0xa1,
+            0xa0, 0xa2,0xb2,0, 53,0,0,0, 0xa2,0xb8,1, .. "Original\0"u8, 0xa2,0xb8,4, .. "sample\0"u8, 0xa1
+        ];
+        File.WriteAllBytes(Path.Combine(root, "song_information.bin"), table);
+        Check(Resolve() is { SongId: 53, SongName: "Original" }, "VSB folder should match the exact VSD chart key");
+        Check(NativeSongContext.Resolve(folder, "Host").SongName == "Host", "VSD title overrode the host");
+        const string shared = "obj_distortedfate_gimmick";
+        Check(NativePlayMode.Route(new(192, "test"), shared, "story").ObscureInfo &&
+             !NativePlayMode.Route(new(192, "test"), shared, "rhythm").ObscureInfo &&
+             !NativePlayMode.Route(new(119, "test"), shared, "story").ObscureInfo, "Shared song's story flags leaked");
+        for (int i = 0; i < table.Length; i++)
+            Check(NativeSongIndex.FindVsd(table.AsSpan(0, i), "sample") == null, "Accepted a truncated song record");
     }
 
     static void CheckCompactRequiredSpritesAndCycles()
@@ -192,11 +273,31 @@ internal static class CatalogProfileChecks
             Native = NativeGimmickProfile.Load(chart, new() { PlayMode = mode, ExplicitDefinitionPath = file })
         });
         var story = Load("story");
-        Check(NativeHudCounter.At(story, 3) is { Text: "8268", Label: "CYCLE COUNT", HideJudgement: true },
+        Check(new NativeHudCounter("", "COUNTDOWN", false).JudgementOffset == 10, "Countdown offset");
+        Check(NativeHudCounter.At(story, 3) is { Text: "8268", Label: "CYCLE COUNT", HideJudgement: true, JudgementOffset: 0 },
             "Stopmotion should round the active counter and suppress judgement");
         Check(NativeHudCounter.At(story, 5) == null && NativeHudCounter.At(story, 1)?.Text == "8266" &&
             NativeHudCounter.At(story, 0) == null && NativeHudCounter.At(Load("rhythm"), 3) == null,
             "Cycle counter leaked past reset, reverse seek or gameplay room");
+
+        NativeGimmickProfile ConsoleProfile(string room, string rules = "")
+        {
+            File.WriteAllText(file, $$"""
+                {"version":2,"objectName":"obj_test_gimmick","sourceRoom":"{{room}}",
+                 "extraMods":["stopmotionnoteskin"],"behaviors":[{"type":"crt-console"}]{{rules}}}
+                """);
+            return NativeGimmickProfile.Load(new Chart { ObjectName = "obj_test_gimmick" },
+                new() { ExplicitDefinitionPath = file });
+        }
+        var stop = ConsoleProfile("scene_gameplay_stopmotion");
+        var self = ConsoleProfile("scene_gameplay_self");
+        var disabled = ConsoleProfile("scene_gameplay_stopmotion", ",\"skinRules\":[]");
+        Check(stop.Data != null && self.Data != null && disabled.Data != null &&
+              NativeNoteSkinState.Name(stop.Data, 0, _ => 1) == "stopmotion" &&
+              NativeNoteSkinState.Name(self.Data, 0, _ => 1) == null &&
+              self.Data.SourceNoOps.ContainsKey("stopmotionnoteskin") &&
+              NativeNoteSkinState.Name(disabled.Data, 0, _ => 1) == null,
+            "Moving a console manifest lost room defaults or overrode an explicit opt-out");
     }
 
     static void CheckCatalogPriority(string root)
@@ -238,6 +339,7 @@ internal static class CatalogProfileChecks
         Check(fromSong?.Origin == "song"
             && GimmickCatalog.ReadExtraMods("obj_demo", songDir, assetsRoot: assetsRoot).SequenceEqual(["from_song"]),
             "Song-local gimmick-object.json overrides shared manifest");
+        CheckNativeModTiming(assetsRoot, songDir);
     }
 
     static void CheckGameFxCatalogAndAssociations(string root)
@@ -308,6 +410,58 @@ internal static class CatalogProfileChecks
             && !applied.Defaults.ContainsKey("x") && !applied.Defaults.ContainsKey("y")
             && applied.CheckerMode == null,
             "NativeSongContext.FromOptional skips unknown variables and keeps null CheckerMode");
+    }
+
+    static void CheckNativeNoisePage(string root)
+    {
+        const string json = """
+            {
+              "version":2, "objectName":"obj_sampler_fixture",
+              "sprites":{"sp_noise2":{"width":512,"height":512,"frames":["crop.png"]}},
+              "postModes":{"0":{"shader":"shader_fixture","samplers":{"samplerRandom":"sp_noise2"}}}
+            }
+            """;
+        string assets = Path.Combine(root, "sampler-assets");
+        string folder = Directory.CreateDirectory(Path.Combine(assets, "Gimmicks", "obj_sampler_fixture")).FullName;
+        string crop = Path.Combine(folder, "crop.png"), manifest = Path.Combine(folder, "manifest.json");
+        string page = Path.Combine(Directory.CreateDirectory(Path.Combine(assets, "GameFX")).FullName, "sp_noise2.png");
+        File.WriteAllBytes(crop, [0]);
+        File.WriteAllBytes(page, [1]);
+        var options = new NativeGimmickProfile.LoadOptions
+        {
+            AssetsRoot = assets,
+            ReadImageSize = stream => stream.ReadByte() == 1 ? (4096, 4096) : (512, 512)
+        };
+        var chart = new Chart { ObjectName = "obj_sampler_fixture" };
+        void Verify(NativeGimmickProfile profile, bool usePage, string? expectedCrop = null)
+        {
+            Check(profile.ResourcesReady && profile.Sprites[CustomMaterial.NoiseSprite] is { Width: 512, Height: 512 } sprite
+                && sprite.Frames.Single() == (expectedCrop ?? crop), "Native sampler must not replace the sprite frame");
+            var mode = profile.Data!.PostModes[0];
+            string expected = usePage ? CustomMaterial.NoisePage : CustomMaterial.NoiseSprite;
+            Check(profile.TextureFiles.GetValueOrDefault(CustomMaterial.NoisePage) == (usePage ? page : null)
+                && mode.Samplers[CustomMaterial.NoiseSampler] == CustomMaterial.NoiseSprite
+                && FrameBinding.EvaluateMaterial(mode, _ => 0).Samplers[CustomMaterial.NoiseSampler] == expected
+                && RoomEffectEvaluator.ToShaderPass(mode, _ => 0).Samplers[CustomMaterial.NoiseSampler] == expected,
+                $"Unexpected noise sampler binding: {profile.DefinitionSource}, usePage={usePage}");
+        }
+
+        GimmickCatalog.RegisterBuiltInCatalogJson("[" + json + "]");
+        Verify(NativeGimmickProfile.Load(chart, options), true);
+        File.WriteAllText(manifest, json);
+        var shared = NativeGimmickProfile.Load(chart, options);
+        Verify(shared, true);
+        Verify(shared.ForkForRender(chart), true);
+        Verify(NativeGimmickProfile.Load(chart, options with { ExplicitDefinitionPath = manifest }), true);
+        string song = Directory.CreateDirectory(Path.Combine(root, "sampler-song")).FullName;
+        string external = Path.Combine(song, "gimmick-object.json");
+        File.WriteAllText(external, json);
+        string songCrop = Path.Combine(song, "crop.png");
+        File.WriteAllBytes(songCrop, [0]);
+        Verify(NativeGimmickProfile.Load(chart, options with { ExplicitDefinitionPath = external }), false, songCrop);
+        Verify(NativeGimmickProfile.Load(chart, options with { SongRoot = song }), false, songCrop);
+        File.Delete(page);
+        Verify(NativeGimmickProfile.Load(chart, options), false);
     }
 
     static void CheckCheckerboardAndJackets(string root)

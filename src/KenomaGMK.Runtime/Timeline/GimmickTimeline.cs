@@ -351,11 +351,15 @@ public sealed partial class GimmickTimeline
         return last > double.NegativeInfinity && last >= NativeTrackWriteTime(name, -1, time);
     }
 
+    /// <summary>按当前对象的轨道编译规则返回事件起点（秒）与起拍 BPM。</summary>
+    public (double Time, double Bpm) ModTimingAtBeat(double beat) =>
+        TimelineCompiler.ModTimingAtBeat(Bpm, Native?.Data, beat);
+
     public double SequenceTriggerTime(string trigger)
     {
         double time = Native?.Data?.Sequence?.AutomaticTriggers.GetValueOrDefault(trigger, double.PositiveInfinity) ?? double.PositiveInfinity;
         foreach (var mod in chart.Mods)
-            if (mod.Name == trigger) time = Math.Min(time, Bpm.Time(mod.Beat));
+            if (mod.Name == trigger) time = Math.Min(time, ModTimingAtBeat(mod.Beat).Time);
         return time;
     }
 

@@ -79,8 +79,11 @@ public static class NativeSequenceEmitter
     static double Read(NativeSequenceDefinition sequence, Func<string, double> mod, string role, double fallback = 0) =>
         sequence.Mods.TryGetValue(role, out var name) ? mod(name) : fallback;
 
-    public static double? SlashCount(NativeSequenceDefinition? sequence,string name,double durationMs) =>
-        sequence == null ? null : name == sequence.Mod("slash") ? Math.Max(0,Math.Round(1+durationMs,MidpointRounding.ToEven)) :
+    // 6222 CreateChartCallback passes duration in milliseconds. Only the slash
+    // callback repeats (1 + arg1 / 10); the gun callback emits exactly once.
+    public static double? SlashCount(NativeSequenceDefinition? sequence, string name, double durationMs) =>
+        sequence == null ? null :
+        name == sequence.Mod("slash") ? Math.Max(0, Math.Round(1 + durationMs / 10, MidpointRounding.ToEven)) :
         name == sequence.Mod("gun") ? 1 : null;
 
     public static void AppendSlashes(NativeSequenceDefinition sequence, IReadOnlyList<NativeEffectEvent> events,

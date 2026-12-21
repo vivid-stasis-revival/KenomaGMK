@@ -6,6 +6,10 @@ namespace KenomaGMK.Runtime.Behaviors;
 /// <summary>o_combodisplay 的临时读数。只替换 HUD，不修改连击、判定或分数。</summary>
 public readonly record struct NativeHudCounter(string Text, string Label, bool HideJudgement)
 {
+    // o_judgement_ingame.Step_0 resets y from ystart every step. Only
+    // df_countdown adds 10; the combo's independent bounce never moves it.
+    public int JudgementOffset => HideJudgement ? 0 : 10;
+
     public static NativeHudCounter? At(GimmickTimeline timeline, double time)
     {
         // 6222 checks the unrounded value before replacing combo_text (Other_12).

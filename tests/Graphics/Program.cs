@@ -95,6 +95,30 @@ Console.WriteLine("ProxyProjection: clipping and inverse passed");
 
 SurfaceChecks.Run();
 {
+    // A scalar array is reflected as separate fields by ShaderSourceCompiler,
+    // but its GameMaker upload uses the unindexed name.
+    var values = new Dictionary<string, double[]> { ["weights"] = [1, -2, 1] };
+    var pass = new KenomaGMK.Graphics.Scene.NativeShaderPass("source", values, new Dictionary<string,string>(), [], []);
+    var resources = new Dictionary<string, Pipeline.Extent>();
+    var layout = new KenomaGMK.Graphics.Scene.MaterialLayout
+    {
+        Vectors = 3,
+        Fields = [
+            new() { Name="weights[0]", Type="float", Offset=0, Components=1, Count=1 },
+            new() { Name="weights[1]", Type="float", Offset=1, Components=1, Count=1 },
+            new() { Name="weights[2]", Type="float", Offset=2, Components=1, Count=1 }
+        ]
+    };
+    byte[] bound = layout.Bind(pass, 0, Pipeline.LogicalExtent, resources, false);
+    if (BitConverter.ToSingle(bound, 0)!=1 || BitConverter.ToSingle(bound, 16)!=-2 ||
+        BitConverter.ToSingle(bound, 32)!=1 || BitConverter.ToSingle(bound, 4)!=0)
+        throw new Exception("Runtime scalar array was not bound at std140 stride");
+    values["weights[1]"] = [7];
+    if (BitConverter.ToSingle(layout.Bind(pass, 0, Pipeline.LogicalExtent, resources, false),16)!=7 ||
+        KenomaGMK.Graphics.Scene.MaterialLayout.ResolveUniform("weights[3]",pass,0,Pipeline.LogicalExtent,resources,false)!=null)
+        throw new Exception("Array fallback overrode a field or accepted an invalid index");
+}
+{
     byte[] block = new byte[48];
     KenomaGMK.Graphics.Scene.UniformBlock.Write<double>(block,16,2,2,false,[1.25,-2,3,4]);
     KenomaGMK.Graphics.Scene.UniformBlock.Write<float>(block,0,1,1,true,[7]);
@@ -107,15 +131,35 @@ SurfaceChecks.Run();
 {
     var app = Pipeline.LogicalExtent;
     var hd = Pipeline.SourceGrid(1440);
-    var desktop = Pipeline.PlanPresentation(app, hd, true, "desktop", false);
+    var basic = new Pipeline.FrameComposition();
+    var shader = basic with { ObjectShader = true };
+    var desktop = Pipeline.PlanPresentation(app, hd, shader, "desktop");
     if (desktop.World != app || desktop.Output != hd || !desktop.Desktop || !desktop.SeparateWorld ||
-        !Pipeline.PlanPresentation(app, app, false, "desktop", false).SeparateWorld)
+        desktop.PostToOutput || !Pipeline.PlanPresentation(app, app, basic, "desktop").SeparateWorld)
         throw new Exception("Desktop must sample a distinct, source-sized application.");
-    var story = Pipeline.PlanPresentation(app, hd, false, null, true);
-    if (story.World != app || story.Output != hd || story.Desktop ||
-        Pipeline.PlanPresentation(app, hd, false, null, false).Output != app ||
-        Pipeline.PlanPresentation(hd, app, false, null, true).Output != hd)
-        throw new Exception("Story GUI grid leaked into gameplay or downsampled an oversized source.");
+    var gui = Pipeline.PlanPresentation(app, hd, basic, null);
+    if (gui.World != app || gui.Output != hd || !gui.SeparateWorld || gui.PostToOutput ||
+        Pipeline.PlanPresentation(app, hd, basic with { HudBeforePost = true }, null) != gui ||
+        Pipeline.PlanPresentation(app, hd, false, null, false) != Pipeline.PlanPresentation(app, hd, false, null, true) ||
+        Pipeline.PlanPresentation(hd, app, basic, null).Output != hd)
+        throw new Exception("GUI raster depends on feedback/dialogue or downsampled an oversized source.");
+    var inspect = Pipeline.PlanPresentation(app, hd, shader with { InspectApplication = true }, null);
+    if (inspect.Output != app || inspect.World != app || inspect.PostToOutput)
+        throw new Exception("Application inspection must not include GUI presentation.");
+    var late = shader with { LateProxy = true, Quantize = true };
+    var before = Pipeline.PlanPresentation(app, hd, late, null);
+    var after = Pipeline.PlanPresentation(app, hd, late with { PostAfterProxy = true }, null);
+    var capture = shader with { Composite = true, CompositeAfterGui = true, CompositeApplication = true };
+    if (before.World != app || before.PostToOutput || after.World != app || !after.PostToOutput ||
+        before.Output != hd || after.Output != hd || Pipeline.PlanPresentation(app, hd, capture, "filter-chain").PostToOutput)
+        throw new Exception("Proxy or application snapshot was resized before the GUI Begin draw.");
+    var plain = new KenomaGMK.Graphics.Scene.NativeShaderPass("plain", new Dictionary<string,double[]>(), new Dictionary<string,string>(), [], []);
+    if (!Pipeline.PlanPresentation(app, hd, shader, null).PostToOutput ||
+        Pipeline.PostPassExtent(shader, app, hd, [plain]) != hd ||
+        Pipeline.PostPassExtent(late, app, hd, [plain]) != app ||
+        Pipeline.PostPassExtent(capture, app, hd, [plain]) != app)
+        throw new Exception("GUI Begin shader grid must depend on its target, not active distortion uniforms.");
+    Console.WriteLine("Presentation: application, GUI Begin, GUI, proxy, desktop and inspection grids passed");
 }
 {
     Span<Pipeline.FrameStep> storage=stackalloc Pipeline.FrameStep[Pipeline.MaxFrameSteps];
@@ -153,6 +197,12 @@ SurfaceChecks.Run();
 // Draw End must operate on the room-filter result, before the first snapshot
 // and post shader, even when the host requests a final GUI group as well.
 {
+    var covered = Pipeline.BuildComposition(Pipeline.ProxyBoundary.None, roomFilters:true, afterEffects:true)
+        with { HudBeforePost = true };
+    var order = Pipeline.CompileFrame(covered, new Pipeline.FrameStep[Pipeline.MaxFrameSteps]).ToArray();
+    if (Array.FindIndex(order, s => s.Pass == Pipeline.FramePass.AfterEffects) + 1 !=
+        Array.FindIndex(order, s => s.Pass == Pipeline.FramePass.DrawEndFeedback))
+        throw new Exception("A room cover must precede Draw End feedback");
     Pipeline.PrepareFeedbackOpacity(.5);
     var frame = Pipeline.BuildComposition(Pipeline.ProxyBoundary.AfterRoom,
         roomFilters:true, objectShader:true, unfilteredProxy:true, finalGui:true) with { HudBeforePost = true };

@@ -4,6 +4,7 @@ using KenomaGMK.Graphics.Scene;
 using KenomaGMK.Runtime.Definitions;
 using KenomaGMK.Runtime.Events;
 using KenomaGMK.Runtime.Particles;
+using KenomaGMK.Runtime.Sequence;
 
 namespace KenomaGMK.Runtime.Timeline;
 
@@ -122,12 +123,14 @@ public sealed class GimmickSteppedEngine
                 unresolvedWarning?.Invoke($"unresolved-mod:{m.ModId}:proxy:{m.Proxy}");
                 continue;
             }
-            var (start, bpm) = TimeAtBeat(m.StartBeat);
+            var (start, bpm) = SegmentTiming.SourceTimeMs(effectBpm, m.StartBeat, effectOffset,
+                nativeGimmick: definition?.UsesNativeModTiming == true);
             list.Add(new(m, name, start, m.DurationBeats * 60000 / bpm));
         }
         scheduled = list.OrderBy(static t => t.Source.StartBeat).ToArray();
         HasProxyTracks = scheduled.Any(t => t.Source.Proxy >= 0 && t.Name != ChartModNames.ResetScrollSpeed
             && definition?.CallbackMods.Contains(t.Name) != true
+            && NativeSequenceEmitter.SlashCount(definition?.Sequence, t.Name, t.Duration) == null
             && definition?.Signals.ContainsKey(t.Name) != true
             && definition?.SourceNoOps.ContainsKey(t.Name) != true);
         Reset();
@@ -308,16 +311,13 @@ public sealed class GimmickSteppedEngine
                 }
                 continue;
             }
-            if (definition?.CallbackMods.Contains(scheduledTween.Name) == true)
+            // Sequence roles are callbacks even in raw profiles without a duplicate CallbackMods list.
+            var count = NativeSequenceEmitter.SlashCount(definition?.Sequence, scheduledTween.Name, scheduledTween.Duration);
+            if (count.HasValue || definition?.CallbackMods.Contains(scheduledTween.Name) == true)
             {
-                double value=scheduledTween.Source.To;
-                if (KenomaGMK.Runtime.Sequence.NativeSequenceEmitter.SlashCount(definition.Sequence,scheduledTween.Name,scheduledTween.Duration) is {} count)
-                {
-                    if(count>4096){reportWarning?.Invoke("Sequence slash callback exceeds 4096 instances; skipped.");continue;}
-                    value=count;
-                }
+                if (count > 4096) { reportWarning?.Invoke("Sequence slash callback exceeds 4096 instances; skipped."); continue; }
                 Events.Add(new(scheduledTween.Name, scheduledTween.Start, scheduledTween.Duration,
-                    scheduledTween.Source.From, value, scheduledTween.Source.EaseId, scheduledTween.Source.Index){EmissionIndex=Events.Count});
+                    scheduledTween.Source.From, count ?? scheduledTween.Source.To, scheduledTween.Source.EaseId, scheduledTween.Source.Index){EmissionIndex=Events.Count});
             }
             else
             {

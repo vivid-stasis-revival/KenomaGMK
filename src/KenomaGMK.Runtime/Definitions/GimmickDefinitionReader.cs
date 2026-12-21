@@ -11,6 +11,7 @@ public static class GimmickDefinitionReader
         var definition = KenomaJson.Deserialize<GimmickDefinition>(json)
             ?? throw new InvalidDataException("Empty object definition.");
         using var document = JsonDocument.Parse(json);
+        definition.HasSkinRuleField = JsonSchemaMembers.TryGet(document.RootElement, "skinRules", out _);
         if (!JsonSchemaMembers.TryGet(document.RootElement, "perFrameFunctions", out var functions))
             return definition;
         if (functions.ValueKind != JsonValueKind.Array || functions.GetArrayLength() > 32)

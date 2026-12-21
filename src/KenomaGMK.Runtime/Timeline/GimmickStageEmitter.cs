@@ -27,6 +27,23 @@ public static class GimmickStageEmitter
         _ => GimmickStages.Scene
     };
 
+    // Solid room backgrounds at negative depth can be in front of the track.
+    // A full-screen fill between the hold overlay and the notes belongs to the
+    // field, not the initial room clear. Never move effects, sprites or GUI draws.
+    internal static bool IsFieldFill(GimmickDefinition definition, GimmickRoomLayer layer) =>
+        layer is { Depth: < 0, Visible: true, VisibleMod: null, Sprite: null, Effect: null,
+                   FilterOnly: false, Drawings.Count: 0, Bindings.Count: 0 } &&
+        StageForRoomDepth(layer.Depth) == GimmickStages.BeforeNotes &&
+        definition.Sprites.TryGetValue("sp_pixel", out var pixel) &&
+        pixel is { Width: 1, Height: 1, OriginX: 0, OriginY: 0 };
+
+    internal static GimmickDrawing FieldFill(GimmickRoomLayer layer) => new()
+    {
+        Sprite = "sp_pixel", ScaleX = 320, ScaleY = 180,
+        Depth = layer.Depth, Stage = StageForRoomDepth(layer.Depth),
+        ColorBgr = layer.ColorBgr, Alpha = layer.Alpha, AlphaMod = layer.AlphaMod
+    };
+
     public static bool IsLifecycleAlive(GimmickLifecycleDefinition? lifecycle, IEnumerable<NativeEffectEvent> events, double timeMs)
     {
         if (lifecycle == null) return true;
@@ -190,6 +207,13 @@ public static class GimmickStageEmitter
 
         foreach (var layer in definition.RoomLayers)
         {
+            if (IsFieldFill(definition, layer))
+            {
+                var fill = FieldFill(layer);
+                if (EvaluateDrawing(fill, seconds, timeMs, -1, mod, scalar, fill.Stage, layer.Depth, resetAnim, timeAtBeat) is { } command)
+                    sprites.Add(command);
+                continue;
+            }
             string stage = mapRoomLayerStages ? StageForRoomDepth(layer.Depth) : GimmickStages.BeforeRails;
             foreach (var drawing in layer.Drawings)
             {
@@ -380,6 +404,7 @@ public static class GimmickStageEmitter
         IReadOnlyList<NativeEffectEvent> events, double timeMs, Func<string,double> mod, Func<GimmickScalar,double> scalar,
         Func<string,double> animationFrameForSpeedMod, int frameCount = 0, bool evaluateHiddenEffect = true)
     {
+        if (IsFieldFill(definition, layer)) return null; // emitted once in the field pass
         double seconds = Math.Max(0, timeMs / 1000.0);
         double Bind(string key, double fallback) => layer.Bindings.TryGetValue(key, out var b) ? scalar(b) : fallback;
         double visibility = layer.VisibleMod is { } vm ? mod(vm) : layer.Visible ? 1 : 0;

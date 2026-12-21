@@ -421,7 +421,8 @@ public static class GimmickValidation
                 foreach (var action in step.Actions)
                 {
                     Require(action != null && action.Kind is "background" or "background-destroy" or "portrait-create" or "portrait-change" or
-                        "portrait-move" or "portrait-alpha" or "portrait-destroy" or "portrait-frame" or "portrait-flip" or "clear-text" or "tint-color" or "tint" or "bgm" or "sound" or "bgm-fade" or "audio-stop" or "audio-pitch" or "resume" &&
+                        "portrait-move" or "portrait-alpha" or "portrait-destroy" or "portrait-frame" or "portrait-flip" or "clear-text" or "tint-color" or "tint" or "bgm" or "sound" or "bgm-fade" or "audio-stop" or "audio-pitch" or "resume" or
+                        "maximize-resolution" or "reset-resolution" &&
                         Finite(action.Scale, action.To, action.Duration, action.Gain) && action.Duration is >= 0 and <= 3600 &&
                         action.Gain is >= 0 and <= 4 && action.ColorBgr <= 0xffffff && action.Frame >= 0 &&
                         (action.X == null || double.IsFinite(action.X.Value)) && (action.Y == null || double.IsFinite(action.Y.Value)) &&

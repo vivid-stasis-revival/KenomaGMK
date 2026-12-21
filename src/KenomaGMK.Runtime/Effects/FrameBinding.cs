@@ -1,6 +1,9 @@
 using ProxyBoundary = KenomaGMK.Graphics.Scene.RenderPipeline.ProxyBoundary;
+using Extent = KenomaGMK.Graphics.Scene.RenderPipeline.Extent;
 using System.Collections.ObjectModel;
+using KenomaGMK.Runtime.Behaviors;
 using KenomaGMK.Runtime.Definitions;
+using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Effects;
 
@@ -29,6 +32,23 @@ public static class FrameBinding
         return objectName is "obj_base_gimmick" or "obj_custom_gimmick" ? ProxyBoundary.BeforeRoom : ProxyBoundary.Field;
     }
 
+    /// <summary>Resolve the application surface before room drawing, independently of GUI presentation.</summary>
+    public static (Extent Application, string? Composite) ResolveSurfaces(Extent source, Extent drawable,
+        GimmickDefinition? definition, IReadOnlyList<CustomTimeline.Callback> events, double time,
+        ProxyBoundary proxy, bool effects)
+    {
+        if (!effects || definition?.SceneComposite is not { } composite ||
+            (composite == "desktop" && proxy is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom) ||
+            !GimmickLifecycle.At(definition.CompositeLifecycle, events, time))
+            return (source, null);
+
+        // 6222 scr_OLDTVFilter_Setup calls maximize_resolution before allocating its
+        // application-sized buffers. Shader CleanUp resets it; seeking must do the same.
+        if (composite == "filter-chain" && definition.CompositeAfterGui && definition.CompositeSource == "application")
+            return (KenomaGMK.Graphics.Scene.RenderPipeline.DrawableExtent(source, drawable), composite);
+        return (source, composite);
+    }
+
     // GameMaker switch compares the selector value, not its truncated integer.
     public static bool SelectMode(GimmickDefinition definition, double selector, out GimmickShaderMode? mode)
     {
@@ -45,7 +65,7 @@ public static class FrameBinding
     }
 
     public static EvaluatedMaterial EvaluateMaterial(GimmickShaderMode mode, Func<GimmickScalar, double> scalar) =>
-        new(mode.Shader, Evaluate(mode, scalar), new ReadOnlyDictionary<string, string>(mode.Samplers),
+        new(mode.Shader, Evaluate(mode, scalar), new ReadOnlyDictionary<string, string>(mode.ResolvedSamplers ?? mode.Samplers),
             mode.LinearSamplers, mode.ClampSamplers);
 
     public static EvaluatedMaterial EvaluateCustomMain(double seconds, Func<string, double> mod)

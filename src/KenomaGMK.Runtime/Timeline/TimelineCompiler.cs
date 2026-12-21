@@ -9,6 +9,11 @@ namespace KenomaGMK.Runtime.Timeline;
 /// <summary>CustomTimeline 与 GimmickTimeline 共用的唯一 VSM/VSB 谱面事件编译器。</summary>
 internal static class TimelineCompiler
 {
+    internal static (double Time, double Bpm) ModTimingAtBeat(IBeatClock clock, GimmickDefinition? data, double beat) =>
+        data?.UsesNativeModTiming == true && clock is BpmMap map
+            ? map.NativeGimmickAtBeat(beat)
+            : (clock.Time(beat), clock.BpmAtBeat(beat));
+
     internal static int ResolutionAt(IReadOnlyList<(double Time,int Scale)> resolutions,double time,double end,int normalWidth)
     {
         int i=SortedSearch.UpperBound(resolutions,time,static item=>item.Time)-1;
@@ -92,7 +97,8 @@ internal static class TimelineCompiler
                 continue;
             }
 
-            double start = bpm.Time(e.Beat), span = e.Duration * 60 / bpm.BpmAtBeat(e.Beat);
+            var (start, startBpm) = ModTimingAtBeat(bpm, nativeData, e.Beat);
+            double span = e.Duration * 60 / startBpm;
             void Emit(double life, int order = -1)
             {
                 callbacks.Add(new(start, e.Name, e.To, sequence++, order));

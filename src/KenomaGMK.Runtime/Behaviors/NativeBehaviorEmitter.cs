@@ -726,5 +726,16 @@ public static class NativeBehaviorEmitter
         string staticSprite = d.Static ?? "sp_static";
         foreach (var pos in new[] { new Vector2(0, 0), new(160, 0), new(160, 90), new(0, 90) })
             AddBox(sprites, specs, ref order, staticSprite, pos.X, pos.Y, 160, 90, snow, (frame + i++) % 4, stage: "desktop");
+
+        // obj_times_gimmick.Create schedules obj_disboard_notif on the first
+        // 145 BPM segment. Its Draw GUI follows the entire desktop's GUI Begin.
+        const string notice = "sp_disboard";
+        if (beat is >= 283.75 and < 287.5 &&
+            (specs.ContainsKey(notice) || definition.RequiredSprites.ContainsKey(notice)))
+        {
+            double age = (beat - 283.75) * 60 / 145;
+            double x = 320 - 90 * Easings.Eval("outCubic", Math.Min(1, age / .5));
+            AddSprite(sprites, ref order, notice, x, 110, .5, .5, stage: "desktop");
+        }
     }
 }

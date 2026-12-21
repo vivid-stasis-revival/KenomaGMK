@@ -8,6 +8,9 @@ namespace KenomaGMK.Runtime.Profiles;
 /// <summary>可复用棋盘格的确定性更新时刻表及网格帧计算。</summary>
 public sealed class Checkerboard
 {
+    // The two native paths share the post-particle, pre-zoom checker slot.
+    // With no fixed native mode, custom charts still select it on their timeline.
+    internal static int NativeMode(GimmickDefinition definition) => definition.CheckerMode ?? 1;
     public string[] Frames { get; private set; } = [];
     public List<double> Updates { get; } = [];
     public bool Enabled { get; private set; }
@@ -24,7 +27,7 @@ public sealed class Checkerboard
         {
             Enabled = (objectName == "obj_custom_gimmick" && enabledInCustom) || native?.Data?.Checkerboard == true
         };
-        if (native?.Data?.Checkerboard == true) result.FixedMode = native.Data.CheckerMode ?? 1;
+        if (native?.Data?.Checkerboard == true) result.FixedMode = NativeMode(native.Data);
         if (!result.Enabled) return result;
 
         if (requireTiles && readImageSize != null)

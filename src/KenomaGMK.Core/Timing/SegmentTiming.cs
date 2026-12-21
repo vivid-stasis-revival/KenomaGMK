@@ -16,19 +16,26 @@ public static class SegmentTiming
 {
     /// <summary>选择排序段表中最后一个不晚于 time 的分段。要求至少有一个分段。</summary>
     public static T ByTime<T>(IReadOnlyList<T> segments, double time) where T : ITempoSegment =>
-        Last(segments, time, static s => s.Time);
+        Last(segments, time, static (s, t) => t < s.Time);
 
     /// <summary>选择排序段表中最后一个不晚于 beat 的分段。要求至少有一个分段。</summary>
     public static T ByBeat<T>(IReadOnlyList<T> segments, double beat) where T : ITempoSegment =>
-        Last(segments, beat, static s => s.Beat);
+        Last(segments, beat, static (s, b) => b < s.Beat);
 
-    static T Last<T>(IReadOnlyList<T> segments, double value, Func<T, double> key)
+    // 6222 updateMods: compare the actual difference, not (beat + epsilon).
+    // At beat 64, (64 + 1e-5) - 64 is just outside the Runner's tolerance.
+    static bool FutureModBeat(double anchor, double beat) => anchor - beat > 1e-5;
+
+    internal static T NativeGimmickByBeat<T>(IReadOnlyList<T> segments, double beat) where T : ITempoSegment =>
+        Last(segments, beat, static (s, b) => FutureModBeat(s.Beat, b));
+
+    static T Last<T>(IReadOnlyList<T> segments, double value, Func<T, double, bool> future)
     {
         int left = 0, right = segments.Count - 1;
         while (left < right)
         {
             int mid = left + (right - left + 1) / 2;
-            if (value < key(segments[mid])) right = mid - 1;
+            if (future(segments[mid], value)) right = mid - 1;
             else left = mid;
         }
         return segments[left];
@@ -44,12 +51,21 @@ public static class SegmentTiming
 
     /// <summary>从源序段表按拍采样毫秒。原版无事件时固定每拍 2000 毫秒且忽略偏移。</summary>
     public static (double Time, double Bpm) SourceTimeMs<T>(IReadOnlyList<T> segments, double beat, double offsetMs)
+        where T : ITempoSegment => SourceTimeMs(segments, beat, offsetMs, nativeGimmick: false);
+
+    /// <summary>仅原版演出事件按 Runner 的拍差选择分段；仍按原始拍号计算毫秒。</summary>
+    public static (double Time, double Bpm) SourceTimeMs<T>(IReadOnlyList<T> segments, double beat, double offsetMs, bool nativeGimmick)
         where T : ITempoSegment
     {
         if (segments.Count == 0) return (beat * 2000, 30);
         // 已选择首段，即使首拍位于查询之后也继续看到第二段。这保留乱序源数据的处理。
         int index = 0;
-        while (index + 1 < segments.Count && !(segments[index + 1].Beat > beat)) index++;
+        while (index + 1 < segments.Count)
+        {
+            double anchor = segments[index + 1].Beat;
+            if (nativeGimmick ? FutureModBeat(anchor, beat) : anchor > beat) break;
+            index++;
+        }
         var segment = segments[index];
         return (Time(segment, beat, 60000) + offsetMs, segment.Bpm);
     }

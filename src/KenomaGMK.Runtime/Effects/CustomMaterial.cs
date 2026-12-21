@@ -16,6 +16,7 @@ public static class CustomMaterial
     public const string Shader = "shader_custom_gimmick";
     public const string NoiseSampler = "samplerRandom";
     public const string NoiseSprite = "sp_noise2";
+    public const string NoisePage = "GameFX/sp_noise2.png";
     static readonly (string Uniform,string Track)[] Scalars =
     [
         ("uGrayAmp","gray"),("uFishAmp","fish"),("uVigAmp","vig"),("uHDistortAmp","hdistort"),

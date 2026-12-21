@@ -1,6 +1,9 @@
 using KenomaGMK.Core;
+using KenomaGMK.Graphics.Scene;
+using KenomaGMK.Runtime.Behaviors;
 using KenomaGMK.Runtime.Definitions;
 using KenomaGMK.Runtime.Mpf;
+using KenomaGMK.Runtime.Particles;
 using KenomaGMK.Runtime.Timeline;
 
 /// <summary>验证 GimmickSteppedEngine、NativeFunctionKernels 与 MpfLiveRuntime 的公共逻辑。</summary>
@@ -13,6 +16,7 @@ internal static class SteppedEngineAndLiveMpfChecks
 
     internal static void Run()
     {
+        CheckSideStars();
         // 1. Stepped engine CURRENT_FROM resolution + note motion
         var bpm = new BpmMap(new Chart(), 120, 0);
         var block = new VsbBlock(0, 1, "obj_base_gimmick",
@@ -87,6 +91,54 @@ internal static class SteppedEngineAndLiveMpfChecks
             Directory.Delete(dir.FullName, true);
         }
         Console.WriteLine("PASS SteppedEngine, NativeFunctionKernels & MpfLiveRuntime checks");
+    }
+
+    static void CheckSideStars()
+    {
+        var chart = new Chart();
+        var timeline = new GimmickTimeline(chart, new() { Duration = 4 });
+        timeline.Callbacks.Add(new(0, "starspawn", 128, 0));
+        timeline.Callbacks.Add(new(1, "sides", 1, 1));
+        var stars = new SideStarFieldState(timeline, chart, 4);
+        var initial = stars.At(.5, false).ToArray();
+        var moved = stars.At(1, false).ToArray();
+        Check(initial.Length == 256 && moved.Length == initial.Length, "Type 12 sides must relocate, not delete");
+        for (int i = 0; i < initial.Length; i++)
+        {
+            int left = (i % 2) * 211;
+            Check(initial[i].X >= left && initial[i].X <= left + 109 &&
+                  moved[i].X >= left && moved[i].X <= left + 109, "Side star outside its 110px strip");
+            Check(Math.Abs(initial[i].Hue - (initial[i].X * .6 + 180) * .7 / 255) < 1e-12 &&
+                  moved[i].Hue == initial[i].Hue && moved[i].Frame == initial[i].Frame, "Birth hue or frame changed on relocation");
+        }
+        Check(!initial.SequenceEqual(moved) && initial.SequenceEqual(stars.At(.5, false)) &&
+              !stars.At(4, false).Any(), "Side-star reverse seek or lifetime");
+        Check(!SideStarFieldState.OutsideStrip(-100) && !SideStarFieldState.OutsideStrip(190) &&
+              SideStarFieldState.OutsideStrip(-101) && SideStarFieldState.OutsideStrip(191), "SGStar inclusive cull bounds");
+        uint seed = SideStarFieldState.InitialSeed;
+        for (int i = 0; i < 256; i++)
+        {
+            var star = SideStarFieldState.NextStar(ref seed, null, 1, 3);
+            Check(star.X - 211 * star.Side is >= 0 and <= 109 && star.Y is >= -100 and <= 80 &&
+                  star.Speed is >= 1 and <= 3 && star.Frame is >= 0 and <= 3 &&
+                  Math.Abs(star.Hue - (star.X * .6 + 180) * .7 / 255) < 1e-12, "Automatic SGStar birth");
+        }
+
+        var definition = new GimmickDefinition { Behaviors = [new() { Type = "side-starfield" }] };
+        var engine = new GimmickSteppedEngine(null, [new TempoSegmentMs(0, 0, 120)], 0, 1, "ENCORE", definition);
+        var live = new NativeSteppedBehaviors();
+        live.Reset(engine);
+        engine.Events.Add(new("starspawn", 0, 0, 0, 128, 1, 0));
+        engine.Events.Add(new("sides", 1000, 0, 0, 1, 1, 1));
+        live.Step(definition, engine, 0, 0, 1, []);
+        live.Step(definition, engine, 1000, 1, 1, []);
+        List<NativeSpriteCommand> sprites = [];
+        live.AppendCommands(definition, engine, 1000, 2, 0, 0, "", [], [], 10, sprites, [], [], [], []);
+        var emitted = sprites.Where(s => s.Sprite == "sp_sg_star").ToArray();
+        Check(emitted.Length == moved.Length && emitted.Zip(moved).All(p =>
+            p.First.Position.X == p.Second.X && p.First.Position.Y == p.Second.Y &&
+            p.First.ColorBgr == KenomaGMK.Graphics.Color.HsvToBgr(p.Second.Hue, 128d / 255)),
+            "Stepped and seekable side-star placement differ");
     }
 
     readonly record struct TempoSegmentMs(double Time, double Beat, double Bpm) : ITempoSegment;

@@ -1,9 +1,12 @@
 using KenomaGMK.Core;
 using KenomaGMK.Runtime.Behaviors;
 using KenomaGMK.Runtime.Definitions;
+using KenomaGMK.Runtime.Effects;
+using Pipeline = KenomaGMK.Graphics.Scene.RenderPipeline;
 using KenomaGMK.Runtime.Interludes;
 using KenomaGMK.Runtime.Particles;
 using KenomaGMK.Runtime.Profiles;
+using KenomaGMK.Runtime.Sequence;
 using KenomaGMK.Runtime.Timeline;
 
 internal static class GimmickRuntimeChecks
@@ -21,6 +24,25 @@ internal static class GimmickRuntimeChecks
     {
         void Check(bool ok, string msg) { if (!ok) throw new InvalidDataException("GimmickRuntime check failed: " + msg); }
         void Near(double a, double b, string msg) => Check(Math.Abs(a - b) < 1e-6, $"{msg} ({a} != {b})");
+        NativeSourceChecks.Run();
+
+        var app = Pipeline.LogicalExtent;
+        var drawable = Pipeline.SourceGrid(1280);
+        var filter = new GimmickDefinition
+        {
+            SceneComposite = "filter-chain", CompositeAfterGui = true, CompositeSource = "application",
+            CompositeLifecycle = new() { Initial = true, Create = ["start"], Destroy = ["stop"] }
+        };
+        CustomTimeline.Callback[] lifecycle = [new(2, "stop", 1, 0), new(4, "start", 1, 1)];
+        (Pipeline.Extent Application, string? Composite) Surfaces(double time, bool effects = true) =>
+            FrameBinding.ResolveSurfaces(app, drawable, filter, lifecycle, time, Pipeline.ProxyBoundary.None, effects);
+        Check(Surfaces(0) == (drawable, "filter-chain") && Surfaces(2) == (app, null) &&
+              Surfaces(4) == (drawable, "filter-chain") && Surfaces(3) == (app, null) &&
+              Surfaces(1, false) == (app, null), "GUI End filter setup, cleanup and reverse seek");
+        Check(FrameBinding.ResolveSurfaces(drawable, app, filter, lifecycle, 0, Pipeline.ProxyBoundary.None, true)
+            .Application == drawable, "Filter setup reduced the configured source resolution");
+        filter.CompositeSource = "final";
+        Check(Surfaces(0) == (app, "filter-chain"), "Final-only filter resized the application");
 
         // 1. GimmickTimeline: compilation, SetScrollSpeed, ForkForRender, side-burst rainbow saturation (e34cef6), NativeFunctions.
         var def = new GimmickDefinition
@@ -104,8 +126,37 @@ internal static class GimmickRuntimeChecks
         Near(forked.Get("alias_x", 1), 10, "ForkForRender preserves evaluation");
         Check(timeline.Particles.Any(static p => p.Burst && p.FollowPower && p.Saturation > 0.99f),
             "side burst preserves rainbow saturation (e34cef6)");
-        Near(timeline.Callbacks.Single(c => c.Name == "seq_slash").Value, 51, "sequence slash callback records duration-derived instance count");
+        Near(timeline.Callbacks.Single(c => c.Name == "seq_slash").Value, 6, "50 ms slash callback repeats once plus five");
         Near(timeline.Callbacks.Single(c => c.Name == "seq_gun").Value, 1, "sequence gun callback records single instance count");
+        Check(NativeSequenceEmitter.SlashCount(def.Sequence, "seq_slash", 0) == 1 &&
+              NativeSequenceEmitter.SlashCount(def.Sequence, "seq_slash", 5) == 2 &&
+              NativeSequenceEmitter.SlashCount(def.Sequence, "seq_slash", 15) == 2 &&
+              NativeSequenceEmitter.SlashCount(def.Sequence, "seq_slash", 96.77) == 11 &&
+              NativeSequenceEmitter.SlashCount(def.Sequence, "lr_slash", 100) == null,
+            "Sequence slash repeat uses milliseconds and midpoint-to-even without claiming unrelated events");
+
+        var liveDef = new GimmickDefinition
+        {
+            FixedBpm = 150, Sequence = def.Sequence, ExtraMods = ["seq_slash", "seq_gun"]
+        };
+        var liveBlock = new VsbBlock(0, 0, "obj_test_native", [
+            new(0, 0, 0, .25f, 1, 1, 1, 129, -1),
+            new(1, 0, 0, .25f, 1, 1, 9, 130, -1)], []);
+        var live = new GimmickSteppedEngine(liveBlock, [], 0, 3, "OPENING_STORY", liveDef);
+        live.Advance(0, false, null, "scene_gameplay");
+        Check(live.Events.Count == 2 && live.Events[0].Value == 11 && live.Events[1].Value == 1,
+            "Raw sequence roles must fire without redundant callback declarations");
+
+        var glitch = new GimmickScalar { Constant = .1, DifficultyScale = new() { ["OPENING"] = .2, ["ENCORE"] = .333 } };
+        Near(glitch.Evaluate(0, 0, _ => 0, "OTHER"), .1, "Unknown custom difficulty retains unit scale");
+        glitch.DifficultyScale["MIDDLE"] = .25;
+        glitch.DifficultyScale["FINALE"] = .333;
+        Near(live.Scalar(glitch, 0, 0), .0333, "OPENING_STORY must not match the literal OPENING branch");
+        Near(glitch.Evaluate(0, 0, _ => 0, "OPENING"), .02, "Ordinary OPENING keeps its scale");
+        Near(glitch.Evaluate(0, 0, _ => 0, "ENCORE_STORY"), .0333, "Story shader uses ENCORE scale");
+        Near(glitch.Evaluate(0, 0, _ => 0, "PRELUDE"), .0333, "PRELUDE uses the unmodified shader values");
+        glitch.DifficultyScale!["ENCORE_STORY"] = .5;
+        Near(glitch.Evaluate(0, 0, _ => 0, "ENCORE_STORY"), .05, "Explicit story override wins");
 
         var scheduler = new GimmickDrawScheduler(def);
         var cmds = scheduler.At(timeline, 0.8, GimmickStages.BeforePost, notes: true);
@@ -171,6 +222,17 @@ internal static class GimmickRuntimeChecks
         Check(ExtendnovaHudState.Shake(timeline, new ScoreState(chart, timeline.Bpm), 0.5, "uialpha") == (0, 0), "ExtendnovaHudState no hits");
         Check(new InputInstructionState(timeline, 1).CoverDestroyedAt == double.PositiveInfinity, "InputInstructionState empty");
         Check(NativeDesktopState.Windows(timeline, 0.5).Count == 1, "NativeDesktopState center window");
+        var desktop = new GimmickDefinition { Desktop = new() };
+        desktop.Sprites["sp_disboard"] = new() { Width = 180, Height = 55, FrameCount = 1 };
+        float? Notice(double beat)
+        {
+            List<KenomaGMK.Graphics.Scene.NativeSpriteCommand> sprites = [];
+            int order = 0;
+            NativeBehaviorEmitter.EmitDesktop(desktop, beat, "ENCORE", 8, _ => 0, "", sprites, [], [], [], ref order);
+            return sprites.SingleOrDefault(sprite => sprite.Sprite == "sp_disboard")?.Position.X;
+        }
+        Check(Notice(283.74) == null && Notice(283.75) == 320 && Notice(285.5) == 230 &&
+              Notice(287.5) == null && Notice(283.75 + .25 * 145 / 60) == 241.25f, "Desktop notification timing and rewind");
         Check(NativeNoteSkinState.Name(def, 0, _ => 0) == null, "NativeNoteSkinState empty rules");
         var price = new PriceDialogueState(timeline, chart, 2);
         Check(PriceDialogueState.Format(price.Banana).Length >= 4, "PriceDialogueState format");
@@ -178,11 +240,15 @@ internal static class GimmickRuntimeChecks
         var interludeDef = new NativeInterludeDefinition
         {
             Trigger = "go",
-            Steps = [new() { Speaker = "A", Text = "Hello", Duration = 2 }]
+            Steps = [new() { Speaker = "A", Text = "Hello", Duration = 2 },
+                new() { Actions = [new() { Kind = "maximize-resolution" }, new() { Kind = "resume" }] }]
         };
         var route = new NativeInterludeRoute(new Chart { Mods = { new(1, 0, "linear", 0, 1, "go", -1, 0) } },
             new BpmMap(chart, 60, 0), [interludeDef]);
         Check(route.HasChanges && route.At(1.5)?.Resumed == false, "NativeInterludeRoute presentation hold");
+        double resume = route.Entries.Single().End;
+        Check(!route.MaximizeApplicationAt(resume - .01) && route.MaximizeApplicationAt(resume) &&
+              route.MaximizeApplicationAt(resume + 5) && !route.MaximizeApplicationAt(0), "Interlude surface state persisted or rewound incorrectly");
 
         Console.WriteLine("PASS GimmickRuntime unified timeline, behaviors & particles checks");
     }

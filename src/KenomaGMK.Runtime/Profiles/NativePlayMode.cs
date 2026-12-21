@@ -95,6 +95,9 @@ public static class NativePlayMode
             "obj_stargazers_gimmick" => context with { InBetweenspace = story, KnownInBetweenspace = story },
             // o_transition_diamond and ss_postsekaisen enter the same rooms as
             // regular selection, but start with song information hidden.
+            "obj_distortedfate_gimmick" when context.SongId == 192 ||
+                context is { SongId: null, SongName: "Renatus" } =>
+                context with { ObscureInfo = story, KnownObscureInfo = story },
             "obj_sekaisen_gimmick" => context with { ObscureInfo = story, KnownObscureInfo = story },
             "obj_extendnova_gimmick" => context with
             {

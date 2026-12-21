@@ -17,6 +17,7 @@ public sealed class NativeInterludeRoute
     public sealed record Seek(double From, double To, double PresentationTime, double FadeInSeconds);
     public IReadOnlyList<Leg> Legs { get; }
     public IReadOnlyList<Seek> Seeks { get; }
+    readonly (double Time, bool Maximize)[] resolutionChanges;
     public bool HasChanges => Entries.Count > 0 || Seeks.Count > 0;
 
     public NativeInterludeRoute(Chart chart, IBeatClock bpm, IReadOnlyList<NativeInterludeDefinition> definitions,
@@ -63,6 +64,19 @@ public sealed class NativeInterludeRoute
         Entries = entries;
         Legs = legs;
         Seeks = seeks;
+        // Resolution commands persist after the textbox and its trailing fade have gone.
+        // Use presentation time: the song clock is frozen throughout the dialogue.
+        resolutionChanges = entries.SelectMany(entry => entry.Schedule.Actions
+                .Where(a => a.Action.Kind is "maximize-resolution" or "reset-resolution")
+                .Select(a => (Time: entry.PresentationStart + a.Time, Maximize: a.Action.Kind == "maximize-resolution")))
+            .OrderBy(a => a.Time).ToArray();
+    }
+
+    public bool MaximizeApplicationAt(double presentation)
+    {
+        for (int i = resolutionChanges.Length - 1; i >= 0; --i)
+            if (presentation >= resolutionChanges[i].Time) return resolutionChanges[i].Maximize;
+        return false;
     }
 
     public double SongAt(double presentation)

@@ -153,6 +153,13 @@ public sealed class BpmMap : IBeatClock
         return SegmentTiming.Time(s, beat, 60) + offset;
     }
 
+    /// <summary>原版演出事件的起点（秒）和持续拍速率共用一个分段，不改变通用拍秒换算。</summary>
+    public (double Time, double Bpm) NativeGimmickAtBeat(double beat)
+    {
+        var s = SegmentTiming.NativeGimmickByBeat(Segments, beat);
+        return (SegmentTiming.Time(s, beat, 60) + offset, s.Bpm);
+    }
+
     /// <summary>秒 → 拍，是 Time 的逆运算：先减掉 offset 再折算，两边必须成对，否则 offset 会被算两次。</summary>
     /// <param name="time">歌曲时刻，单位为秒。</param>
     /// <returns>该时刻的谱面拍数。</returns>

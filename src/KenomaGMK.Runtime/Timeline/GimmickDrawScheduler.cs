@@ -8,11 +8,14 @@ namespace KenomaGMK.Runtime.Timeline;
 public sealed class GimmickDrawScheduler
 {
     private readonly GimmickDefinition definition;
+    private readonly GimmickDrawing[] fieldFills;
     private readonly double maximumLifetime;
 
     public GimmickDrawScheduler(GimmickDefinition definition)
     {
         this.definition = definition;
+        fieldFills = definition.RoomLayers.Where(l => GimmickStageEmitter.IsFieldFill(definition, l))
+            .Select(GimmickStageEmitter.FieldFill).ToArray();
         maximumLifetime = definition.Callbacks.Values.SelectMany(items => items).Select(drawing => drawing.Lifetime).DefaultIfEmpty(0).Max();
     }
 
@@ -21,6 +24,9 @@ public sealed class GimmickDrawScheduler
         var commands = new List<GimmickDrawCommand>();
         var latest = new Dictionary<GimmickDrawing, int>();
         foreach (var drawing in definition.Overlays)
+            if (Visible(drawing, stage, notes))
+                commands.Add(new(drawing, time, -1));
+        foreach (var drawing in fieldFills)
             if (Visible(drawing, stage, notes))
                 commands.Add(new(drawing, time, -1));
 

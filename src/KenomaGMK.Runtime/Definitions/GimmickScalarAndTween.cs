@@ -1,3 +1,5 @@
+using KenomaGMK.Core;
+
 namespace KenomaGMK.Runtime.Definitions;
 
 /// <summary>时间轴标量绑定表达式：支持 mod 读取、可选资源包参数及平滑采样。</summary>
@@ -15,7 +17,13 @@ public class GimmickScalar : ScalarExpression
         Func<string, int, double>? resource = null)
     {
         double seconds = time + TimeOffset;
-        double diffScale = DifficultyScale?.GetValueOrDefault(difficulty, 1) ?? 1;
+        // start_song keeps force_chart verbatim. Draw_74 tests the three ordinary
+        // names literally; the source compiler stores the initial value as ENCORE.
+        // A partial (custom) binding still uses unit scale for unknown keys.
+        double diffScale = 1;
+        if (DifficultyScale is { } scales && !scales.TryGetValue(difficulty, out diffScale))
+            diffScale = scales.ContainsKey("OPENING") && scales.ContainsKey("MIDDLE") && scales.ContainsKey("FINALE")
+                ? scales.GetValueOrDefault("ENCORE", 1) : 1;
         return Sample(seconds, beat, new CallbackInputs(mod, resource), Scale, diffScale);
     }
 }

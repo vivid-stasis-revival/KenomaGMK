@@ -2,6 +2,7 @@ using System.Text.Json;
 using KenomaGMK.Core;
 using KenomaGMK.Runtime.Behaviors;
 using KenomaGMK.Runtime.Definitions;
+using KenomaGMK.Runtime.Effects;
 using KenomaGMK.Runtime.Sequence;
 using KenomaGMK.Runtime.Timeline;
 
@@ -65,6 +66,7 @@ public sealed class NativeGimmickProfile
     Chart? chart;
 
     public bool HasStage(string stage) => Data != null && (Data.Overlays.Any(d => d.Stage == stage)
+        || stage == GimmickStages.BeforeNotes && Data.RoomLayers.Any(l => GimmickStageEmitter.IsFieldFill(Data, l))
         || Data.Callbacks.Values.Any(items => items.Any(d => d.Stage == stage)));
     public bool Supports(string mod) => supported.Contains(mod);
     public bool HasBehavior(string type) => Data?.HasBehavior(type) == true;
@@ -160,6 +162,9 @@ public sealed class NativeGimmickProfile
             result.HasPlayModeVariant = NativePlayMode.HasObjectVariant(definition, result.SongContext);
             if (result.PlayMode is { } mode)
                 result.SongContext = NativePlayMode.Route(result.SongContext, definition.ObjectName, mode);
+            // Context merging serializes omitted lists as []. Capture the distinction
+            // before that round trip: an explicit empty rule set opts out of room defaults.
+            bool useGameplaySkin = !definition.HasSkinRuleField;
             definition = result.SongContext.ApplyDefinition(definition);
             if (options.StoryPlayerName == null && result.PlayMode != null)
             {
@@ -190,10 +195,20 @@ public sealed class NativeGimmickProfile
                     }
                 }
             }
-            GimmickValidation.Validate(definition);
             result.ResourceRoom = result.SongContext.Room ?? options.NativeRoom ?? definition.SourceRoom;
+            GimmickValidation.Validate(definition);
+            bool consoleRoom = definition.HasBehavior("crt-console") &&
+                result.ResourceRoom is "scene_gameplay_self" or "scene_gameplay_stopmotion";
+            bool nativeSource = source.Origin is "shared" or "embedded" || consoleRoom;
+            NativeNoteSkinState.BindGameplay(definition, result.ResourceRoom, nativeSource && useGameplaySkin);
+            // SELF declares the control but the room guard in obj_note_rendering never reads it.
+            if (nativeSource && definition.SkinRules.Count == 0 && result.ResourceRoom == "scene_gameplay_self"
+                && definition.ExtraMods.Contains("stopmotionnoteskin"))
+                definition.SourceNoOps.TryAdd("stopmotionnoteskin", "Read only in scene_gameplay_stopmotion.");
             if (options.Profile == "auto" && definition.ObjectName != chart.ObjectName)
                 throw new InvalidDataException($"Object definition is for {definition.ObjectName}, not {chart.ObjectName}.");
+            definition.UsesNativeModTiming = source.Origin is "shared" or "embedded"
+                && chart.ObjectName is not ("obj_base_gimmick" or "obj_custom_gimmick");
             result.Data = definition;
         }
         catch (Exception ex) when (ResourcePaths.IsResourceError(ex))
@@ -248,7 +263,42 @@ public sealed class NativeGimmickProfile
         }
 
         ResolveAssets(result, definition, spriteDefinitions, definitionRoot, packRoot, options);
+        result.BindNoisePage(definition, options);
         return result;
+    }
+
+    // 6222 binds sprite_get_texture(sp_noise2, 0), not the sprite's cropped frame.
+    // Only the original disk pack provides that page. Other hosts own their atlas layout.
+    void BindNoisePage(GimmickDefinition definition, LoadOptions options)
+    {
+        const string page = CustomMaterial.NoisePage;
+        if (options.AssetResolver != null || string.IsNullOrEmpty(AssetsRoot) ||
+            !Sprites.ContainsKey(CustomMaterial.NoiseSprite) || Sprites.ContainsKey(page) || TextureFiles.ContainsKey(page))
+            return;
+        if (DefinitionSource is not ("shared" or "embedded") &&
+            !(DefinitionSource == "explicit" && Manifest == Path.GetFullPath(
+                Path.Combine(AssetsRoot, "Gimmicks", definition.ObjectName, "manifest.json"))))
+            return;
+
+        var modes = GimmickValidation.ShaderModes(definition).Select(pair => pair.Item2)
+            .Where(mode => mode.Samplers.GetValueOrDefault(CustomMaterial.NoiseSampler) == CustomMaterial.NoiseSprite)
+            .ToArray();
+        if (modes.Length == 0) return;
+        try
+        {
+            string path = ResourcePaths.ContainedFile(AssetsRoot, page);
+            // The page is shared with the host's common FX, not resident in each object's sprite cache.
+            if (options.ReadImageSize != null)
+                new ImageResourceBudget(options.ReadImageSize, options.Unlimited).Check(path);
+            TextureFiles[page] = Resources[page] = path;
+            foreach (var mode in modes)
+                mode.ResolvedSamplers = new(mode.Samplers, StringComparer.Ordinal)
+                {
+                    [CustomMaterial.NoiseSampler] = page
+                };
+        }
+        catch (FileNotFoundException) { } // Older packs can still sample the sprite.
+        catch (Exception ex) when (ResourcePaths.IsResourceError(ex)) { Fail(page, ex.Message); }
     }
 
     static void ResolveAssets(NativeGimmickProfile result, GimmickDefinition definition,
@@ -457,7 +507,7 @@ public sealed class NativeGimmickProfile
         supported.UnionWith(NativeGimmickCapabilities.Mods(definition));
         supported.UnionWith(definition.FunctionPrograms.Values.SelectMany(program => program.Inputs));
         supported.UnionWith(definition.Signals.Keys);
-        foreach (var rule in definition.SkinRules) if (rule.Mod != null) supported.Add(rule.Mod);
+        foreach (var rule in NativeNoteSkinState.Rules(definition)) if (rule.Mod != null) supported.Add(rule.Mod);
         if (definition.Sequence is { } sequence)
         {
             supported.UnionWith(sequence.Mods.Values);

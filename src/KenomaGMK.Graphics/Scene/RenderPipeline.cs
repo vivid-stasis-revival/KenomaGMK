@@ -7,30 +7,40 @@ public static partial class RenderPipeline
 {
     public readonly record struct Extent(int Width,int Height);
 
-    /// <summary>Keep the sampled scene at source resolution. A terminal application draw
-    /// with row- or position-dependent distortion rasterizes onto its presentation grid.
-    /// Passes feeding a source-sized consumer retain that consumer's domain.</summary>
+    /// <summary>Never downsample an explicitly larger source before presentation.</summary>
+    public static Extent DrawableExtent(Extent source, Extent presentation) =>
+        presentation.Width >= source.Width && presentation.Height >= source.Height ? presentation : source;
+
+    // Retained for existing hosts that explicitly request a distortion-only pass.
     public static Extent ApplicationExtent(Extent source, Extent presentation, bool distorted, bool sourceConsumer)
-        => distorted && !sourceConsumer && presentation.Width >= source.Width && presentation.Height >= source.Height
-            ? presentation : source;
+        => distorted && !sourceConsumer ? DrawableExtent(source, presentation) : source;
 
     public readonly record struct PresentationPlan(Extent World, Extent Output, bool Desktop)
     {
         // The desktop reads the application even when both grids happen to be identical.
         public bool SeparateWorld => Desktop || World != Output;
+        // A GUI Begin shader can follow a source-sized proxy in the same frame.
+        public bool PostToOutput { get; init; }
     }
 
-    /// <summary>Draw GUI uses 320x180 coordinates, not necessarily a 320x180 raster.
-    /// Times reads an intact application surface (including Draw End feedback) in GUI Begin.
-    /// Story portraits and text use the drawable grid without changing ordinary Draw backgrounds.</summary>
-    public static PresentationPlan PlanPresentation(Extent source, Extent presentation, bool distorted,
-        string? activeComposite, bool storyGui)
+    // 6222: obj_resolution_handler sets application_surface size and GUI coordinates
+    // independently. Draw_73 still writes the application; after unbinding a surface,
+    // Draw_74/64/75 rasterize on the drawable, even between two visible GUI draws.
+    public static PresentationPlan PlanPresentation(Extent source, Extent presentation,
+        in FrameComposition frame, string? activeComposite)
     {
         bool desktop = activeComposite == "desktop";
-        var world = ApplicationExtent(source, presentation, distorted, desktop);
-        var output = desktop || storyGui ? ApplicationExtent(world, presentation, true, false) : world;
-        return new(world, output, desktop);
+        var output = frame.InspectApplication ? source : DrawableExtent(source, presentation);
+        bool postToOutput = frame.ObjectShader && !desktop && PostTargetsGui(frame);
+        // Quantize, snapshots and late proxies preceding a terminal shader still use the source.
+        var world = postToOutput && !frame.LateProxy ? output : source;
+        return new(world, output, desktop) { PostToOutput = postToOutput };
     }
+
+    // Compatibility entry point for hosts without a compiled frame. Dialogue is not a render target.
+    public static PresentationPlan PlanPresentation(Extent source, Extent presentation, bool distorted,
+        string? activeComposite, bool storyGui) =>
+        PlanPresentation(source, presentation, new FrameComposition { ObjectShader = distorted }, activeComposite);
 
     public static bool DistortsPresentation(NativeShaderPass pass)
     {
@@ -41,22 +51,18 @@ public static partial class RenderPipeline
             double.IsFinite(values[0]) && values[0] != 0;
     }
 
-    /// <summary>Resolve the target grid for the object post-processing chain from the compiled
-    /// frame topology and evaluated passes, rather than letting each host guess separately.</summary>
-    public static Extent PostPassExtent(in FrameComposition frame, Extent source, Extent presentation,
-        System.Collections.Generic.IReadOnlyList<NativeShaderPass> postPasses)
+    static bool PostTargetsGui(in FrameComposition frame)
     {
-        bool preProxy = !(frame.LateProxy && frame.PostAfterProxy);
-        bool sourceConsumer = frame.ScreenFilter
-            || frame.Composite && (!frame.CompositeAfterGui || preProxy && frame.CompositeApplication)
-            || preProxy && (frame.LateProxy || frame.AfterEffects);
-        bool distorted = false;
-        for (int i = 0; i < postPasses.Count; i++)
-        {
-            if (DistortsPresentation(postPasses[i])) { distorted = true; break; }
-        }
-        return ApplicationExtent(source, presentation, distorted, sourceConsumer);
+        if (frame.InspectApplication || frame.ScreenFilter || frame.Composite && !frame.CompositeAfterGui)
+            return false;
+        if (frame.LateProxy && frame.PostAfterProxy) return true;
+        return !frame.LateProxy && !frame.AfterEffects && !(frame.Composite && frame.CompositeApplication);
     }
+
+    /// <summary>The last shader's destination is determined by its consumer, not its uniforms.</summary>
+    public static Extent PostPassExtent(in FrameComposition frame, Extent source, Extent presentation,
+        System.Collections.Generic.IReadOnlyList<NativeShaderPass> postPasses) =>
+        postPasses.Count != 0 && PostTargetsGui(frame) ? DrawableExtent(source, presentation) : source;
 
     /// <summary>Execute an ordered filter chain. Allocate scratch slots only when needed,
     /// never sample the destination, and feed the actual result (including a bypassed

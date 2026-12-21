@@ -38,12 +38,11 @@ public static class RoomEffectEvaluator
             material.LinearSamplers.Count == 0 ? material.Samplers.Keys.ToArray() : material.LinearSamplers,
             material.ClampSamplers);
 
-    public static NativeShaderPass ToShaderPass(GimmickShaderMode mode, Func<GimmickScalar, double> scalar) =>
-        new(mode.Shader,
-            FrameBinding.Evaluate(mode, scalar),
-            new ReadOnlyDictionary<string, string>(mode.Samplers),
-            mode.LinearSamplers,
-            mode.ClampSamplers);
+    public static NativeShaderPass ToShaderPass(GimmickShaderMode mode, Func<GimmickScalar, double> scalar)
+    {
+        var material = FrameBinding.EvaluateMaterial(mode, scalar);
+        return new(material.Shader, material.Uniforms, material.Samplers, material.LinearSamplers, material.ClampSamplers);
+    }
 
     /// <summary>Evaluate uniforms with one source color convention. The recolor script passes
     /// GameMaker color_get_* byte components, not normalized shader vertex tint channels.</summary>

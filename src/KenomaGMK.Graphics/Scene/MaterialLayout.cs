@@ -41,6 +41,15 @@ public sealed class MaterialLayout
         IReadOnlyDictionary<string,RenderPipeline.Extent> resources,bool premultiplied)
     {
         double[]? data=premultiplied && field=="gm_pPreMultiplyAlpha"?[1]:pass.Uniforms.GetValueOrDefault(field);
+        // SDL3 reflects scalar arrays as name[0], name[1], ... with a 16-byte stride.
+        // GameMaker uploads one contiguous list under the base name. A baked
+        // array or an explicitly indexed binding must keep its original layout.
+        int start = data == null && field.EndsWith(']') ? field.LastIndexOf('[') : -1;
+        if (start > 0 &&
+            int.TryParse(field.AsSpan(start + 1, field.Length - start - 2),
+                System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int index) &&
+            pass.Uniforms.TryGetValue(field[..start], out var values) && (uint)index < (uint)values.Length)
+            data = [values[index]];
         if(data==null || data.Any(v=>!double.IsFinite(v)))
         {
             if(field=="__nativeVertexColor")data=[1,1,1,1];

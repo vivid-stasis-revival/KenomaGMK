@@ -144,7 +144,8 @@ internal static class UnifiedEmitterChecks
         slashEngine.Advance(0,false,null,"scene_gameplay");
         var slashOutput = new List<NativeLineCommand>();
         NativeSequenceEmitter.AppendSlashes(slashSequence,slashEngine.Events,100,slashOutput);
-        if(slashOutput.Count!=127 || slashEngine.Events[0].Value!=126 || slashEngine.Events[1].Value!=1
+        // 0.25 beat at 120 BPM = 125 ms: repeat(1 + 125/10) plus one gun.
+        if(slashOutput.Count!=15 || slashEngine.Events[0].Value!=14 || slashEngine.Events[1].Value!=1
             || slashEngine.Events[0].VisualSeed!=0 || slashEngine.Events[1].VisualSeed!=1 || slashEngine.Events[0].SourceOrder!=19)
             throw new Exception("Sequence callback ordinal, duration arguments or trigger source identity changed");
 

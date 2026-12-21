@@ -8,6 +8,8 @@ public sealed class GimmickShaderMode
     public string Shader { get; set; } = "";
     public Dictionary<string, GimmickScalar[]> Uniforms { get; set; } = [];
     public Dictionary<string, string> Samplers { get; set; } = [];
+    // Resolved sampler IDs are session-local. Keep the sprite declaration intact for drawing and export.
+    internal Dictionary<string, string>? ResolvedSamplers { get; set; }
     public string[] LinearSamplers { get; set; } = [];
     public string[] ClampSamplers { get; set; } = [];
 }
