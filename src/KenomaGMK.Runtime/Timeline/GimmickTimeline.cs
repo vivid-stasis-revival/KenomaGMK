@@ -4,6 +4,7 @@ using KenomaGMK.Core;
 using KenomaGMK.Native;
 using KenomaGMK.Runtime.Definitions;
 using KenomaGMK.Runtime.Events;
+using KenomaGMK.Runtime.Effects;
 using KenomaGMK.Runtime.Mpf;
 using KenomaGMK.Runtime.Particles;
 using KenomaGMK.Runtime.Profiles;
@@ -241,14 +242,16 @@ public sealed partial class GimmickTimeline
         KenomaGMK.Graphics.Scene.RenderPipeline.PrepareFeedbackOpacity(FeedbackOpacity(time));
     }
 
-    // SELF freezes song time at storycheck2. Before that cue uialpha is also
-    // zero, but the old-TV gameplay still needs its feedback.
+    public double FixedHudOpacity(double time) => Math.Clamp(Get("uialpha", time), 0, 1);
+
     public double FeedbackOpacity(double time)
     {
-        if (Native?.Data is not { ObjectName: "obj_self_gimmick", Interludes.Count: > 0 } ||
-            !callbackTimes.TryGetValue("storycheck2", out var cues) || cues.Count == 0 || time < cues[0])
-            return 1;
-        return Math.Clamp(Get("uialpha", time), 0, 1);
+        var (enabled, intro) = RoomEffectEvaluator.FeedbackFade(Native?.Data, Native?.ResourceRoom,
+            Native?.ResourcePackLoaded == true);
+        if (!enabled) return 1;
+        if (intro != null && callbackTimes.TryGetValue(intro.Callback, out var cues) &&
+            cues.Count > 0 && time >= cues[0] + intro.Duration) return 1;
+        return FixedHudOpacity(time);
     }
 
     bool TryNativeBase(string name, double time, int proxy, out double value)

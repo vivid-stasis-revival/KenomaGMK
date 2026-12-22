@@ -135,6 +135,8 @@ public sealed class GimmickDefinition
     public bool? UseNativeColorControls { get; set; }
     public bool UseRecolorTint { get; set; }
     public bool HudBeforePost { get; set; }
+    /// <summary>Initial global.fade_in_track. Null derives the default from the source components.</summary>
+    public bool? FadeInTrack { get; set; }
     public string? HudAfterPostWhenPositive { get; set; }
     public bool ProxyMode00 { get; set; }
     public bool UseCommonWhiteFlash { get; set; } = true;

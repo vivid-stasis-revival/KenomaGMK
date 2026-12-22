@@ -123,6 +123,21 @@ public static class RoomEffectEvaluator
         definition is { HudBeforePost: true } &&
         (definition.HudAfterPostWhenPositive is not { } gate || readMod(gate) <= 0);
 
+    // 6222: drawInGui controls placement only. The paired track/UI intro
+    // clears global.fade_in_track at the first callback's scheduled end.
+    internal static (bool Enabled, GimmickCallbackFade? Intro) FeedbackFade(
+        GimmickDefinition? definition, string? room, bool packLoaded)
+    {
+        if (definition == null || definition.FadeInTrack == false) return (false, null);
+        if (definition.CallbackFades.TryGetValue("uialpha", out var ui)
+            && definition.CallbackFades.TryGetValue("bgalph", out var track)
+            && ui.Callback == track.Callback && ui.RestartUntilInitialCompletion
+            && (!ui.RequireResourcePack || packLoaded)
+            && (ui.RequireResourceRoom == null || ui.RequireResourceRoom == room))
+            return (true, ui);
+        return (definition.FadeInTrack ?? definition.HasBehavior("crt-console"), null);
+    }
+
     public static NativeRenderPolicy BuildPolicy(
         GimmickDefinition? definition,
         string objectName,
@@ -139,6 +154,7 @@ public static class RoomEffectEvaluator
                 ProxyBoundary = placement
             };
         }
+        var (fadeFeedback, intro) = FeedbackFade(definition, resolvedRoom, packLoaded: false);
         return new()
         {
             ApplyMask = definition.HasBehavior("masked-starfield"),
@@ -149,8 +165,8 @@ public static class RoomEffectEvaluator
             ProxyBoundary = placement,
             AmbientParticles = definition.AmbientParticles,
             DisableJacketMultiply = definition.DisableJacketMultiply,
-            FadeFixedHudWithUiAlpha = objectName is "obj_self_gimmick" or "obj_stopmotion_gimmick"
-                || (objectName == "obj_astellion_gimmick" && resolvedRoom == "scene_gameplay_fl_astellion"),
+            FadeFeedbackWithUiAlpha = fadeFeedback,
+            FeedbackFadeEnd = intro == null ? null : (intro.Callback, intro.Duration * 1000),
             HudBeforePost = FeedbackBeforePost(definition, readMod),
             UseCommonPostProcessing = definition.UseCommonPostProcessing,
             UseNativeColorControls = definition.UseNativeColorControls ?? true,

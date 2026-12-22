@@ -103,6 +103,25 @@ public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool Pro
     public double Value(string name, double fallback = 0) => Globals.GetValueOrDefault(name, fallback);
     public float HallOfMirrors => (float)Value("hom");
     public float UiAlpha => (float)Value("uialpha", 1);
+    /// <summary>cc.Draw: score, pause, caption, difficulty, judgement statistics and pace.</summary>
+    public float FixedHudAlpha => Policy.FadeFixedHudWithUiAlpha ? Math.Clamp(UiAlpha, 0f, 1f) : 1f;
+
+    /// <summary>Combo and live judgement use the separate 6222 global.fade_in_track switch.</summary>
+    public float FeedbackAlpha
+    {
+        get
+        {
+            if (Globals.TryGetValue("fade_in_track", out double live))
+                return live > .5 ? Math.Clamp(UiAlpha, 0f, 1f) : 1f;
+            if (!Policy.FadeFeedbackWithUiAlpha) return 1f;
+            if (Policy.FeedbackFadeEnd is { } end)
+                foreach (var ev in Events)
+                    if (ev.Name == end.Callback && TimeMs >= ev.TimeMs + end.DurationMs)
+                        return 1f;
+            return Math.Clamp(UiAlpha, 0f, 1f);
+        }
+    }
+
     public float Contrast => (float)Value("fx_contrast", 1);
     public float ChromaDistortion => (float)Value("fx_chroma_distort");
     public float Glow => (float)Value("fx_glow");
@@ -577,7 +596,10 @@ public sealed record NativeRenderPolicy
     public bool AmbientParticles { get; init; } = true;
     public bool DisableJacketMultiply { get; init; }
     public bool HudBeforePost { get; init; }
-    public bool FadeFixedHudWithUiAlpha { get; init; }
+    // Fixed means outside the proxy, not exempt from cc.mod_uialpha.
+    public bool FadeFixedHudWithUiAlpha { get; init; } = true;
+    public bool FadeFeedbackWithUiAlpha { get; init; }
+    public (string Callback, double DurationMs)? FeedbackFadeEnd { get; init; }
     public bool UseCommonPostProcessing { get; init; } = true;
     public bool UseNativeColorControls { get; init; }
     public bool UseCommonWhiteFlash { get; init; } = true;

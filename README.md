@@ -171,6 +171,12 @@ Kuroaki/Gimmick 与 NullifiedVS 均提供针对实际工作树的完整集成补
 
 ## Shaders & Rendering
 
+### HUD 与判定反馈的透明度（6222）
+
+- 普通 HUD（分数、底栏、曲名、难度、判定统计、PACE）使用 `SceneFrame.FixedHudAlpha`，无论在代理内还是固定层绘制。旧接口 `Policy.FadeFixedHudWithUiAlpha` 默认开启，不能用它判断连击或即时判定。
+- 即时判定与连击使用 `SceneFrame.FeedbackAlpha`。如宿主掌握当前 `global.fade_in_track`，将它作为 0/1 写入 `Globals["fade_in_track"]`；未提供时使用对象定义的 `fadeInTrack`、组件及进场回调状态。回调时间取自 `SceneFrame.Events`，单位毫秒。
+- 离线时间轴用 `FixedHudOpacity(seconds)` 和 `FeedbackOpacity(seconds)`。走 `PrepareFrame` + `RenderPipeline` 时，独立反馈 pass 已应用透明度，勿再乘一次。绘制阶段和透明度是独立的。
+
 `KenomaGMK.SDL3` 默认分发 Proxy SPIR-V。KG 和 NVS 在设备初始化之后使用公共库转换后端代码并复用磁盘缓存。配置、缓存层级和实测包体见 [Shader 启动与缓存](docs/SHADER_STARTUP.md)。
 
 Startup 模式会创建内置 Shader 与可静态确定的图形管线；动态谱面 Shader 仍按需创建并单独分类。设置 `KENOMA_SHADER_DIAGNOSTICS=1` 可在两个宿主启动完成与退出时打印真实计数，包括磁盘/内存命中、GPU Shader、管线创建与启动后意外创建。

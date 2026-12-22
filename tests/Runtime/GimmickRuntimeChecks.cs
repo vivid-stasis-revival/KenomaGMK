@@ -26,6 +26,37 @@ internal static class GimmickRuntimeChecks
         void Near(double a, double b, string msg) => Check(Math.Abs(a - b) < 1e-6, $"{msg} ({a} != {b})");
         NativeSourceChecks.Run();
 
+        // The rendering pass and the chart identity do not decide which alpha to use.
+        var globals = new Dictionary<string, double> { ["uialpha"] = .25 };
+        var frame = new KenomaGMK.Graphics.Scene.SceneFrame(0, 0, false, false, [], globals, [], []);
+        foreach (var defn in new GimmickDefinition?[] { null, new(), new() { HudBeforePost = true } })
+        {
+            var policy = RoomEffectEvaluator.BuildPolicy(defn, "renamed", "room", Pipeline.ProxyBoundary.Field, true, _ => 0);
+            var sample = frame with { Policy = policy };
+            Check(policy.FadeFixedHudWithUiAlpha && !policy.FadeFeedbackWithUiAlpha, "Ordinary HUD policy");
+            foreach (double alpha in new[] { 0d, .25, 1d })
+            {
+                globals["uialpha"] = alpha;
+                Near(sample.FixedHudAlpha, alpha, "Fixed HUD tracks uialpha");
+                Near(sample.FeedbackAlpha, 1, "Judgement and combo stay visible");
+            }
+        }
+        globals["uialpha"] = .25;
+        globals["fade_in_track"] = 1;
+        Near(frame.FeedbackAlpha, .25, "Live fade_in_track");
+        globals.Remove("fade_in_track");
+        var introFade = new GimmickCallbackFade { Callback = "begin", Duration = 9,
+            RequireResourceRoom = "intro", RestartUntilInitialCompletion = true };
+        var introDef = new GimmickDefinition { CallbackFades = { ["bgalph"] = introFade, ["uialpha"] = introFade } };
+        var intro = frame with {
+            Policy = RoomEffectEvaluator.BuildPolicy(introDef, "renamed", "intro", Pipeline.ProxyBoundary.None, true, _ => 0),
+            Events = [new("begin", 1000, 0, 0, 0, 0, 0), new("begin", 3000, 0, 0, 0, 0, 1)] };
+        Near((intro with { TimeMs = 10000 }).FeedbackAlpha, 1, "Intro ends at first callback plus duration");
+        Near((intro with { TimeMs = 9999 }).FeedbackAlpha, .25, "Intro rewind");
+        Near((intro with { TimeMs = 10000 }).FixedHudAlpha, .25, "HUD still fades after intro");
+        Check(!RoomEffectEvaluator.BuildPolicy(introDef, "renamed", "other", Pipeline.ProxyBoundary.None, true, _ => 0)
+            .FadeFeedbackWithUiAlpha, "Room guard");
+
         var app = Pipeline.LogicalExtent;
         var drawable = Pipeline.SourceGrid(1280);
         var filter = new GimmickDefinition
@@ -94,7 +125,7 @@ internal static class GimmickRuntimeChecks
             self.Mods.Add(new(2, 0, "linear", 0, 1, "storycheck2", -1, 1));
             self.Mods.Add(new(4, 3, "linear", 0, 1, "uialpha", -1, 2));
             File.WriteAllText(defPath, """
-                {"version":2,"objectName":"obj_self_gimmick","extraMods":["storycheck2"],
+                {"version":2,"objectName":"obj_self_gimmick","fadeInTrack":true,"extraMods":["storycheck2"],
                  "signals":{"storycheck2":{"signal":"storycheck2"}},
                  "interludes":[{"trigger":"storycheck2","steps":[{"text":"test"}]}]}
                 """);
@@ -108,7 +139,7 @@ internal static class GimmickRuntimeChecks
             Near(story.FeedbackOpacity(4), 0, "SELF before fade");
             Near(story.FeedbackOpacity(5.5), .5, "SELF feedback follows uialpha");
             Near(story.FeedbackOpacity(7), 1, "SELF feedback restored");
-            Near(story.FeedbackOpacity(1), 1, "SELF rewind before interlude");
+            Near(story.FeedbackOpacity(1), 0, "Source enables fade_in_track in Create, not at dialogue start");
         }
         finally { Directory.Delete(defDir, true); }
         var timeline = new GimmickTimeline(chart, new GimmickTimeline.Options
