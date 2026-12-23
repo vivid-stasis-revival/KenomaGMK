@@ -45,43 +45,101 @@ public static class PlayfieldLayerBands
         string HoldOverlaySprite,
         int HoldOverlayFrame,
         bool HoldOverlayFromSequence,
-        float HoldOverlayAlpha);
+        float HoldOverlayAlpha)
+    {
+        public bool DrawNotes { get; init; } = true;
+        public bool DrawPressedHolds { get; init; }
+        public bool DrawModernLaneBeams { get; init; }
+        public bool DrawLegacyLaneBeams { get; init; }
+        public bool DrawLegacyHitParticles { get; init; }
+        public bool DrawFixedJudgmentStage { get; init; }
+        public bool SplitFixedJudgmentUsesProxy { get; init; }
+        public int? AfterRailsRoomLayerMaxDepth { get; init; }
+        public int WorldBackgroundRoomLayerMinDepth { get; init; } = int.MinValue;
+        public bool DrawFixedJudgmentStars { get; init; } = true;
+        public bool DrawWorldBackgroundStars { get; init; }
+        public bool DrawCustomDfFlashes { get; init; }
+        public bool DrawOperationConsoleHoldOverlay { get; init; }
+        public bool DrawPlayfieldSubtitles { get; init; }
+        public bool DrawWorldSubtitles { get; init; } = true;
+        public bool DrawHitFeedback { get; init; } = true;
+        public bool DrawCommonWhiteFlash { get; init; } = true;
+    }
 
     public const double PreFieldMaxPriority = -200;
+    // cc.Create: obj_pressed_holds (depth 150) sits behind hold overlay (0) and notes (-350).
+    public const double PressedHoldsPriority = -150;
     public const double AfterRailsMaxPriority = -100;
     public const double BeforeHoldOverlayMaxPriority = 0;
     public const double BeforeSubtitlesMaxPriority = 10;
     public const double BeforeCheckerMaxPriority = 50;
     public const double BeforeNotesMaxPriority = 350;
+    // 6222 o_pressindicator (depth -360) sits between notes (-350) and feedback (-375).
+    public const double LaneBeamsPriority = 360;
     // 6222 handle_judgement_normal/wide create both the outline and its particles at depth -375.
     public const double BeforeHitFeedbackMaxPriority = 375;
     public const double BeforeCoversMaxPriority = 400;
     public const double BeforeHudMaxPriority = 1000;
 
-    public enum Layer { Rails, AfterRails, FixedJudgment, HoldOverlay, BeforeNotes, Subtitles, Checker, Notes, Covers, HitFeedback }
+    public enum Layer
+    {
+        Rails, AfterRails, FixedJudgment, HoldOverlay, BeforeNotes, Subtitles, Checker, Notes, Covers, HitFeedback,
+        PressedHolds, LaneBeams, LegacyLaneBeams, LegacyHitParticles
+    }
+
+    static readonly PlayfieldOverlayPlan DefaultBandPlan = new(
+        true, false, DefaultRailsSprite, 1f, false,
+        true, DefaultHoldOverlaySprite, 0, false, 1f);
 
     /// <summary>Execute the depth bands of the playable field, not the final GUI. Each host
     /// resolves its own images, input feedback and working target; neither orders these bands.</summary>
-    public static void Draw(System.Action<Layer> draw,System.Action<double,double> images)
+    public static void Draw(System.Action<Layer> draw, System.Action<double, double> images) =>
+        Draw(in DefaultBandPlan, draw, images);
+
+    /// <summary>
+    /// 按共享 <see cref="PlayfieldOverlayPlan"/> 执行完整游玩场深度序列，包含按住长条（-150）、
+    /// 现代轨道光效（360）及 Legacy 深度 -1000 光效与命中粒子的切分与调度。
+    /// </summary>
+    public static void Draw(in PlayfieldOverlayPlan plan, System.Action<Layer> draw, System.Action<double, double> images)
     {
         draw(Layer.Rails);
         draw(Layer.AfterRails);
-        images(PreFieldMaxPriority,AfterRailsMaxPriority);
+        if (plan.DrawPressedHolds)
+        {
+            images(PreFieldMaxPriority, PressedHoldsPriority);
+            draw(Layer.PressedHolds);
+            images(PressedHoldsPriority, AfterRailsMaxPriority);
+        }
+        else
+        {
+            images(PreFieldMaxPriority, AfterRailsMaxPriority);
+        }
         draw(Layer.FixedJudgment);
-        images(AfterRailsMaxPriority,BeforeHoldOverlayMaxPriority);
+        images(AfterRailsMaxPriority, BeforeHoldOverlayMaxPriority);
         draw(Layer.HoldOverlay);
         draw(Layer.BeforeNotes);
-        images(BeforeHoldOverlayMaxPriority,BeforeSubtitlesMaxPriority);
+        images(BeforeHoldOverlayMaxPriority, BeforeSubtitlesMaxPriority);
         draw(Layer.Subtitles);
-        images(BeforeSubtitlesMaxPriority,BeforeCheckerMaxPriority);
+        images(BeforeSubtitlesMaxPriority, BeforeCheckerMaxPriority);
         draw(Layer.Checker);
-        images(BeforeCheckerMaxPriority,BeforeNotesMaxPriority);
+        images(BeforeCheckerMaxPriority, BeforeNotesMaxPriority);
         draw(Layer.Notes);
-        images(BeforeNotesMaxPriority,BeforeHitFeedbackMaxPriority);
+        if (plan.DrawModernLaneBeams)
+        {
+            images(BeforeNotesMaxPriority, LaneBeamsPriority);
+            draw(Layer.LaneBeams);
+            images(LaneBeamsPriority, BeforeHitFeedbackMaxPriority);
+        }
+        else
+        {
+            images(BeforeNotesMaxPriority, BeforeHitFeedbackMaxPriority);
+        }
         draw(Layer.HitFeedback);
-        images(BeforeHitFeedbackMaxPriority,BeforeCoversMaxPriority);
+        images(BeforeHitFeedbackMaxPriority, BeforeCoversMaxPriority);
         draw(Layer.Covers);
-        images(BeforeCoversMaxPriority,BeforeHudMaxPriority);
+        images(BeforeCoversMaxPriority, BeforeHudMaxPriority);
+        if (plan.DrawLegacyLaneBeams) draw(Layer.LegacyLaneBeams);
+        if (plan.DrawLegacyHitParticles) draw(Layer.LegacyHitParticles);
     }
 
 }

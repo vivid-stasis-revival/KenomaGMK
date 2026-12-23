@@ -164,6 +164,31 @@ public static class NativeSequenceEmitter
         bool drawNotes,
         bool legacyUi,
         bool hasFixedJudgmentStage,
+        Func<string, double> mod) =>
+        EvaluatePlayfieldOverlays(
+            definition?.ObjectName ?? "",
+            definition,
+            proxyBoundary,
+            hasProxyEvents: proxyBoundary != RenderPipeline.ProxyBoundary.None,
+            drawNotes,
+            legacyUi,
+            hasFixedJudgmentStage,
+            laneBeamOpacity: 0,
+            mod);
+
+    /// <summary>
+    /// 统一求值游玩场完整渲染计划：包含轨道、Hold Overlay、固定判定拆分、按住长条与轨道光效时机、
+    /// Legacy 深度 -1000 光效与粒子、PlayfieldLayerDepth 房间层分界及 Custom/Native 对象分支。
+    /// </summary>
+    public static PlayfieldLayerBands.PlayfieldOverlayPlan EvaluatePlayfieldOverlays(
+        string objectName,
+        GimmickDefinition? definition,
+        RenderPipeline.ProxyBoundary proxyBoundary,
+        bool hasProxyEvents,
+        bool drawNotes,
+        bool legacyUi,
+        bool hasFixedJudgmentStage,
+        double laneBeamOpacity,
         Func<string, double> mod)
     {
         float railsAlpha = drawNotes ? ClampOpacity(mod("bgalph")) : 0f;
@@ -176,16 +201,23 @@ public static class NativeSequenceEmitter
         bool splitFixedJudgment = hasFixedJudgment
             && definition?.ApplicationProxy != true
             && proxyBoundary != RenderPipeline.ProxyBoundary.AfterRoom;
+        bool splitUsesProxy = hasProxyEvents && definition?.DisableProxy != true;
 
         float holdAlpha = drawNotes ? ClampOpacity(mod("holdoverlayalpha")) : 0f;
         bool canDrawHold = drawNotes && DrawDefaultHoldOverlay(definition, sequenceReplacesOverlay: false);
-        NativeSpriteCommand? seqOverlay = canDrawHold && definition?.Sequence is { } seq
-            ? HoldOverlay(seq, mod)
-            : null;
-        string holdSprite = seqOverlay?.Sprite
-            ?? (legacyUi ? PlayfieldLayerBands.LegacyHoldOverlaySprite : PlayfieldLayerBands.DefaultHoldOverlaySprite);
-        int holdFrame = seqOverlay?.Frame ?? 0;
+        string? seqSprite = null;
+        bool hasSeqOverlay = canDrawHold && definition?.Sequence is { } seq
+            && Read(seq, mod, "whiteOverlay") >= .5
+            && seq.Sprites.TryGetValue("holdOverlay", out seqSprite);
+        string holdSprite = hasSeqOverlay
+            ? seqSprite!
+            : (legacyUi ? PlayfieldLayerBands.LegacyHoldOverlaySprite : PlayfieldLayerBands.DefaultHoldOverlaySprite);
+        int holdFrame = hasSeqOverlay ? 3 : 0;
         bool drawHold = canDrawHold && holdAlpha > 0f;
+
+        bool isCustom = objectName == "obj_custom_gimmick";
+        bool hasTargetTrack = definition?.HasBehavior("target-track") == true;
+        int? playfieldDepth = definition?.PlayfieldLayerDepth is { } depth ? (int)depth : null;
 
         return new PlayfieldLayerBands.PlayfieldOverlayPlan(
             DrawRails: drawRails,
@@ -196,8 +228,27 @@ public static class NativeSequenceEmitter
             DrawHoldOverlay: drawHold,
             HoldOverlaySprite: holdSprite,
             HoldOverlayFrame: holdFrame,
-            HoldOverlayFromSequence: seqOverlay != null,
-            HoldOverlayAlpha: holdAlpha);
+            HoldOverlayFromSequence: hasSeqOverlay,
+            HoldOverlayAlpha: holdAlpha)
+        {
+            DrawNotes = drawNotes,
+            DrawPressedHolds = drawNotes,
+            DrawModernLaneBeams = !legacyUi && drawNotes && laneBeamOpacity > 0,
+            DrawLegacyLaneBeams = legacyUi && drawNotes,
+            DrawLegacyHitParticles = legacyUi && drawNotes,
+            DrawFixedJudgmentStage = hasFixedJudgment,
+            SplitFixedJudgmentUsesProxy = splitUsesProxy,
+            AfterRailsRoomLayerMaxDepth = playfieldDepth,
+            WorldBackgroundRoomLayerMinDepth = playfieldDepth ?? int.MinValue,
+            DrawFixedJudgmentStars = !hasTargetTrack,
+            DrawWorldBackgroundStars = hasTargetTrack,
+            DrawCustomDfFlashes = isCustom,
+            DrawOperationConsoleHoldOverlay = drawNotes,
+            DrawPlayfieldSubtitles = isCustom,
+            DrawWorldSubtitles = !isCustom,
+            DrawHitFeedback = drawNotes,
+            DrawCommonWhiteFlash = !isCustom && definition?.UseCommonWhiteFlash != false
+        };
     }
 
     public static NativeRectCommand? EndFade(NativeSequenceDefinition sequence, double timeMs, Func<string?,double> triggerTimeMs) =>

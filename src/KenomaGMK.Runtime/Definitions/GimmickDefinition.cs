@@ -63,7 +63,12 @@ public sealed class GimmickDefinition
     public List<GimmickContextRule> ContextRules { get; set; } = [];
     public double? PlayfieldLayerDepth { get; set; }
 
-    public GimmickBehaviorDefinition? Behavior(string type) => Behaviors.FirstOrDefault(component => component.Type == type);
+    public GimmickBehaviorDefinition? Behavior(string type)
+    {
+        for (int i = 0; i < Behaviors.Count; i++)
+            if (Behaviors[i].Type == type) return Behaviors[i];
+        return null;
+    }
     public bool HasBehavior(string type) => Behavior(type) != null;
 
     public string DisplayName { get; set; } = "OBJECT PROFILE";

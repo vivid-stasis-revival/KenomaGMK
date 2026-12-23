@@ -390,3 +390,4 @@ if (args.Length == 2 && args[0] == "--shader-cache") ShaderCacheChecks.Run(args[
 
     Console.WriteLine("PASS shared BuiltinMaterial mapping, PlayfieldLayerBands order, and SDL3 GpuBackend policy");
 }
+RenderMigrationChecks.Run();

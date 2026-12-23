@@ -391,9 +391,19 @@ public sealed partial class GimmickTimeline
         return Vector2.Lerp(particleOffsets[i], particleOffsets[Math.Min(i + 1, particleOffsets.Count - 1)], (float)(frame - i));
     }
 
+    static readonly string[] LaneXOffsetNames =
+    [
+        "xoffsetind0", "xoffsetind1", "xoffsetind2", "xoffsetind3",
+        "xoffsetind4", "xoffsetind5", "xoffsetind6", "xoffsetind7"
+    ];
+
     public static float Hash(uint n) => ParticleMotion.Hash(n);
     public static int DiamondFrame(float random) => AmbientParticleBuilder.DiamondFrame(random);
-    public double NoteX(double time, int lane, double distance) => NoteMovement.X((n, s) => Get(n, s), Bpm, time, lane, distance);
+    public double NoteX(double time, int lane, double distance)
+    {
+        string laneKey = (uint)lane < (uint)LaneXOffsetNames.Length ? LaneXOffsetNames[lane] : "xoffsetind" + lane;
+        return NoteMovement.XFromValues(Bpm.Beat(time), distance, Get("xoffset", time) + Get(laneKey, time), Get("beat", time));
+    }
     public double NoteY(double time, int lane, double distance) => NoteMovement.Y((n, s) => Get(n, s), Bpm, time, lane, distance);
 
     public static double Evaluate(IReadOnlyList<CustomTimeline.Segment> list, double t, double initial) =>

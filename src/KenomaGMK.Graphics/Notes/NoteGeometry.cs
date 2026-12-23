@@ -3,9 +3,15 @@ using System.Numerics;
 
 namespace KenomaGMK.Graphics.Notes;
 
-/// <summary>320×180、Y 轴向下的逻辑场地中，芯片和 bumper 共用的锚点补偿。</summary>
+/// <summary>320×180、Y 轴向下的逻辑场地中，芯片和 bumper 共用的锚点补偿与轨道横坐标。</summary>
 public static class NoteGeometry
 {
+    /// <summary>音符中心在 320×180 逻辑空间的横坐标；bumper 原点比 chip 靠右 11 像素。</summary>
+    public static float LaneX(int type, int lane) => (type is 1 or 7 or 8 ? 137 : 126) + 23 * lane;
+
+    /// <summary>以宽键标记和谱面轨道号计算 320×180 逻辑横坐标。</summary>
+    public static float LaneX(bool wide, int chartLane) => (wide ? 137 : 126) + 23 * chartLane;
+
     /// <summary>以度数判断不对称精灵原点应补偿的一个逻辑像素。按原 Draw 事件直接对余数加 450，避免二次归一化在边界改变结果。</summary>
     public static Vector2 SpriteAnchor(float x, float y, double degrees, bool bumper)
     {

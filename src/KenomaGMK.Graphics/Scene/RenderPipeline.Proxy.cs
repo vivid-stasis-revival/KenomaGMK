@@ -154,12 +154,28 @@ public static partial class RenderPipeline
             Matrix3x2.CreateTranslation(160, 90);
     }
 
+    /// <summary>判断给定 Proxy 边界是否需要跨帧 Application Proxy 与 Feedback 历史表面。</summary>
+    public static bool UsesApplicationProxy(ProxyBoundary boundary) =>
+        boundary is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom;
+
+    /// <summary>无堆分配求值 Other_20 反馈绘制参数；hom &lt;= 0 时返回 false。</summary>
+    public static bool TryComputeProxyFeedback(double hom, double beat, out FeedbackDraw draw)
+    {
+        if (hom <= 0)
+        {
+            draw = default;
+            return false;
+        }
+        draw = new((float)(-2 * Math.Sin(beat * Math.PI / 16)), (float)(hom * .96));
+        return true;
+    }
+
     /// <summary>Other_20 captures the current, already-composited proxy image (not the previous
     /// frame) before scaling it back over itself. Storage may retain the result in place.</summary>
     public static void ExecuteProxyFeedback<T>(double hom, double beat, Func<T> capture, Action<T, FeedbackDraw> blend)
     {
-        if (hom <= 0) return;
+        if (!TryComputeProxyFeedback(hom, beat, out var draw)) return;
         T image = capture();
-        blend(image, new((float)(-2 * Math.Sin(beat * Math.PI / 16)), (float)(hom * .96)));
+        blend(image, draw);
     }
 }

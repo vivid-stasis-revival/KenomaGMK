@@ -17,6 +17,16 @@ public sealed record EvaluatedMaterial(
 
 public static class FrameBinding
 {
+    /// <summary>单个 Proxy Pass 所需的对象语义策略（自定义扩展、00 模式及底栏清除）。</summary>
+    public readonly record struct ProxyPassPolicy(bool Custom, bool Mode00, bool ClearFooter);
+
+    /// <summary>统一求值 Proxy Pass 的对象类别、mode00 与底栏遮罩策略。</summary>
+    public static ProxyPassPolicy EvaluateProxyPass(string objectName, GimmickDefinition? definition) => new(
+        Custom: objectName == "obj_custom_gimmick",
+        Mode00: definition?.ProxyMode00 == true,
+        ClearFooter: objectName is "obj_base_gimmick" or "obj_custom_gimmick"
+            || definition is { ApplicationProxy: true, ClearProxyFooter: true });
+
     static readonly IReadOnlyDictionary<string, string> CustomMainSamplers =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -38,7 +48,7 @@ public static class FrameBinding
         ProxyBoundary proxy, bool effects)
     {
         if (!effects || definition?.SceneComposite is not { } composite ||
-            (composite == "desktop" && proxy is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom) ||
+            (composite == "desktop" && KenomaGMK.Graphics.Scene.RenderPipeline.UsesApplicationProxy(proxy)) ||
             !GimmickLifecycle.At(definition.CompositeLifecycle, events, time))
             return (source, null);
 

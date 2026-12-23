@@ -1,4 +1,5 @@
 using KenomaGMK.Core;
+using KenomaGMK.Graphics.Scene;
 
 namespace KenomaGMK.Runtime.Timeline;
 
@@ -42,12 +43,7 @@ public sealed partial class GimmickTimeline
     /// <summary>切换 HUD 时，从光柱当时的缩放重新开始补间。输入与输出均不依赖上一渲染帧。</summary>
     public (float Width, float Height) PressBeamAt(double press, double release, double time)
     {
-        const double rise = .0625, decay = .25;
-        static double Remaining(double dt, double duration)
-        {
-            double x = Math.Clamp(1 - dt / duration, 0, 1);
-            return x * x * x;
-        }
+        const double rise = LaneBeam.RiseSeconds, decay = LaneBeam.ReleaseSeconds;
         if (!double.IsFinite(press) || time < press) return (0, 0);
         double width = 1, start = press, missingHeight = 1;
         int index = SortedSearch.UpperBound(uiEdges, press, static edge => edge.Time);
@@ -55,14 +51,14 @@ public sealed partial class GimmickTimeline
         {
             double at = uiEdges[index].Time;
             if (at < release)
-                missingHeight *= Remaining(at - start, rise);
+                missingHeight *= LaneBeam.CubicRemaining(at - start, rise);
             else
-                width *= Remaining(at - Math.Max(start, release), decay);
+                width *= LaneBeam.CubicRemaining(at - Math.Max(start, release), decay);
             start = at;
         }
         if (time >= release)
-            return ((float)(width * Remaining(time - Math.Max(start, release), decay)), 1);
-        return (1, (float)(1 - missingHeight * Remaining(time - start, rise)));
+            return ((float)(width * LaneBeam.CubicRemaining(time - Math.Max(start, release), decay)), 1);
+        return (1, (float)(1 - missingHeight * LaneBeam.CubicRemaining(time - start, rise)));
     }
 
     public bool HasUiTransitions => uiEdges.Length != 0;
