@@ -295,3 +295,98 @@ if (args.Length == 2 && args[0] == "--shader-cache") ShaderCacheChecks.Run(args[
         inputs.Extents["blurred"].Width!=320||inputs.Extents["noise"].Height!=32)throw new Exception("Reflected sampler order or transient metadata");
     Console.WriteLine("PASS shared sampler binding order, wrapping and transient inputs");
 }
+
+{
+    // Shared playfield band sequence, legacy rail geometry, BuiltinMaterial lookup/diagnostics, and SDL3 GpuBackend policy.
+    var recordedBands = new List<string>();
+    KenomaGMK.Graphics.Scene.PlayfieldLayerBands.Draw(
+        layer => recordedBands.Add(layer.ToString()),
+        (lo, hi) => recordedBands.Add($"[{lo},{hi})"));
+    string[] expectedBands =
+    [
+        "Rails", "AfterRails", "[-200,-100)", "FixedJudgment", "[-100,0)",
+        "HoldOverlay", "BeforeNotes", "[0,10)", "Subtitles", "[10,50)",
+        "Checker", "[50,350)", "Notes", "[350,375)", "HitFeedback",
+        "[375,400)", "Covers", "[400,1000)"
+    ];
+    if (!System.Linq.Enumerable.SequenceEqual(recordedBands, expectedBands))
+        throw new Exception("PlayfieldLayerBands draw sequence changed: " + string.Join(" -> ", recordedBands));
+    if (KenomaGMK.Graphics.Scene.PlayfieldLayerBands.LegacyRailFills.Length != 7 ||
+        KenomaGMK.Graphics.Scene.PlayfieldLayerBands.LegacyRailFills[0].Bounds.X != 115 ||
+        KenomaGMK.Graphics.Scene.PlayfieldLayerBands.LegacyRailFills[^1].Bounds.X +
+        KenomaGMK.Graphics.Scene.PlayfieldLayerBands.LegacyRailFills[^1].Bounds.W != 206)
+        throw new Exception("LegacyRailFills geometry mismatch");
+
+    if (!KenomaGMK.Graphics.Scene.BuiltinMaterial.TryResolveInlineFragment(KenomaGMK.Graphics.Scene.BuiltinMaterial.Combine, out var combineSrc) ||
+        !combineSrc.Contains("blurred") ||
+        KenomaGMK.Graphics.Scene.BuiltinMaterial.ResolveShaderFileName("_filter_underwater_shader") != "water.frag" ||
+        KenomaGMK.Graphics.Scene.BuiltinMaterial.ResolveShaderFileName(KenomaGMK.Graphics.Scene.BuiltinMaterial.CustomMain) != "custom.frag")
+        throw new Exception("BuiltinMaterial mapping mismatch");
+    bool unknownRejected = false;
+    try { _ = KenomaGMK.Graphics.Scene.BuiltinMaterial.ResolveShaderFileName("_filter_nonexistent_shader"); }
+    catch (System.IO.InvalidDataException ex) when (ex.Message.Contains("_filter_nonexistent_shader")) { unknownRejected = true; }
+    if (!unknownRejected) throw new Exception("Unknown material did not emit explicit InvalidDataException diagnostic");
+
+    if (KenomaGMK.SDL3.GpuBackend.DefaultDriver(KenomaGMK.SDL3.GpuBackendPlatform.MacOS) != "metal" ||
+        KenomaGMK.SDL3.GpuBackend.DefaultDriver(KenomaGMK.SDL3.GpuBackendPlatform.IOS) != "metal" ||
+        KenomaGMK.SDL3.GpuBackend.DefaultDriver(KenomaGMK.SDL3.GpuBackendPlatform.Windows) != "direct3d12" ||
+        KenomaGMK.SDL3.GpuBackend.DefaultDriver(KenomaGMK.SDL3.GpuBackendPlatform.Linux) != "vulkan")
+        throw new Exception("Platform default GPU driver mismatch");
+
+    var winCandidates = KenomaGMK.SDL3.GpuBackend.Candidates(KenomaGMK.SDL3.GpuBackendPlatform.Windows);
+    if (winCandidates.Length != 2 || winCandidates[0].Driver != "direct3d12" || winCandidates[1].Driver != "vulkan")
+        throw new Exception("Windows GPU candidate fallback order changed");
+    var forcedCandidates = KenomaGMK.SDL3.GpuBackend.Candidates(KenomaGMK.SDL3.GpuBackendPlatform.MacOS, "vulkan");
+    if (forcedCandidates.Length != 1 || forcedCandidates[0].Driver != "vulkan" ||
+        forcedCandidates[0].AcceptedFormats != KenomaGMK.SDL3.GpuShaderFormatFlags.SpirV)
+        throw new Exception("Explicit GPU driver override failed to lock candidate");
+
+    if (KenomaGMK.SDL3.GpuBackend.SelectShaderFormat("metal", (uint)(KenomaGMK.SDL3.GpuShaderFormatFlags.Msl | KenomaGMK.SDL3.GpuShaderFormatFlags.MetalLib)) != KenomaGMK.SDL3.PackedShaderFormat.Msl ||
+        KenomaGMK.SDL3.GpuBackend.EntryPointFor(KenomaGMK.SDL3.PackedShaderFormat.Msl) != "main0" ||
+        KenomaGMK.SDL3.GpuBackend.SelectShaderFormat("direct3d12", (uint)KenomaGMK.SDL3.GpuShaderFormatFlags.Dxil) != KenomaGMK.SDL3.PackedShaderFormat.Dxil ||
+        KenomaGMK.SDL3.GpuBackend.SelectShaderFormat("vulkan", (uint)KenomaGMK.SDL3.GpuShaderFormatFlags.SpirV) != KenomaGMK.SDL3.PackedShaderFormat.SpirV ||
+        KenomaGMK.SDL3.GpuBackend.EntryPointFor(KenomaGMK.SDL3.PackedShaderFormat.SpirV) != "main")
+        throw new Exception("Driver/shader format or entry point matching failed");
+
+    foreach (var (badDriver, badFormats) in new (string, uint)[]
+    {
+        ("metal", (uint)KenomaGMK.SDL3.GpuShaderFormatFlags.SpirV),
+        ("direct3d12", (uint)KenomaGMK.SDL3.GpuShaderFormatFlags.SpirV),
+        ("vulkan", (uint)KenomaGMK.SDL3.GpuShaderFormatFlags.Msl),
+        ("opengl", (uint)KenomaGMK.SDL3.GpuShaderFormatFlags.SpirV),
+        ("", 0xFFu)
+    })
+    {
+        bool threw = false;
+        try { _ = KenomaGMK.SDL3.GpuBackend.SelectShaderFormat(badDriver, badFormats); }
+        catch (PlatformNotSupportedException) { threw = true; }
+        if (!threw) throw new Exception($"Unsupported driver/format combination ({badDriver}, 0x{badFormats:X}) was not rejected");
+    }
+
+    if (KenomaGMK.SDL3.GpuBackend.ParsePreference(null).Mode != KenomaGMK.SDL3.RenderDriverMode.AutoGpuWithFallback ||
+        KenomaGMK.SDL3.GpuBackend.ParsePreference("software").Mode != KenomaGMK.SDL3.RenderDriverMode.Software ||
+        KenomaGMK.SDL3.GpuBackend.ParsePreference("gpu") != new KenomaGMK.SDL3.RenderDriverPreference(KenomaGMK.SDL3.RenderDriverMode.RequireGpu, null) ||
+        KenomaGMK.SDL3.GpuBackend.ParsePreference("METAL") != new KenomaGMK.SDL3.RenderDriverPreference(KenomaGMK.SDL3.RenderDriverMode.RequireGpu, "metal"))
+        throw new Exception("RenderDriverPreference classification mismatch");
+
+    foreach (Action invalidCall in new Action[]
+    {
+        () => _ = KenomaGMK.SDL3.GpuBackend.ParsePreference("bogus-driver"),
+        () => _ = KenomaGMK.SDL3.GpuBackend.Candidates(KenomaGMK.SDL3.GpuBackendPlatform.MacOS, "opengl"),
+        () => _ = KenomaGMK.SDL3.GpuBackend.DefaultDriver(KenomaGMK.SDL3.GpuBackendPlatform.Other)
+    })
+    {
+        bool threw = false;
+        try { invalidCall(); }
+        catch (PlatformNotSupportedException) { threw = true; }
+        if (!threw) throw new Exception("Expected PlatformNotSupportedException for invalid GPU backend configuration");
+    }
+
+    if (!KenomaGMK.SDL3.GpuBackend.IsSoftwareVulkan("llvmpipe (LLVM 19)", "Mesa") ||
+        !KenomaGMK.SDL3.GpuBackend.IsSoftwareVulkan("Microsoft Basic Render Driver", "Dozen") ||
+        KenomaGMK.SDL3.GpuBackend.IsSoftwareVulkan("Apple M3 Max", "MoltenVK") ||
+        KenomaGMK.SDL3.GpuBackend.IsSoftwareVulkan("NVIDIA GeForce RTX 4080", "Dozen"))
+        throw new Exception("Software Vulkan heuristic mismatch");
+
+    Console.WriteLine("PASS shared BuiltinMaterial mapping, PlayfieldLayerBands order, and SDL3 GpuBackend policy");
+}

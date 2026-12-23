@@ -31,17 +31,225 @@ public static class RoomEffectEvaluator
         }
     }
 
+    static readonly IReadOnlyDictionary<string, string> EmptySamplers =
+        new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
+    static readonly IReadOnlyDictionary<string, string> LargeBlurSamplers =
+        new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["g_NoiseTexture"] = "_filter_large_blur_noise"
+        });
+    static readonly IReadOnlyDictionary<string, string> UnderwaterSamplers =
+        new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["g_DistortTexture"] = "_filter_underwater_noise_sprite"
+        });
+    static readonly string[] UnderwaterLinearSamplers = ["g_DistortTexture"];
+
     public static NativeShaderPass ToShaderPass(EvaluatedMaterial material) =>
         new(material.Shader,
             new ReadOnlyDictionary<string, double[]>(material.Uniforms),
             new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(material.Samplers, StringComparer.Ordinal)),
-            material.LinearSamplers.Count == 0 ? material.Samplers.Keys.ToArray() : material.LinearSamplers,
+            material.LinearSamplers,
             material.ClampSamplers);
 
     public static NativeShaderPass ToShaderPass(GimmickShaderMode mode, Func<GimmickScalar, double> scalar)
     {
         var material = FrameBinding.EvaluateMaterial(mode, scalar);
         return new(material.Shader, material.Uniforms, material.Samplers, material.LinearSamplers, material.ClampSamplers);
+    }
+
+    public static NativeShaderPass BuildLayerPass(GameFxProfile.Layer layer, double seconds, bool customObject,
+        bool nonBaseEffects, bool nativeColors, bool useRecolorTint, Func<string, double> readMod)
+    {
+        var material = EvaluateLayer(layer, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod);
+        PopulateNoiseSamplerMetadata(material.Uniforms, material.Samplers);
+        return new(
+            material.Shader,
+            new ReadOnlyDictionary<string, double[]>(material.Uniforms),
+            new ReadOnlyDictionary<string, string>(material.Samplers),
+            material.Samplers.Keys.ToArray(),
+            []);
+    }
+
+    /// <summary>求值背景热浪（LBG）与大半径模糊（BG_blurRadius）阶段。</summary>
+    public static void EvaluateBackgroundPasses(
+        GameFxProfile fx,
+        double seconds,
+        bool customObject,
+        bool nonBaseEffects,
+        bool nativeColors,
+        bool useRecolorTint,
+        bool distortBgEnabled,
+        Func<string, double> readMod,
+        List<NativeShaderPass> output)
+    {
+        output.Clear();
+        if (!distortBgEnabled) return;
+        var layer = fx.Find("LBG");
+        if (layer is { Enabled: true, Visible: true } && readMod("BG_ditortAmount") != 0 && readMod("BG_ditortScale") > 0)
+            output.Add(BuildLayerPass(layer, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod));
+
+        double radius = readMod("BG_blurRadius");
+        if (radius != 0)
+        {
+            var uniforms = new MaterialUniforms
+            {
+                ["gm_pSurfaceDimensions"] = [320, 180],
+                ["g_Radius"] = [radius]
+            };
+            PopulateNoiseSamplerMetadata(uniforms, LargeBlurSamplers);
+            output.Add(new(BuiltinMaterial.LargeBlur, new ReadOnlyDictionary<string, double[]>(uniforms),
+                LargeBlurSamplers, [], []));
+        }
+    }
+
+    /// <summary>求值轨道后方（深度 >= 0 或序列背景层）的单个房间滤镜层；未激活或零发光强度时返回 null。</summary>
+    public static NativeShaderPass? EvaluateBackdropPass(
+        GameFxProfile.Layer layer,
+        double seconds,
+        bool customObject,
+        bool nonBaseEffects,
+        bool nativeColors,
+        bool useRecolorTint,
+        bool jacketGlow,
+        Func<string, double> readMod)
+    {
+        if (!layer.Enabled || layer.Name == "glow" && !jacketGlow) return null;
+        bool visible = layer.VisibilityMod != null && !customObject
+            ? RoomVisibility.Enabled(readMod(layer.VisibilityMod))
+            : layer.Visible;
+        if (!visible) return null;
+        var pass = BuildLayerPass(layer, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod);
+        if (layer.Filter == "_effect_glow"
+            && (!pass.Uniforms.TryGetValue("g_GlowIntensity", out var glow) || glow.Length == 0 || glow[0] <= 0))
+            return null;
+        return pass;
+    }
+
+    /// <summary>
+    /// 统一求值前景公共房间滤镜链（独立 underwater、&lt; -2400 染色插入点、负深度房间滤镜、
+    /// 无房间配置时的 FX_red / FX_hue 回退）以及终止 Posterize 阶段。
+    /// </summary>
+    public static CommonPostOrder.PosterizePass PlanForegroundRoom(
+        GameFxProfile fx,
+        double seconds,
+        bool customObject,
+        bool nonBaseEffects,
+        bool nativeColors,
+        bool useRecolorTint,
+        bool useCommonPostProcessing,
+        Func<string, double> readMod,
+        List<NativeShaderPass> output,
+        out NativeShaderPass? terminalQuantize)
+    {
+        output.Clear();
+        terminalQuantize = null;
+        if (!useCommonPostProcessing) return CommonPostOrder.PosterizePass.None;
+
+        var roomPoster = fx.Find(CommonPostOrder.PosterizeLayer);
+        bool? roomPosterActive = roomPoster == null
+            ? null
+            : roomPoster.Depth < 0 && RoomVisibility.IsForegroundActive(roomPoster, customObject, nonBaseEffects, nativeColors, readMod);
+        var placement = CommonPostOrder.ResolvePosterize(
+            customObject,
+            roomPosterActive,
+            roomPoster == null ? readMod("fx_posterize_vis") : 0);
+
+        terminalQuantize = placement switch
+        {
+            CommonPostOrder.PosterizePass.AfterShaderRoom => BuildLayerPass(roomPoster!, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod),
+            CommonPostOrder.PosterizePass.AfterShaderFallback => BuiltinMaterial.Quantize(readMod("fx_posterize")),
+            _ => null
+        };
+
+        double underwater = readMod("fx_underwater");
+        if (fx.Find("FX_underwater") == null && Math.Abs(underwater) > .02)
+        {
+            var uniforms = new MaterialUniforms
+            {
+                ["gm_pSurfaceDimensions"] = [320, 180],
+                ["gm_pSurfaceTexelSize"] = [1.0 / 320, 1.0 / 180],
+                ["gm_pPreMultiplyAlpha"] = [1],
+                ["gm_pCamOffset"] = [0, 0],
+                ["gm_pTime"] = [seconds],
+                ["g_Distort1Scale"] = [20, 20],
+                ["g_Distort2Scale"] = [100, 100],
+                ["g_Distort1Speed"] = [seconds * .036 % 1],
+                ["g_Distort2Speed"] = [seconds * .011 % 1],
+                ["g_Distort1Amount"] = [underwater],
+                ["g_Distort2Amount"] = [underwater],
+                ["g_ChromaSpreadAmount"] = [0],
+                ["g_CamOffsetScale"] = [1],
+                ["g_GlintCol"] = [0, 0, 0, 1],
+                ["g_TintCol"] = [1, 1, 1, 1],
+                ["g_AddCol"] = [0, 0, 0, 1]
+            };
+            PopulateNoiseSamplerMetadata(uniforms, UnderwaterSamplers);
+            output.Add(new("_filter_underwater_shader", new ReadOnlyDictionary<string, double[]>(uniforms),
+                UnderwaterSamplers, UnderwaterLinearSamplers, []));
+        }
+
+        bool tintDrawn = false;
+        void EmitColoriseTint()
+        {
+            tintDrawn = true;
+            double intensity = readMod("fx_colorise_intensity");
+            if (!nonBaseEffects || intensity == 0) return;
+            var tint = Color.Hex((uint)Math.Clamp(readMod("fx_colorise_col_rgb"), 0, 16777215))
+                .Alpha(readMod("fx_colorise_col_alpha"));
+            var uniforms = new MaterialUniforms
+            {
+                ["gm_pPreMultiplyAlpha"] = [0],
+                ["g_Intensity"] = [intensity],
+                ["g_TintCol"] = [tint.R, tint.G, tint.B, tint.A]
+            };
+            output.Add(new("_filter_colourise_shader", new ReadOnlyDictionary<string, double[]>(uniforms),
+                EmptySamplers, [], []));
+        }
+
+        foreach (var layer in fx.Layers)
+        {
+            if (!layer.Enabled || layer.Depth >= 0) continue;
+            if (!tintDrawn && layer.Depth < -2400) EmitColoriseTint();
+            bool active = layer == roomPoster
+                ? placement == CommonPostOrder.PosterizePass.AtRoomDepth
+                : RoomVisibility.IsForegroundActive(layer, customObject, nonBaseEffects, nativeColors, readMod);
+            if (!active) continue;
+            var pass = BuildLayerPass(layer, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod);
+            if (layer.Filter == "_effect_glow"
+                && (!pass.Uniforms.TryGetValue("g_GlowIntensity", out var glow) || glow.Length == 0 || glow[0] <= 0))
+                continue;
+            output.Add(pass);
+        }
+
+        if (nonBaseEffects && (fx.Source == "none" || fx.AutoFallback))
+        {
+            if (fx.Find("FX_red") == null && RoomVisibility.Enabled(readMod("fx_red")))
+            {
+                var c = Color.Hsv((float)readMod("curcolor") / 255, 1);
+                var uniforms = new MaterialUniforms
+                {
+                    ["gm_pPreMultiplyAlpha"] = [0],
+                    ["g_Intensity"] = [readMod("fx_red_intensity")],
+                    ["g_TintCol"] = [c.R * 255f, c.G * 255f, c.B * 255f, c.A]
+                };
+                output.Add(new("_filter_colourise_shader", new ReadOnlyDictionary<string, double[]>(uniforms),
+                    EmptySamplers, [], []));
+            }
+            if (fx.Find("FX_hue") == null && (readMod("fx_hue_hue") != 0 || readMod("fx_hue_saturation") != 1))
+            {
+                var uniforms = new MaterialUniforms
+                {
+                    ["g_HueShift"] = [readMod("fx_hue_hue")],
+                    ["g_HueSaturation"] = [readMod("fx_hue_saturation")]
+                };
+                output.Add(new("_filter_hue_shader", new ReadOnlyDictionary<string, double[]>(uniforms),
+                    EmptySamplers, [], []));
+            }
+        }
+
+        if (!tintDrawn) EmitColoriseTint();
+        return placement;
     }
 
     /// <summary>Evaluate uniforms with one source color convention. The recolor script passes

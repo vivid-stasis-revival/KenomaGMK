@@ -55,9 +55,14 @@ public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool Pro
     /// <summary>Evaluated application-surface width; the GUI and fixed proxy history have separate grids.</summary>
     public int ApplicationWidth { get; init; } = 320;
     public bool DrawDefaultHoldOverlay { get; init; } = true;
+    public PlayfieldLayerBands.PlayfieldOverlayPlan PlayfieldOverlays { get; init; } =
+        new(true, false, PlayfieldLayerBands.DefaultRailsSprite, 1f, false,
+            true, PlayfieldLayerBands.DefaultHoldOverlaySprite, 0, false, 1f);
 
     /// <summary>房间各深度层的图像、平铺和独立特效配置。</summary>
     public IReadOnlyList<NativeRoomLayerFrame> RoomLayers { get; init; } = [];
+    /// <summary>前景公共房间滤镜链（已按原版深度与插入点排序）。</summary>
+    public IReadOnlyList<NativeShaderPass> RoomFilterPasses { get; init; } = [];
     /// <summary>场景后处理，顺序为提交顺序。</summary>
     public IReadOnlyList<NativeShaderPass> PostPasses { get; init; } = [];
     public IReadOnlyList<NativeFireworkBatch> Fireworks { get; init; } = [];

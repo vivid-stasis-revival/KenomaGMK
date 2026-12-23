@@ -26,7 +26,7 @@ public static class FireworkShaders
         stream.ReadExactly(bytes);
         var code=library.Prepare(bytes,1,format,$"{samplers}/{uniforms}");
         library.RecordShaderPreparation(library.StartupCompleted,builtIn:true);
-        var shader=ShaderStage.Create(device,code.Span,format==16?"main0":"main",format,1,samplers,uniforms,name);
+        var shader=ShaderStage.Create(device,code.Span,GpuBackend.EntryPointFor(format),format,1,samplers,uniforms,name);
         library.RecordGpuShaderCreation(library.StartupCompleted,builtIn:true);
         return shader;
     }

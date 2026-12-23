@@ -52,6 +52,6 @@ public sealed record PortableShader(bool Vertex, string SourceHash, ShaderUnifor
     {
         string layout = string.Join<ShaderUniform>(";",Uniforms) + "|" + string.Join(";",Samplers);
         byte[] data = library.Prepare(SpirV,Vertex?0u:1u,format,layout).ToArray();
-        return new(data,format==16?"main0":"main",Uniforms,Samplers,"",(PackedShaderFormat)format);
+        return new(data,GpuBackend.EntryPointFor(format),Uniforms,Samplers,"",(PackedShaderFormat)format);
     }
 }

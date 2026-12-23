@@ -12,8 +12,11 @@ internal static class GpuSmoke
         if (!SDL_Init(32)) throw Error();
         try
         {
-            nint device = SDL_CreateGPUDevice(format, false, driver);
-            if (device == 0) throw Error();
+            var selected = GpuBackend.CreateOffscreen(driver);
+            if (!selected.Driver.Equals(driver, StringComparison.OrdinalIgnoreCase) ||
+                selected.ShaderFormat != GpuBackend.ShaderFormatFor(driver))
+                throw new Exception($"GpuBackend selection mismatch: {selected.Driver} / {selected.ShaderFormat}");
+            nint device = selected.Handle;
             try
             {
                 for (int i = 0; i < 2; i++)

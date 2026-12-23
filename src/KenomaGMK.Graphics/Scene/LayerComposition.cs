@@ -16,6 +16,37 @@ public readonly record struct LayerRange(double Minimum, double Maximum)
 public static class PlayfieldLayerBands
 {
     public const float TrackBottom = 165f;
+    public const string DefaultRailsSprite = "sp_laneOverlay";
+    public const string LegacyRailsFrameSprite = "sp_lg_asset_frame";
+    public const string DefaultHoldOverlaySprite = "sp_holdnote_overlay";
+    public const string LegacyHoldOverlaySprite = "sp_lg_asset_receptors";
+
+    public readonly record struct LegacyRailFill(Rect Bounds, uint Rgb);
+
+    public static readonly LegacyRailFill[] LegacyRailFills =
+    [
+        new(new(115, 0, 22, 144), 0x002323u),
+        new(new(137, 0, 1, 144), 0x006363u),
+        new(new(138, 0, 22, 144), 0x002323u),
+        new(new(160, 0, 1, 144), 0x333e7cu),
+        new(new(161, 0, 22, 144), 0x270027u),
+        new(new(183, 0, 1, 144), 0x600060u),
+        new(new(184, 0, 22, 144), 0x270027u)
+    ];
+
+    /// <summary>Shared playfield selection, opacity and fixed-judgment proxy split policy.</summary>
+    public readonly record struct PlayfieldOverlayPlan(
+        bool DrawRails,
+        bool LegacyRails,
+        string RailsSprite,
+        float RailsAlpha,
+        bool SplitFieldForFixedJudgment,
+        bool DrawHoldOverlay,
+        string HoldOverlaySprite,
+        int HoldOverlayFrame,
+        bool HoldOverlayFromSequence,
+        float HoldOverlayAlpha);
+
     public const double PreFieldMaxPriority = -200;
     public const double AfterRailsMaxPriority = -100;
     public const double BeforeHoldOverlayMaxPriority = 0;

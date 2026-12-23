@@ -16,7 +16,7 @@ public static class FullscreenQuad
         var code=library.Prepare(source,0,format,"0/0");
         bool late=library.StartupCompleted || library.Options.Mode==ShaderCompilationMode.OnDemand;
         library.RecordShaderPreparation(late,builtIn:true);
-        var stage=ShaderStage.Create(device,code.Span,format==16?"main0":"main",format,0,0,0,"surface quad");
+        var stage=ShaderStage.Create(device,code.Span,GpuBackend.EntryPointFor(format),format,0,0,0,"surface quad");
         library.RecordGpuShaderCreation(late,builtIn:true);
         return stage;
     }

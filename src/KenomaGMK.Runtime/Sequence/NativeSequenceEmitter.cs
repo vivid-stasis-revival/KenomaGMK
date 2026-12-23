@@ -34,7 +34,8 @@ public static class NativeSequenceEmitter
         bool resolveBuiltInRoomEffects = true,
         string? roomPresetOrName = null,
         bool customObject = false,
-        GimmickDefinition? definition = null)
+        GimmickDefinition? definition = null,
+        bool includeHoldOverlay = true)
     {
         if (sequence == null) return;
 
@@ -52,7 +53,7 @@ public static class NativeSequenceEmitter
         AppendHealthBar(sequence, mod, resolveHpShake, sprites);
         if (Cg(sequence, mod) is { } cg)
             sprites.Add(cg with { Effect = sequence.CgEffect is { } effect ? RoomEffectEvaluator.ToShaderPass(effect, scalar) : null });
-        if (HoldOverlay(sequence, mod) is { } overlay) sprites.Add(overlay);
+        if (includeHoldOverlay && HoldOverlay(sequence, mod) is { } overlay) sprites.Add(overlay);
 
         AppendPortraits(sequence.SceneActions, cueTimeMs, timeMs, sprites, rectangles);
 
@@ -143,12 +144,61 @@ public static class NativeSequenceEmitter
             0xFFFFFF, GimmickStages.Gui, 0, 0, false);
     }
 
+    static float ClampOpacity(double value) =>
+        double.IsFinite(value) ? (float)Math.Clamp(value, 0.0, 1.0) : 0f;
+
     public static bool DrawDefaultHoldOverlay(GimmickDefinition? definition,bool sequenceReplacesOverlay) =>
         definition?.ReplaceJudgmentOverlay!=true && definition?.Console==null && !sequenceReplacesOverlay;
 
     public static NativeSpriteCommand? HoldOverlay(NativeSequenceDefinition sequence, Func<string, double> mod) =>
         Read(sequence, mod, "whiteOverlay") >= .5 && sequence.Sprites.TryGetValue("holdOverlay", out var sprite)
-            ? new(sprite, Vector2.Zero, Vector2.One, 0, 1, 3, 0xFFFFFF, GimmickStages.BeforeHoldOverlay, 0, 0, false) : null;
+            ? new(sprite, Vector2.Zero, Vector2.One, 0, ClampOpacity(mod("holdoverlayalpha")), 3, 0xFFFFFF, GimmickStages.BeforeHoldOverlay, 0, 0, false) : null;
+
+    /// <summary>
+    /// 统一求值游玩场默认轨道、固定判定装饰的 Proxy 拆分边界及 Hold Overlay 的精灵与透明度。
+    /// 原版默认轨道（sp_laneOverlay）已包含两侧竖线；不独立叠加 sp_overlaynew。
+    /// </summary>
+    public static PlayfieldLayerBands.PlayfieldOverlayPlan EvaluatePlayfieldOverlays(
+        GimmickDefinition? definition,
+        RenderPipeline.ProxyBoundary proxyBoundary,
+        bool drawNotes,
+        bool legacyUi,
+        bool hasFixedJudgmentStage,
+        Func<string, double> mod)
+    {
+        float railsAlpha = drawNotes ? ClampOpacity(mod("bgalph")) : 0f;
+        bool drawRails = drawNotes && railsAlpha > 0f;
+        string railsSprite = legacyUi
+            ? PlayfieldLayerBands.LegacyRailsFrameSprite
+            : PlayfieldLayerBands.DefaultRailsSprite;
+
+        bool hasFixedJudgment = definition?.ReplaceJudgmentOverlay == true || hasFixedJudgmentStage;
+        bool splitFixedJudgment = hasFixedJudgment
+            && definition?.ApplicationProxy != true
+            && proxyBoundary != RenderPipeline.ProxyBoundary.AfterRoom;
+
+        float holdAlpha = drawNotes ? ClampOpacity(mod("holdoverlayalpha")) : 0f;
+        bool canDrawHold = drawNotes && DrawDefaultHoldOverlay(definition, sequenceReplacesOverlay: false);
+        NativeSpriteCommand? seqOverlay = canDrawHold && definition?.Sequence is { } seq
+            ? HoldOverlay(seq, mod)
+            : null;
+        string holdSprite = seqOverlay?.Sprite
+            ?? (legacyUi ? PlayfieldLayerBands.LegacyHoldOverlaySprite : PlayfieldLayerBands.DefaultHoldOverlaySprite);
+        int holdFrame = seqOverlay?.Frame ?? 0;
+        bool drawHold = canDrawHold && holdAlpha > 0f;
+
+        return new PlayfieldLayerBands.PlayfieldOverlayPlan(
+            DrawRails: drawRails,
+            LegacyRails: legacyUi,
+            RailsSprite: railsSprite,
+            RailsAlpha: railsAlpha,
+            SplitFieldForFixedJudgment: splitFixedJudgment,
+            DrawHoldOverlay: drawHold,
+            HoldOverlaySprite: holdSprite,
+            HoldOverlayFrame: holdFrame,
+            HoldOverlayFromSequence: seqOverlay != null,
+            HoldOverlayAlpha: holdAlpha);
+    }
 
     public static NativeRectCommand? EndFade(NativeSequenceDefinition sequence, double timeMs, Func<string?,double> triggerTimeMs) =>
         sequence.EndFadeTime is { } fade && timeMs >= fade * 1000 && triggerTimeMs(sequence.EndFadeTrigger) <= timeMs

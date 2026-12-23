@@ -200,7 +200,166 @@ internal static class UnifiedEmitterChecks
         if (fwGroups.Count != 1 || fwGroups[0].Fragments.Count != 30)
             throw new Exception("CustomGimmickEmitter firework burst count mismatch");
 
-        Console.WriteLine("PASS Unified Step 6 emitters (Color/PartialSkin/Stage/Sequence/Interlude/Behaviors/Custom)");
+        // 9. Shared playfield rails / judgment overlay / fixed-judgment proxy boundary policy
+        var evaIntro = NativeSequenceEmitter.EvaluatePlayfieldOverlays(
+            new GimmickDefinition { ObjectName = "obj_scarletdeath_gimmick" },
+            RenderPipeline.ProxyBoundary.None,
+            drawNotes: true,
+            legacyUi: false,
+            hasFixedJudgmentStage: false,
+            mod => mod switch { "bgalph" => 0.0, "holdoverlayalpha" => 1.0, _ => 0.0 });
+        if (evaIntro.DrawRails || evaIntro.RailsAlpha != 0f || !evaIntro.DrawHoldOverlay ||
+            evaIntro.HoldOverlaySprite != PlayfieldLayerBands.DefaultHoldOverlaySprite ||
+            evaIntro.HoldOverlayFrame != 0 || evaIntro.HoldOverlayAlpha != 1f || evaIntro.SplitFieldForFixedJudgment)
+            throw new Exception($"eva intro playfield policy mismatch: {evaIntro}");
+
+        var legacyField = NativeSequenceEmitter.EvaluatePlayfieldOverlays(
+            null,
+            RenderPipeline.ProxyBoundary.BeforeRoom,
+            drawNotes: true,
+            legacyUi: true,
+            hasFixedJudgmentStage: false,
+            mod => mod switch { "bgalph" => 0.75, "holdoverlayalpha" => 0.4, _ => 0.0 });
+        if (!legacyField.DrawRails || !legacyField.LegacyRails ||
+            legacyField.RailsSprite != PlayfieldLayerBands.LegacyRailsFrameSprite ||
+            Math.Abs(legacyField.RailsAlpha - 0.75f) > 1e-6 ||
+            !legacyField.DrawHoldOverlay ||
+            legacyField.HoldOverlaySprite != PlayfieldLayerBands.LegacyHoldOverlaySprite ||
+            Math.Abs(legacyField.HoldOverlayAlpha - 0.4f) > 1e-6)
+            throw new Exception($"Legacy200 playfield policy mismatch: {legacyField}");
+
+        var astellionAppProxy = NativeSequenceEmitter.EvaluatePlayfieldOverlays(
+            new GimmickDefinition { ObjectName = "obj_astellion_gimmick", ReplaceJudgmentOverlay = true, ApplicationProxy = true },
+            RenderPipeline.ProxyBoundary.AfterRoom,
+            drawNotes: true,
+            legacyUi: false,
+            hasFixedJudgmentStage: true,
+            mod => mod switch { "bgalph" => 1.0, "holdoverlayalpha" => 1.0, _ => 0.0 });
+        if (!astellionAppProxy.DrawRails || astellionAppProxy.DrawHoldOverlay || astellionAppProxy.SplitFieldForFixedJudgment)
+            throw new Exception($"ReplaceJudgmentOverlay + ApplicationProxy policy mismatch: {astellionAppProxy}");
+
+        var fieldSplitFixed = NativeSequenceEmitter.EvaluatePlayfieldOverlays(
+            new GimmickDefinition { ObjectName = "obj_field_fixed", ReplaceJudgmentOverlay = false, ApplicationProxy = false },
+            RenderPipeline.ProxyBoundary.Field,
+            drawNotes: true,
+            legacyUi: false,
+            hasFixedJudgmentStage: true,
+            mod => mod switch { "bgalph" => 1.0, "holdoverlayalpha" => 1.0, _ => 0.0 });
+        if (!fieldSplitFixed.SplitFieldForFixedJudgment)
+            throw new Exception("Field proxy must split before FixedJudgment stage");
+
+        var consoleDef = new GimmickDefinition { ObjectName = "obj_stopmotion_gimmick", Console = new() };
+        var consoleField = NativeSequenceEmitter.EvaluatePlayfieldOverlays(
+            consoleDef, RenderPipeline.ProxyBoundary.None, true, false, false, _ => 1.0);
+        if (consoleField.DrawHoldOverlay || !consoleField.DrawRails)
+            throw new Exception("Console object must suppress default hold overlay while keeping rails");
+
+        var seqHoldDef = new GimmickDefinition
+        {
+            ObjectName = "obj_extendnova_gimmick",
+            Sequence = new NativeSequenceDefinition
+            {
+                Sprites = new() { ["holdOverlay"] = "sp_holdnote_overlay" },
+                Mods = new() { ["whiteOverlay"] = "en_whiteoverlay" }
+            }
+        };
+        var seqHold = NativeSequenceEmitter.EvaluatePlayfieldOverlays(
+            seqHoldDef, RenderPipeline.ProxyBoundary.None, true, false, false,
+            mod => mod switch { "bgalph" => 1.0, "holdoverlayalpha" => 0.35, "en_whiteoverlay" => 1.0, _ => 0.0 });
+        if (!seqHold.DrawHoldOverlay || !seqHold.HoldOverlayFromSequence ||
+            seqHold.HoldOverlayFrame != 3 || Math.Abs(seqHold.HoldOverlayAlpha - 0.35f) > 1e-6)
+            throw new Exception($"Sequence whiteOverlay hold replacement failed to preserve frame 3 or holdoverlayalpha: {seqHold}");
+
+        var hiddenNotes = NativeSequenceEmitter.EvaluatePlayfieldOverlays(
+            null, RenderPipeline.ProxyBoundary.None, drawNotes: false, legacyUi: false, hasFixedJudgmentStage: false, _ => 1.0);
+        if (hiddenNotes.DrawRails || hiddenNotes.DrawHoldOverlay)
+            throw new Exception("drawNotes=false must hide rails and hold overlay");
+
+        // 10. Shared Shader execution policy: nearest noise sampling, background/backdrop/foreground room passes
+        var customMainPass = RoomEffectEvaluator.ToShaderPass(FrameBinding.EvaluateCustomMain(2.5,
+            mod => mod == "vig" ? 0.8 : 0.0));
+        if (customMainPass.Shader != CustomMaterial.Shader ||
+            customMainPass.LinearSamplers.Count != 0 ||
+            customMainPass.Samplers[CustomMaterial.NoiseSampler] != CustomMaterial.NoiseSprite ||
+            Math.Abs(customMainPass.Uniforms["uVigAmp"][0] - 0.8) > 1e-6)
+            throw new Exception("CustomMain pass lost nearest sp_noise2 sampling or uVigAmp uniform");
+
+        var fxChart = new Chart { ObjectName = "obj_custom_gimmick" };
+        var emptyFx = GameFxProfile.Load(fxChart, new() { RoomPreset = "none" });
+        var bgPasses = new List<NativeShaderPass>();
+        RoomEffectEvaluator.EvaluateBackgroundPasses(emptyFx, 1.0, true, true, false, false, distortBgEnabled: true,
+            mod => mod == "BG_blurRadius" ? 4.0 : 0.0, bgPasses);
+        if (bgPasses.Count != 1 || bgPasses[0].Shader != BuiltinMaterial.LargeBlur ||
+            bgPasses[0].LinearSamplers.Count != 0 || bgPasses[0].Uniforms["g_NoiseTextureDimensions"][0] != 32)
+            throw new Exception("LargeBlur background pass must use nearest 32x32 noise metadata");
+
+        var glowLayer = new GameFxProfile.Layer { Name = "glow", Filter = "_effect_glow", Depth = 500, Visible = true, Enabled = true };
+        glowLayer.Parameters["g_GlowRadius"] = System.Text.Json.JsonSerializer.SerializeToElement(141.0);
+        glowLayer.Parameters["g_GlowQuality"] = System.Text.Json.JsonSerializer.SerializeToElement(5.0);
+        glowLayer.Parameters["g_GlowIntensity"] = System.Text.Json.JsonSerializer.SerializeToElement(0.5);
+        glowLayer.Parameters["g_GlowGamma"] = System.Text.Json.JsonSerializer.SerializeToElement(0.0);
+        if (RoomEffectEvaluator.EvaluateBackdropPass(glowLayer, 0, false, true, true, false, jacketGlow: false, _ => 0.5) != null ||
+            RoomEffectEvaluator.EvaluateBackdropPass(glowLayer, 0, false, true, true, false, jacketGlow: true, _ => 0.0) != null ||
+            RoomEffectEvaluator.EvaluateBackdropPass(glowLayer, 0, false, true, true, false, jacketGlow: true, _ => 0.5) == null)
+            throw new Exception("Backdrop glow toggle or zero-intensity culling mismatch");
+
+        var chromaLayer = new GameFxProfile.Layer { Name = "FX_chroma", Filter = "_filter_heathaze", Depth = -1400, Visible = true, Enabled = true };
+        chromaLayer.Parameters["g_Distort1Speed"] = System.Text.Json.JsonSerializer.SerializeToElement(0.0);
+        chromaLayer.Parameters["g_Distort2Speed"] = System.Text.Json.JsonSerializer.SerializeToElement(0.063);
+        chromaLayer.Parameters["g_Distort1Scale"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { 35.0, 35.0 });
+        chromaLayer.Parameters["g_Distort2Scale"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { 66.0, 66.0 });
+        chromaLayer.Parameters["g_Distort1Amount"] = System.Text.Json.JsonSerializer.SerializeToElement(0.0);
+        chromaLayer.Parameters["g_Distort2Amount"] = System.Text.Json.JsonSerializer.SerializeToElement(0.0);
+        chromaLayer.Parameters["g_ChromaSpreadAmount"] = System.Text.Json.JsonSerializer.SerializeToElement(5.75);
+        chromaLayer.Parameters["g_CamOffsetScale"] = System.Text.Json.JsonSerializer.SerializeToElement(1.0);
+        chromaLayer.Parameters["g_DistortTexture"] = System.Text.Json.JsonSerializer.SerializeToElement("_filter_heathaze_noise_sprite");
+
+        var deepEdge = new GameFxProfile.Layer { Name = "FX_edge", Filter = "_filter_edgedetect", Depth = -2500, Visible = true, Enabled = true };
+        deepEdge.Parameters["g_Threshold"] = System.Text.Json.JsonSerializer.SerializeToElement(0.2);
+
+        emptyFx.Layers.Add(chromaLayer);
+        emptyFx.Layers.Add(deepEdge);
+        var fgPasses = new List<NativeShaderPass>();
+        var fgPlacement = RoomEffectEvaluator.PlanForegroundRoom(emptyFx, 1.5, customObject: true, nonBaseEffects: true,
+            nativeColors: false, useRecolorTint: false, useCommonPostProcessing: true,
+            mod => mod switch
+            {
+                "fx_underwater" => 0.25,
+                "fx_colorise_intensity" => 0.5,
+                "fx_colorise_col_rgb" => 0xFF0000,
+                "fx_colorise_col_alpha" => 1.0,
+                "fx_edge" => 1.0,
+                "fx_red" => 1.0,
+                "fx_red_intensity" => 0.4,
+                "fx_hue_hue" => 0.2,
+                "fx_hue_saturation" => 1.0,
+                "fx_posterize_vis" => 1.0,
+                "fx_posterize" => 8.0,
+                _ => 0.0
+            }, fgPasses, out var terminalQuantize);
+        // Expected order: standalone underwater (premultiplied=1) -> FX_chroma (-1400) -> colorise tint (before -2500) -> FX_edge (-2500) -> fallback FX_red -> fallback FX_hue; plus AfterShaderFallback quantize!
+        string[] expectedShaders =
+        [
+            "_filter_underwater_shader",
+            "_filter_heathaze_shader",
+            "_filter_colourise_shader",
+            "_filter_edgedetect_shader",
+            "_filter_colourise_shader",
+            "_filter_hue_shader"
+        ];
+        if (!fgPasses.Select(p => p.Shader).SequenceEqual(expectedShaders) ||
+            fgPasses[0].Uniforms["gm_pPreMultiplyAlpha"][0] != 1.0 ||
+            !fgPasses[0].LinearSamplers.Contains("g_DistortTexture") ||
+            fgPlacement != CommonPostOrder.PosterizePass.AfterShaderFallback ||
+            terminalQuantize?.Shader != BuiltinMaterial.Posterize)
+            throw new Exception("Foreground room pass order, premultiplied underwater, or terminal fallback posterize mismatch");
+
+        RoomEffectEvaluator.PlanForegroundRoom(emptyFx, 1.5, true, true, false, false, useCommonPostProcessing: false,
+            _ => 1.0, fgPasses, out var disabledQuantize);
+        if (fgPasses.Count != 0 || disabledQuantize != null)
+            throw new Exception("useCommonPostProcessing=false must suppress foreground room filters and terminal posterize");
+
+        Console.WriteLine("PASS Unified Step 6 emitters + playfield overlay, shader execution & room filter order checks");
     }
 
     sealed record TestBpm(double Time, double Beat, double Bpm) : ITempoSegment;

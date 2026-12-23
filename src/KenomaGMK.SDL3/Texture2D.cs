@@ -76,6 +76,57 @@ public sealed unsafe class Texture2D : IDisposable
         Handle = Sampler = 0;
     }
 
+    /// <summary>Synchronously download an RGBA8 GPU texture into managed memory for diagnostics/verification.</summary>
+    public static byte[] DownloadRgba8(nint device, nint texture, int width, int height)
+    {
+        if (device == 0) throw new ArgumentException("Invalid GPU device.", nameof(device));
+        if (texture == 0) throw new ArgumentException("Invalid GPU texture.", nameof(texture));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+
+        uint byteCount = checked((uint)(width * height * 4));
+        TransferBufferInfo transferInfo = new() { Usage = 1u, Size = byteCount };
+        nint transfer = Check(SDL_CreateGPUTransferBuffer(device, &transferInfo));
+        try
+        {
+            nint cmd = Check(SDL_AcquireGPUCommandBuffer(device));
+            nint fence = 0;
+            try
+            {
+                nint copy = Check(SDL_BeginGPUCopyPass(cmd));
+                TextureRegion region = new() { Texture = texture, Width = (uint)width, Height = (uint)height, Depth = 1u };
+                TextureTransferInfo dest = new() { TransferBuffer = transfer, PixelsPerRow = (uint)width, RowsPerLayer = (uint)height };
+                SDL_DownloadFromGPUTexture(copy, &region, &dest);
+                SDL_EndGPUCopyPass(copy);
+                fence = Check(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd));
+                cmd = 0;
+                if (SDL_WaitForGPUFences(device, 1, &fence, 1) == 0)
+                    throw new InvalidOperationException(Marshal.PtrToStringUTF8(SDL_GetError()));
+            }
+            finally
+            {
+                if (cmd != 0) SDL_CancelGPUCommandBuffer(cmd);
+                if (fence != 0) SDL_ReleaseGPUFence(device, fence);
+            }
+
+            nint mapped = Check(SDL_MapGPUTransferBuffer(device, transfer, 0));
+            try
+            {
+                byte[] pixels = new byte[byteCount];
+                Marshal.Copy(mapped, pixels, 0, pixels.Length);
+                return pixels;
+            }
+            finally
+            {
+                SDL_UnmapGPUTransferBuffer(device, transfer);
+            }
+        }
+        finally
+        {
+            SDL_ReleaseGPUTransferBuffer(device, transfer);
+        }
+    }
+
     private static nint Check(nint handle) => handle != 0 ? handle :
         throw new InvalidOperationException(Marshal.PtrToStringUTF8(SDL_GetError()));
 
@@ -95,6 +146,23 @@ public sealed unsafe class Texture2D : IDisposable
         internal byte EnableAnisotropy, EnableCompare, Padding1, Padding2;
         internal uint Properties;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TransferBufferInfo
+    {
+        internal uint Usage, Size, Properties;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TextureRegion
+    {
+        internal nint Texture;
+        internal uint MipLevel, Layer, X, Y, Z, Width, Height, Depth;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TextureTransferInfo
+    {
+        internal nint TransferBuffer;
+        internal uint Offset, PixelsPerRow, RowsPerLayer;
+    }
     [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     private static extern nint SDL_CreateGPUTexture(nint device, TextureInfo* info);
     [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
@@ -103,6 +171,30 @@ public sealed unsafe class Texture2D : IDisposable
     private static extern void SDL_ReleaseGPUTexture(nint device, nint texture);
     [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     private static extern void SDL_ReleaseGPUSampler(nint device, nint sampler);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint SDL_CreateGPUTransferBuffer(nint device, TransferBufferInfo* info);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SDL_ReleaseGPUTransferBuffer(nint device, nint buffer);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint SDL_MapGPUTransferBuffer(nint device, nint buffer, byte cycle);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SDL_UnmapGPUTransferBuffer(nint device, nint buffer);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint SDL_AcquireGPUCommandBuffer(nint device);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern byte SDL_CancelGPUCommandBuffer(nint command);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint SDL_BeginGPUCopyPass(nint command);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SDL_EndGPUCopyPass(nint pass);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SDL_DownloadFromGPUTexture(nint pass, TextureRegion* source, TextureTransferInfo* dest);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern nint SDL_SubmitGPUCommandBufferAndAcquireFence(nint command);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern byte SDL_WaitForGPUFences(nint device, byte all, nint* fences, uint count);
+    [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void SDL_ReleaseGPUFence(nint device, nint fence);
     [DllImport(SdlLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     private static extern nint SDL_GetError();
 }
