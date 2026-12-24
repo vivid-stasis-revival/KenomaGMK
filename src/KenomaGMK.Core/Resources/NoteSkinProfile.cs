@@ -48,7 +48,7 @@ public sealed class NoteSkinProfile
         return resolved == 0 ? Get(key) : frames.GetValueOrDefault(Scoped(key, resolved));
     }
 
-    int Resolve(int skin) => skin > 0 && skin < SkinNames.Count ? skin : 0;
+    public int Resolve(int skin) => skin > 0 && skin < SkinNames.Count ? skin : 0;
     public static string Scoped(string key, int skin) => skin <= 0 ? key : skin + "/" + key;
     static string Side(int lane) => lane switch
     {

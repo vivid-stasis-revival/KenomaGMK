@@ -87,6 +87,39 @@ public class PartialSkinBlendState
     public static State At(GimmickTimeline timeline, double time) =>
         TimelineCache.GetValue(timeline, static key => new(key)).Sample(time);
 
+    public static State EvaluateForTimeline(GimmickTimeline timeline, double time, bool legacyAvailable,
+        out int baseSkin, out double legacyOverlay)
+    {
+        baseSkin = timeline.IsCustomGimmick ? Notes.NoteFrameEvaluator.ResolveCustomSkinIndex(timeline, time, legacyAvailable) : 0;
+        legacyOverlay = baseSkin == CustomScope.Legacy200Skin ? timeline.Get("chorus_greenleft_overlay", time) : 0;
+        return EvaluateForTimeline(timeline, time);
+    }
+
+    /// <summary>按当前对象的局部换肤支持条件（Custom 或 masked-starfield 行为）采样混合状态。</summary>
+    public static State EvaluateForTimeline(GimmickTimeline timeline, double time) =>
+        timeline.IsCustomGimmick || timeline.Native?.Data?.HasBehavior("masked-starfield") == true
+            ? At(timeline, time)
+            : default;
+
+    public static bool OverridesHold(bool active, int lane) => active && lane is 0 or 1;
+
+    public static bool UseLegacyBody(bool legacy, bool active, bool direct, int lane) =>
+        legacy && !(direct && OverridesHold(active, lane));
+
+    /// <summary>返回局部图集槽位；-1 沿用基础皮肤，-2 隐藏被覆盖的地雷。</summary>
+    public static int NoteSlot(bool active, int type, int lane) => type switch
+    {
+        0 when OverridesHold(active, lane) => 0,
+        6 when OverridesHold(active, lane) => -2,
+        1 when OverridesTimingBumper(active, lane) => 2,
+        7 when OverridesTimingBumper(active, lane) => -2,
+        8 when OverridesTimingBumper(active, lane) => 3,
+        _ => -1
+    };
+
+    /// <summary>左侧局部换肤激活时覆盖第 0 轨（L）的原生 Timing Bumper。</summary>
+    public static bool OverridesTimingBumper(bool partialSkinActive, int lane) => partialSkinActive && lane == 0;
+
     /// <summary>查询当前时刻最后生效的皮肤状态。</summary>
     /// <param name="time">采样时刻，单位为秒。</param>
     /// <returns>最近一次已生效的混合状态。</returns>

@@ -11,6 +11,7 @@ internal static class RenderMigrationRuntimeChecks
 {
     public static void Run()
     {
+        NoteFrameChecks.Run();
         CheckJudgmentEffects();
         CheckLaneBeamSampler();
         CheckPlayfieldAndProxyPolicies();

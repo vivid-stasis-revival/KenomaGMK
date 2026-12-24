@@ -97,8 +97,11 @@ public static class JudgmentEffectEmitter
 
     /// <summary>原版 TARGET_Y_POS()：判定线被 driven 按当前 BPM 顶离 144。特效创建时求值一次。</summary>
     public static double JudgmentLineY(GimmickTimeline timeline, double time) =>
-        144 - timeline.Get("driven", time) * timeline.Bpm.BpmAtBeat(timeline.Bpm.Beat(time))
-            / 60 * timeline.Get("scrollspeed", time) * timeline.Get("velocity", time) * 22;
+        JudgmentLineY(timeline.Get("driven", time), timeline.Bpm.BpmAtBeat(timeline.Bpm.Beat(time)),
+            timeline.Get("scrollspeed", time), timeline.Get("velocity", time));
+
+    internal static double JudgmentLineY(double driven, double bpm, double speed, double velocity) =>
+        144 - driven * bpm / 60 * speed * velocity * 22;
 
     /// <summary>由判定时刻与轨道号导出的确定性随机种子。</summary>
     public static uint HitSeed(double hitTime, int lane) =>

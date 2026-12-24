@@ -7,6 +7,16 @@ internal static class NoteGeometryChecks
 {
     internal static void Run()
     {
+        foreach (int type in new[] { 1, 7, 8 })
+            Check(NoteGeometry.LogicalLane(type, 2) == 6 && NoteGeometry.LaneX(type, 2) == 183 &&
+                NoteGeometry.CoveredLanes(type, 2) == (2, 3) && !NoteGeometry.IsChartLane(type, 3), "宽键轨道");
+        Check(NoteGeometry.LogicalLane(0, 3) == 3 && NoteGeometry.LaneX(0, 3) == 195, "普通轨道");
+        Check(NoteGeometry.IsVerticallyVisible(-25, -25, false) &&
+            !NoteGeometry.IsVerticallyVisible(Math.BitDecrement(-25), -26, false) &&
+            NoteGeometry.IsVerticallyVisible(205, 205, false) &&
+            !NoteGeometry.IsVerticallyVisible(206, Math.BitIncrement(205), false) &&
+            NoteGeometry.IsVerticallyVisible(206, 210, true) &&
+            NoteGeometry.IsVerticallyVisible(300, -100, false), "裁剪边界与跨屏长条");
         var ordinary = new HoldGeometry(120, 40, false);
         Check(ordinary.Upper == 46 && ordinary.Lower == 120 && ordinary.BodyTop == 50 &&
             ordinary.BodyBottom == 117 && ordinary.BodyLength == 67, "常规长押位置");

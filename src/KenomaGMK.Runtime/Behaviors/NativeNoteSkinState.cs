@@ -1,4 +1,5 @@
 using KenomaGMK.Runtime.Definitions;
+using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Behaviors;
 
@@ -33,14 +34,21 @@ public static class NativeNoteSkinState
         return definition.RuntimeSkinRules ??= Gameplay(definition, definition.SourceRoom);
     }
 
-    public static GimmickSkinRule? At(GimmickDefinition? definition, double time, Func<string, double> mod)
+    public static GimmickSkinRule? At(GimmickDefinition? definition, double time, Func<string, double> mod) =>
+        Match(definition, time, null, mod);
+
+    /// <summary>直接读取时间轴，避免逐帧捕获委托。</summary>
+    public static GimmickSkinRule? At(GimmickDefinition? definition, GimmickTimeline timeline, double time) =>
+        Match(definition, time, timeline, null);
+
+    static GimmickSkinRule? Match(GimmickDefinition? definition, double time, GimmickTimeline? timeline, Func<string, double>? mod)
     {
         if (definition == null) return null;
         var rules = Rules(definition);
         for (int i = 0; i < rules.Count; i++)
         {
             var rule = rules[i];
-            if ((rule.Mod == null || mod(rule.Mod) >= rule.Threshold)
+            if ((rule.Mod == null || (timeline != null ? timeline.Get(rule.Mod, time) : mod!(rule.Mod)) >= rule.Threshold)
                 && (rule.Start == null || time >= rule.Start) && (rule.End == null || time <= rule.End))
                 return rule;
         }

@@ -3,11 +3,77 @@ using System.Numerics;
 
 namespace KenomaGMK.Graphics.Notes;
 
-/// <summary>320×180、Y 轴向下的逻辑场地中，芯片和 bumper 共用的锚点补偿与轨道横坐标。</summary>
+/// <summary>长条在当前帧所处的渲染阶段。</summary>
+public enum NoteHoldPhase : byte
+{
+    Incoming = 0,
+    Held = 1,
+    Released = 2
+}
+
+/// <summary>Driven 非零时在普通音符通道绘制的白色判定基准线。</summary>
+public readonly record struct DrivenJudgmentLine(Rect Bounds, Color Color);
+
+/// <summary>单条已求值的音符/长条绘制命令（320×180 逻辑空间）。</summary>
+public readonly record struct NoteDrawCommand(
+    int Type,
+    int Lane,
+    float X,
+    float Y,
+    float EndY,
+    double Alpha,
+    float Rotation,
+    bool IsHold,
+    bool HoldPressed);
+
+/// <summary>320×180、Y 轴向下的逻辑场地中，芯片和 bumper 共用的锚点补偿、轨道映射与通用可见性规则。</summary>
 public static class NoteGeometry
 {
+    /// <summary>逐轨缓存槽数（0..3 为普通轨道，4..6 为宽键轨道，第 7 槽保留）。</summary>
+    public const int LogicalLaneCount = 8;
+    public const double VisibleMinY = -25;
+    public const double VisibleMaxY = 205;
+    public const double ReleasedHoldAlphaMultiplier = .5;
+    public const float DrivenLineX = 114f;
+    public const float DrivenLineWidth = 93f;
+    public const float DrivenLineHeight = 1f;
+
+    /// <summary>判断音符类型是否属于宽键系（1=bumper、7=bumper mine、8=timing bumper）。</summary>
+    public static bool IsWideType(int type) => type is 1 or 7 or 8;
+
+    /// <summary>将谱面音符类型与轨号映射为统一逻辑轨道索引（普通 0..3，宽键 4..6）。</summary>
+    public static int LogicalLane(int type, int lane) => IsWideType(type) ? 4 + lane : lane;
+
+    public static bool IsChartLane(int type, int lane) => (uint)lane < (IsWideType(type) ? 3u : 4u);
+
+    public static (int First, int Last) CoveredLanes(int type, int lane) =>
+        (lane, IsWideType(type) ? lane + 1 : lane);
+
+    /// <summary>将 [0, 1] 的对齐选项映射为逻辑像素偏移（top=3，bottom=-4）。</summary>
+    public static double AlignmentOffset(double normalizedAlignment) => 3 - 7 * Math.Clamp(normalizedAlignment, 0, 1);
+
+    /// <summary>判断音符或长条在纵向上是否进入可见区域；已按住长条保留向下超出 205 的尾部延伸。</summary>
+    public static bool IsVerticallyVisible(double y, double endY, bool pressedHolds) =>
+        !(Math.Max(y, endY) < VisibleMinY || (!pressedHolds && Math.Min(y, endY) > VisibleMaxY));
+
+    /// <summary>应用长条释放后的透明度折减规则（不额外 Clamp）。</summary>
+    public static double ResolveAlpha(double laneAlpha, bool isHold, NoteHoldPhase phase) =>
+        isHold && phase == NoteHoldPhase.Released ? laneAlpha * ReleasedHoldAlphaMultiplier : laneAlpha;
+
+    /// <summary>按 driven 值与当前判定线纵坐标生成 Driven 判定线绘制命令。</summary>
+    public static bool TryBuildDrivenLine(double driven, double targetY, bool pressedHolds, out DrivenJudgmentLine line)
+    {
+        if (pressedHolds || driven == 0)
+        {
+            line = default;
+            return false;
+        }
+        line = new(new Rect(DrivenLineX, (float)targetY, DrivenLineWidth, DrivenLineHeight), Color.White);
+        return true;
+    }
+
     /// <summary>音符中心在 320×180 逻辑空间的横坐标；bumper 原点比 chip 靠右 11 像素。</summary>
-    public static float LaneX(int type, int lane) => (type is 1 or 7 or 8 ? 137 : 126) + 23 * lane;
+    public static float LaneX(int type, int lane) => LaneX(IsWideType(type), lane);
 
     /// <summary>以宽键标记和谱面轨道号计算 320×180 逻辑横坐标。</summary>
     public static float LaneX(bool wide, int chartLane) => (wide ? 137 : 126) + 23 * chartLane;
@@ -37,6 +103,14 @@ public readonly struct HoldGeometry
     public float BodyBottom => Pressed ? Lower + 4 : Lower - 3;
     /// <summary>整张本体精灵的纵向拉伸长度；极短的未按住长按不拉伸。</summary>
     public float BodyLength => Math.Max(0, Math.Abs(Lower - Upper) - (Pressed ? 0 : 7));
+
+    public bool DrawHead => !Pressed;
+
+    public bool ClipPlayfieldBody(out float top, out float height, out float relativeTop, out float relativeHeight) =>
+        ClipBody(-8, 188, out top, out height, out relativeTop, out relativeHeight);
+
+    public bool ClipLegacyPlayfieldBody(int lane, double overlay, out float top, out float height, out Color edge, out Color fill) =>
+        ClipLegacy200Body(-8, 188, lane >= 2, overlay, out top, out height, out edge, out fill);
 
     /// <summary>输入已求值、含音符对齐偏移的起止 Y。只对谱面尾锚加六，再排序。按下后两端均限制到 y=140。</summary>
     public HoldGeometry(float startY, float endY, bool pressed)
