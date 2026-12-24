@@ -61,6 +61,8 @@ public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool Pro
 
     /// <summary>房间各深度层的图像、平铺和独立特效配置。</summary>
     public IReadOnlyList<NativeRoomLayerFrame> RoomLayers { get; init; } = [];
+    /// <summary>背景热浪与大半径模糊滤镜链（在颗粒/背景层上执行）。</summary>
+    public IReadOnlyList<NativeShaderPass> BackgroundFilterPasses { get; init; } = [];
     /// <summary>前景公共房间滤镜链（已按原版深度与插入点排序）。</summary>
     public IReadOnlyList<NativeShaderPass> RoomFilterPasses { get; init; } = [];
     /// <summary>场景后处理，顺序为提交顺序。</summary>
@@ -92,8 +94,16 @@ public record SceneFrame(double TimeMs, double Beat, bool ApplyProxies, bool Pro
     public NativeInterludeFrame? Interlude { get; init; }
     /// <summary>当前时刻的音符皮肤名与定时撞块可见性。</summary>
     public NativeSkinFrame Skin { get; init; } = new("normal", false);
+    /// <summary>当前自制/原版基础皮肤编号（0=normal, 1=stopmotion, 2=extendnova, 3=stargazers, 4=legacy200）。</summary>
+    public int BaseSkinIndex { get; init; }
     /// <summary>局部皮肤混合因子。</summary>
     public NativeSkinBlendFrame PartialSkinBlend { get; init; } = new(0, false, false);
+    /// <summary>是否处于 CGM Legacy 2.0.0 UI 模式（uimode &gt;= 0.5）。</summary>
+    public bool LegacyUi { get; init; }
+    /// <summary>是否启用 CGM Legacy 2.0.0 背景粒子模式（bgparticles200 &gt;= 0.5）。</summary>
+    public bool LegacyParticles { get; init; }
+    /// <summary>当前生效的顶部 HUD 临时读数覆盖（COUNTDOWN / CYCLE COUNT）。</summary>
+    public (string Text, string Label, bool HideJudgement, int JudgementOffset)? HudCounter { get; init; }
     /// <summary>当前帧可见或已激活的信号/回调事件。</summary>
     public IReadOnlyList<NativeEffectEvent> Events { get; init; } = [];
     /// <summary>剧情序列触发的音效事件。</summary>
@@ -239,7 +249,7 @@ public sealed record ProxyEffectFrame(int Index, Matrix3x2 Transform, Vector4 So
 
     /// <summary>按原版 GML Matrices + obj_base_gimmick Draw_64 / Other_21 及 CGMK 透视规则统一求值单个 Proxy。</summary>
     public static ProxyEffectFrame Evaluate(int index, bool mode00, bool custom, bool degreeTilt,
-        double rotDir, Func<string, double> mod)
+        double rotDir, Func<string, double> mod, int playfieldWidth = 92)
     {
         double scale = mod("przm") * mod("przmb") * mod("przmc");
         double sx = scale * mod("przx") * Math.Cos(mod("prrx") * Math.PI / 180);
@@ -247,7 +257,7 @@ public sealed record ProxyEffectFrame(int Index, Matrix3x2 Transform, Vector4 So
         double x = mod("prx") + mod("prxb") + mod("prxc") + mod("prxd");
         double y = mod("pry") + mod("pryb") + mod("pryc") + mod("pryd");
         double shxa = mod("shxa");
-        var crop = ProxyCrop.Sample(mode00, shxa, mod("prct"), mod("prcb"), mod("prcl"), mod("prcr"));
+        var crop = ProxyCrop.Sample(mode00, shxa, mod("prct"), mod("prcb"), mod("prcl"), mod("prcr"), playfieldWidth);
         float left = crop.Left, right = crop.Right, top = crop.Top, bottom = crop.Bottom;
 
         float angle;
@@ -354,7 +364,7 @@ public sealed record ProxyEffectFrame(int Index, Matrix3x2 Transform, Vector4 So
 
     /// <summary>按原版从大索引到小索引（从后往前）顺序求值全部 Proxy。</summary>
     public static ProxyEffectFrame[] EvaluateList(int count, bool mode00, bool custom, bool degreeTilt,
-        double rotDir, Func<int, string, double> mod)
+        double rotDir, Func<int, string, double> mod, int playfieldWidth = 92)
     {
         if (count <= 0) return [];
         var result = new ProxyEffectFrame[count];
@@ -362,7 +372,7 @@ public sealed record ProxyEffectFrame(int Index, Matrix3x2 Transform, Vector4 So
         for (int index = count - 1; index >= 0; index--)
         {
             int target = index;
-            result[write++] = Evaluate(target, mode00, custom, degreeTilt, rotDir, name => mod(target, name));
+            result[write++] = Evaluate(target, mode00, custom, degreeTilt, rotDir, name => mod(target, name), playfieldWidth);
         }
         return result;
     }
@@ -525,8 +535,10 @@ public sealed record NativeCheckerFrame(string Sprite, int Generation, float Alp
 /// <summary>按时间点切换的音符皮肤名与定时撞块隐藏标记。</summary>
 public sealed record NativeSkinFrame(string Name, bool HideTimingBumpers)
 {
+    public bool IsLegacy200 => Name == "legacy200";
     public string Chip => Name switch
     {
+        "legacy200" => "sp_lg_chip",
         "stargazers" => "sp_note_chip_stargazers",
         "stopmotion" => "sp_note_chip_stopmotion",
         "extendnova" => "sp_note_chip_extendnova",
@@ -535,12 +547,20 @@ public sealed record NativeSkinFrame(string Name, bool HideTimingBumpers)
     public string HoldStart => Name is "stargazers" or "stopmotion" ? "sp_note_hold_start_" + Name : Chip;
     public string HoldBody => Name is "stargazers" or "stopmotion" or "extendnova" ? "sp_note_hold_" + Name : "sp_note_hold_normal";
     public string HoldEnd => Name is "stargazers" or "stopmotion" ? "sp_note_hold_end_" + Name : Chip;
-    public string Mine => Name is "stargazers" or "stopmotion" ? "sp_empty" : "sp_note_chip_mine_normal";
-    public string Bumper => Name is "stargazers" or "stopmotion" or "extendnova" ? "sp_note_bumper_" + Name : "sp_note_bumper_normal";
-    public string TimingBumper => Name == "stargazers"
-        ? "sp_note_bumper_timing_stargazers"
-        : HideTimingBumpers || Name == "stopmotion" ? "sp_empty" : "sp_note_bumper_timing_normal";
-    public string BumperMine => Name is "stargazers" or "stopmotion" ? "sp_empty" : "sp_note_bumper_mine_normal";
+    public string Mine => Name == "legacy200"
+        ? "sp_lg_chip_mine"
+        : Name is "stargazers" or "stopmotion" ? "sp_empty" : "sp_note_chip_mine_normal";
+    public string Bumper => Name == "legacy200"
+        ? "sp_lg_bumper"
+        : Name is "stargazers" or "stopmotion" or "extendnova" ? "sp_note_bumper_" + Name : "sp_note_bumper_normal";
+    public string TimingBumper => HideTimingBumpers || Name == "stopmotion"
+        ? "sp_empty"
+        : Name == "legacy200"
+            ? "sp_lg_bumper_timing"
+            : Name == "stargazers" ? "sp_note_bumper_timing_stargazers" : "sp_note_bumper_timing_normal";
+    public string BumperMine => Name == "legacy200"
+        ? "sp_lg_bumper_mine"
+        : Name is "stargazers" or "stopmotion" ? "sp_empty" : "sp_note_bumper_mine_normal";
 }
 
 /// <summary>局部换肤混合系数与启用标志。</summary>
@@ -585,6 +605,7 @@ public sealed record NativeInterludeFrame(string Trigger, int Step, bool HoldSon
 {
     public int InstanceId { get; init; }
     public double SongTimeMs { get; init; }
+    public bool MaximizeApplication { get; init; }
 }
 
 /// <summary>一帧的合成管线策略标志，由定义文件与当前状态共同求值。</summary>

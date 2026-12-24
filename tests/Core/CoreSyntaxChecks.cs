@@ -24,6 +24,7 @@ internal static class CoreSyntaxChecks
             CheckNoteSkinProfile(dir.FullName);
             CheckVsbProjection(dir.FullName);
             CheckNotePreviewAndDocumentHelpers(dir.FullName);
+            CheckLegacy200ManifestAndVscExtensions(dir.FullName);
             Console.WriteLine("PASS Core syntax, encoding, metadata & projection checks");
         }
         finally
@@ -325,6 +326,83 @@ internal static class CoreSyntaxChecks
             && loaded.Mods[2].EaseId == 10 && loaded.Mods[2].Proxy == 1
             && loaded.Callbacks.Single().Name == "cb_a" && loaded.SourceChart != null,
             "VscReader.LoadDocument combines VSC notes and VSM mods cleanly");
+    }
+
+    readonly struct FullLegacyProbe(string? missingFile) : ILegacy200FrameProbe
+    {
+        public bool HasFrame(string spriteName, int frame, string fileName) =>
+            !string.Equals(fileName, missingFile, StringComparison.Ordinal);
+    }
+
+    static void CheckLegacy200ManifestAndVscExtensions(string root)
+    {
+        Check(Legacy200AssetManifest.RequiredGroups.Count == 12
+            && Legacy200AssetManifest.RequiredGroups.Sum(static g => g.RequiredFrames) == 123
+            && Legacy200AssetManifest.OptionalGroups.Count == 7
+            && Legacy200AssetManifest.AllGroups.Count == 19
+            && Legacy200AssetManifest.AllGroups.Sum(static g => g.MaxFrames) == 144,
+            "Legacy200AssetManifest counts (12 required / 123 frames, 19 total / 144 max frames)");
+
+        Check(Legacy200AssetManifest.TryGetGroup("sp_lg_holdbody", out var holdBody)
+            && holdBody is { RequiredFrames: 2, MaxFrames: 2, Width: 24, Height: 1, OriginX: 12, OriginY: 0 }
+            && Legacy200AssetManifest.GetOrigin("sp_lg_press") == (11, 144)
+            && Legacy200AssetManifest.GetOrigin("sp_lg_combofont") == (0, 0)
+            && Legacy200AssetManifest.GetOrigin("sp_lg_notetypes") == (13, 0)
+            && Legacy200AssetManifest.GetOrigin("sp_lg_bumper_timing") == (53, 3)
+            && Legacy200AssetManifest.TryGetGroup("sp_lg_asset_frame", out var frameGroup) && frameGroup is { RequiredFrames: 1, MaxFrames: 2 }
+            && Legacy200AssetManifest.TryGetGroup("sp_lg_asset_receptors", out var recGroup) && recGroup is { RequiredFrames: 1, MaxFrames: 5 },
+            "Legacy200AssetManifest canonical dimensions, origins and optional frame counts");
+
+        var okProbe = new FullLegacyProbe(null);
+        var missingLast = new FullLegacyProbe("sp_lg_combofont_94.png");
+        Check(Legacy200AssetManifest.ValidateRequired(in okProbe)
+            && !Legacy200AssetManifest.ValidateRequired(in missingLast)
+            && Legacy200SkinLayout.ValidateRequiredSprites(static (_, _) => true)
+            && !Legacy200AssetManifest.ValidateRequiredFiles(static f => f != "sp_lg_press_1.png"),
+            "Legacy200AssetManifest required frame validation");
+
+        Func<string, int, bool> cachedPred = static (_, _) => true;
+        _ = Legacy200AssetManifest.ValidateRequired(in okProbe);
+        _ = Legacy200AssetManifest.ValidateRequired(cachedPred);
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1024; i++)
+        {
+            if (!Legacy200AssetManifest.ValidateRequired(in okProbe) || !Legacy200AssetManifest.ValidateRequired(cachedPred))
+                throw new InvalidDataException("Unexpected validation failure");
+        }
+        Check(GC.GetAllocatedBytesForCurrentThread() - allocBefore == 0, "Legacy200AssetManifest.ValidateRequired must be allocation-free");
+
+        // Item 7: VscReader.LoadDocument preserves extension tracks & non-binary known easings on non-custom objects while rejecting unknown easings
+        string extDir = Directory.CreateDirectory(Path.Combine(root, "vsc-ext")).FullName;
+        string extVsc = Path.Combine(extDir, "FINALE.vsc");
+        string extVsm = Path.Combine(extDir, "FINALE.vsm");
+        File.WriteAllText(extVsc, "1000,0,0\n");
+        File.WriteAllText(extVsm, """
+            !obj:obj_base_gimmick
+            !proxies:1
+            0,2,linear,0,50,prx,0
+            0,2,inOutBack,10,160,imgX_hero,-1
+            1,3,outBounce,0,1,textalp_sub,-1
+            2,2,outQuint,1,2,xoffsetind0,-1
+            mpf
+            0,4,loop_base
+            """);
+        var extDoc = VscReader.LoadDocument(extVsc);
+        Check(extDoc.GimmickObject == "obj_base_gimmick"
+            && extDoc.Mods.Count == 1 && extDoc.Mods[0].Proxy == 0
+            && extDoc.SourceChart != null
+            && extDoc.SourceChart.Mods.Count == 4
+            && extDoc.SourceChart.Mods.Any(m => m.Name == "imgX_hero" && m.Ease == "inOutBack")
+            && extDoc.SourceChart.Mods.Any(m => m.Name == "textalp_sub" && m.Ease == "outBounce")
+            && extDoc.SourceChart.Mods.Any(m => m.Name == "xoffsetind0" && m.Ease == "outQuint")
+            && extDoc.SourceChart.PerFrame.Single().Function == "loop_base",
+            "VscReader.LoadDocument projects binary mods while retaining all extension tracks and non-binary easings in SourceChart");
+
+        File.WriteAllText(extVsm, "!obj:obj_base_gimmick\n0,1,notAnEasing,0,1,prx,-1\n");
+        bool badEaseThrew = false;
+        try { VscReader.LoadDocument(extVsc); }
+        catch (InvalidDataException) { badEaseThrew = true; }
+        Check(badEaseThrew, "VscReader.LoadDocument rejects unknown VSM easing with InvalidDataException");
     }
 
     sealed class NoteCollectorSink(List<(float TimeMs, byte Type, byte Lane, double End)> target) : INoteRecordSink

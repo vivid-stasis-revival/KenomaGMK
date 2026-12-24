@@ -7,6 +7,9 @@ public sealed class Legacy200SkinLayout
 
     /// <summary>供从嵌入资源、图集等按名称取帧的宿主使用，不读取磁盘。</summary>
     public static Legacy200SkinLayout Default { get; } = new();
+    public static IReadOnlyList<Legacy200SpriteGroup> RequiredSprites => Legacy200AssetManifest.RequiredGroups;
+    public static IReadOnlyList<Legacy200SpriteGroup> AllSprites => Legacy200AssetManifest.AllGroups;
+    public static bool ValidateRequiredSprites(Func<string, int, bool> hasFrame) => Legacy200AssetManifest.ValidateRequired(hasFrame);
     public IReadOnlyList<NoteSkinFrame> Frames { get; }
 
     /// <param name="spriteDirectory">可选 PNG 所在目录，例如 Assets/Legacy200。

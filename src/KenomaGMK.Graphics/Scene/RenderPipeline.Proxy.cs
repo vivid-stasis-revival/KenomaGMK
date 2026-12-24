@@ -27,20 +27,35 @@ public static partial class RenderPipeline
         bool SolidBlack = false);
 
     public static int ScheduleProxyUnderlay(Span<ProxyUnderlay> draws, double hom, double uiAlpha,
-        bool darkenHistory, bool drawExterior, bool maskFooter)
+        bool darkenHistory, bool drawExterior, bool maskFooter, int playfieldWidth = 92)
     {
         int n = 0;
         float exterior = (float)(1 - hom);
         if (darkenHistory) draws[n++] = new(new(0, 0, 320, 180), exterior, true);
         if (drawExterior)
         {
-            draws[n++] = new(new(0, 0, 81, 180), exterior, false);
-            draws[n++] = new(new(239, 0, 320, 180), exterior, false);
-            draws[n++] = new(new(81, 165, 239, 180), exterior, false);
+            float leftStripRight = playfieldWidth == 92 ? 81f : Math.Max(0, 160 - playfieldWidth / 2 - 33);
+            float rightStripLeft = playfieldWidth == 92 ? 239f : Math.Min(320, 160 + playfieldWidth / 2 + 33);
+            if (leftStripRight > 0f) draws[n++] = new(new(0, 0, leftStripRight, 180), exterior, false);
+            if (rightStripLeft < 320f) draws[n++] = new(new(rightStripLeft, 0, 320, 180), exterior, false);
+            if (rightStripLeft > leftStripRight) draws[n++] = new(new(leftStripRight, 165, rightStripLeft, 180), exterior, false);
             if (maskFooter) draws[n++] = new(new(0, 165, 320, 180), (float)Math.Clamp(1 - uiAlpha, 0, 1), true);
         }
         return n;
     }
+
+    /// <summary>
+    /// 仅为低于 60 FPS 跳过的中间 60 Hz tick 生成历史衰减底衬（全幅黑底衰减 <c>1 - hom</c> 与可选外侧边条，不含任何赛道音符 Proxy），
+    /// 供宿主在中间 tick 上衰减并执行 <c>Other_20</c> 变换而绝不重复叠加当前帧赛道音符。
+    /// </summary>
+    public static int ScheduleProxyHistoryDecayUnderlay(
+        Span<ProxyUnderlay> draws,
+        double hom,
+        double uiAlpha = 1.0,
+        bool drawExterior = true,
+        bool maskFooter = false,
+        int playfieldWidth = 92) =>
+        ScheduleProxyUnderlay(draws, hom, uiAlpha, darkenHistory: true, drawExterior: drawExterior, maskFooter: maskFooter, playfieldWidth: playfieldWidth);
 
     /// <summary>将底衬与已求值 Proxy 列表统一编译为绘制序列。支持透明轨道反预乘、反向源裁剪、单 Proxy 检视及齐次透视。</summary>
     public static void CompileProxyPass(
@@ -54,7 +69,8 @@ public static partial class RenderPipeline
         bool clearFooter,
         bool drawExterior = true,
         int? onlyProxy = null,
-        bool? darkenHistory = null)
+        bool? darkenHistory = null,
+        int playfieldWidth = 92)
     {
         destination.Clear();
         float unpremultiply = fieldOnly ? 1f : 0f;
@@ -80,7 +96,8 @@ public static partial class RenderPipeline
         int count = ScheduleProxyUnderlay(underlays, hom, uiAlpha,
             darkenHistory: darkenHistory ?? !fieldOnly,
             drawExterior: drawExterior,
-            maskFooter: clearFooter);
+            maskFooter: clearFooter,
+            playfieldWidth: playfieldWidth);
         for (int i = 0; i < count; i++)
         {
             var layer = underlays[i];
@@ -117,6 +134,31 @@ public static partial class RenderPipeline
                 proxy.MaskFade));
         }
     }
+
+    /// <summary>
+    /// 编译低于 60 FPS 时中间跳过 tick 的纯历史衰减通道（仅输出 <c>1 - hom</c> 衰减底衬与可选外侧边条，零赛道 Proxy 四边形）。
+    /// </summary>
+    public static void CompileProxyHistoryDecayPass(
+        List<ProxyQuadDraw> destination,
+        double hom,
+        double beat,
+        double uiAlpha = 1.0,
+        bool clearFooter = false,
+        bool drawExterior = true,
+        int playfieldWidth = 92) =>
+        CompileProxyPass(
+            destination,
+            applyProxies: true,
+            Array.Empty<ProxyEffectFrame>(),
+            hom,
+            uiAlpha,
+            beat,
+            fieldOnly: false,
+            clearFooter: clearFooter,
+            drawExterior: drawExterior,
+            onlyProxy: null,
+            darkenHistory: true,
+            playfieldWidth: playfieldWidth);
 
     /// <summary>生成单个 ProxyQuadDraw 的六个三角形顶点。透视模式保留未变换源坐标交由顶点着色器输出齐次 W。</summary>
     public static void EmitProxyQuadVertices(in ProxyQuadDraw draw, Span<ProxyVertex> vertices)

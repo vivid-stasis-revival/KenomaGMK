@@ -142,53 +142,101 @@ public static class JudgmentEffectEmitter
         float cx = (float)(NoteGeometry.LaneX(wide, chartLane) + timeline.NoteX(hit.Time, lane, hit.Lead + visualDelayMs));
         float cy = (float)JudgmentLineY(timeline, hit.Time);
         uint seed = HitSeed(hit.Time, lane);
+        double indicatorAge = useLegacyTransitions && timeline.HasUiTransitions
+            ? timeline.HitIndicatorAge(hit.Time, time)
+            : age;
+        bool isTick = hit.Kind == ScoreState.HitKind.HoldTick;
+        EmitHit(
+            cx,
+            cy,
+            age,
+            indicatorAge,
+            lane,
+            tier,
+            seed,
+            showIndicator: !isTick,
+            showBurstParticles: !isTick,
+            showSparks: true,
+            legacy: legacy,
+            particlesOnly: particlesOnly,
+            ref sink);
+    }
 
-        if (!particlesOnly && hit.Kind != ScoreState.HitKind.HoldTick)
-        {
-            double indicatorAge = useLegacyTransitions && timeline.HasUiTransitions
-                ? timeline.HitIndicatorAge(hit.Time, time)
-                : age;
+    /// <summary>
+    /// 按已求值的判定线位置与真实判定标志发射指示框、音符颗粒与钻尘命令（同时服务实时玩家判定事件与离线预览回放）。
+    /// 支持根据宿主粒子密度设置传入缩放后的颗粒数。
+    /// </summary>
+    public static void EmitHit<TSink>(
+        float cx,
+        float cy,
+        double age,
+        double indicatorAge,
+        int lane,
+        int tier,
+        uint seed,
+        bool showIndicator,
+        bool showBurstParticles,
+        bool showSparks,
+        bool legacy,
+        bool particlesOnly,
+        ref TSink sink,
+        int noteParticleCount = NoteParticleCount,
+        int dustCount = DustCount,
+        int? legacyDustCount = null)
+        where TSink : struct, IJudgmentEffectSink
+    {
+        if (age < 0 && indicatorAge < 0)
+            return;
+
+        bool wide = lane >= 4;
+        if (!particlesOnly && showIndicator)
             EmitIndicator(cx, cy, indicatorAge, wide, tier, legacy, ref sink);
-        }
 
         if (legacy && !particlesOnly)
             return;
 
-        if (hit.Kind == ScoreState.HitKind.HoldTick)
-        {
-            EmitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, JudgementColors[tier], ref sink, legacy: legacy);
-            EmitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, JudgementColors[tier], ref sink, legacy: legacy);
-            return;
-        }
+        int effectiveDustCount = legacy ? (legacyDustCount ?? LegacyDustCount) : dustCount;
 
-        if (wide)
+        if (showBurstParticles && noteParticleCount > 0)
         {
-            for (int cluster = -1; cluster <= 1; cluster++)
-                EmitNoteParticles(cx + cluster * 22, cy, age, seed + (uint)(cluster + 1) * 64, tier, legacy, ref sink);
-
-            var tint = JudgementColors[tier];
-            switch (lane)
+            if (wide)
             {
-                case 4:
-                    EmitDust(cx, cy, age, seed + 8u * 64, -5f, -.4f, WideDustLife, tint, ref sink, legacy: legacy);
-                    EmitDust(cx + 22, cy, age, seed + 9u * 64, -5f, .4f, WideDustLife, tint, ref sink, legacy: legacy);
-                    break;
-                case 5:
-                    EmitDust(cx, cy, age, seed + 8u * 64, -5f, -.4f, WideDustLife, tint, ref sink, legacy: legacy);
-                    EmitDust(cx, cy, age, seed + 9u * 64, 5f, -.4f, WideDustLife, tint, ref sink, legacy: legacy);
-                    break;
-                default:
-                    EmitDust(cx, cy, age, seed + 8u * 64, 5f, -.4f, WideDustLife, tint, ref sink, legacy: legacy);
-                    EmitDust(cx - 22, cy, age, seed + 9u * 64, 5f, .4f, WideDustLife, tint, ref sink, legacy: legacy);
-                    break;
+                for (int cluster = -1; cluster <= 1; cluster++)
+                    EmitNoteParticles(cx + cluster * 22, cy, age, seed + (uint)(cluster + 1) * 64, tier, legacy, ref sink, noteParticleCount);
+            }
+            else
+            {
+                EmitNoteParticles(cx - 11, cy, age, seed, tier, legacy, ref sink, noteParticleCount);
+                EmitNoteParticles(cx + 11, cy, age, seed + 64, tier, legacy, ref sink, noteParticleCount);
             }
         }
-        else
+
+        if (showSparks && effectiveDustCount > 0)
         {
-            EmitNoteParticles(cx - 11, cy, age, seed, tier, legacy, ref sink);
-            EmitNoteParticles(cx + 11, cy, age, seed + 64, tier, legacy, ref sink);
-            EmitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, JudgementColors[tier], ref sink, legacy: legacy);
-            EmitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, JudgementColors[tier], ref sink, legacy: legacy);
+            var tint = JudgementColors[tier];
+            if (wide)
+            {
+                switch (lane)
+                {
+                    case 4:
+                        EmitDust(cx, cy, age, seed + 8u * 64, -5f, -.4f, WideDustLife, tint, ref sink, effectiveDustCount, legacy: legacy, preserveScaledCount: true);
+                        EmitDust(cx + 22, cy, age, seed + 9u * 64, -5f, .4f, WideDustLife, tint, ref sink, effectiveDustCount, legacy: legacy, preserveScaledCount: true);
+                        break;
+                    case 5:
+                        EmitDust(cx, cy, age, seed + 8u * 64, -5f, -.4f, WideDustLife, tint, ref sink, effectiveDustCount, legacy: legacy, preserveScaledCount: true);
+                        EmitDust(cx, cy, age, seed + 9u * 64, 5f, -.4f, WideDustLife, tint, ref sink, effectiveDustCount, legacy: legacy, preserveScaledCount: true);
+                        break;
+                    default:
+                        EmitDust(cx, cy, age, seed + 8u * 64, 5f, -.4f, WideDustLife, tint, ref sink, effectiveDustCount, legacy: legacy, preserveScaledCount: true);
+                        EmitDust(cx - 22, cy, age, seed + 9u * 64, 5f, .4f, WideDustLife, tint, ref sink, effectiveDustCount, legacy: legacy, preserveScaledCount: true);
+                        break;
+                }
+            }
+            else
+            {
+                EmitDust(cx - 11, cy, age, seed + 128, -.4f, -1.3f, DustLife, tint, ref sink, effectiveDustCount, legacy: legacy, preserveScaledCount: true);
+                EmitDust(cx + 11, cy, age, seed + 192, .4f, -1.3f, DustLife, tint, ref sink, effectiveDustCount, legacy: legacy, preserveScaledCount: true);
+            }
         }
     }
 
@@ -199,19 +247,28 @@ public static class JudgmentEffectEmitter
         double time,
         float offset,
         ref TSink sink)
+        where TSink : struct, IJudgmentEffectSink =>
+        EmitComboDust(time - hitTime, ComboDustSeed(hitTime), offset, timeline.Get("hide_combo", hitTime) != 0, ref sink);
+
+    /// <summary>无时间轴耦合的连击钻尘发射重载（支持实时宿主粒子密度缩放）。</summary>
+    public static void EmitComboDust<TSink>(
+        double age,
+        uint seed,
+        float offset,
+        bool hideCombo,
+        ref TSink sink,
+        int count = ComboDustCount)
         where TSink : struct, IJudgmentEffectSink
     {
-        if (timeline.Get("hide_combo", hitTime) != 0)
+        if (hideCombo || count <= 0 || age < 0)
             return;
 
-        uint seed = ComboDustSeed(hitTime);
-        double age = time - hitTime;
         for (int burst = 0; burst < 4; burst++)
         {
             float vx = burst < 2 ? -1 : 1;
             float vy = (burst % 2 == 0 ? -1 : 1) * .4f;
             EmitDust(160 + vx * offset, (float)ComboDustY, age, seed + (uint)burst * 64, vx, vy,
-                ComboDustLife, Color.White, ref sink, ComboDustCount, ComboDustAlpha);
+                ComboDustLife, Color.White, ref sink, count, ComboDustAlpha);
         }
     }
 
@@ -258,9 +315,12 @@ public static class JudgmentEffectEmitter
         uint seed,
         int tier,
         bool legacy,
-        ref TSink sink)
+        ref TSink sink,
+        int count = NoteParticleCount)
         where TSink : struct, IJudgmentEffectSink
     {
+        if (count <= 0)
+            return;
         double frames = age * (legacy ? 120 : 240);
         double alpha = 1 - frames / NoteParticleLife;
         if (alpha <= 0)
@@ -269,7 +329,7 @@ public static class JudgmentEffectEmitter
         float half = (float)(4 * alpha);
         float travel = (float)frames;
         var color = Color.White.Alpha(alpha);
-        for (int i = 0; i < NoteParticleCount; i++)
+        for (int i = 0; i < count; i++)
         {
             float vx = (ParticleMotion.Hash(seed + (uint)i * 2) * 2 - 1) * .75f;
             float vy = (ParticleMotion.Hash(seed + (uint)i * 2 + 1) * 2 - 1) * .4f;
@@ -292,16 +352,19 @@ public static class JudgmentEffectEmitter
         ref TSink sink,
         int count = DustCount,
         double start = DustAlpha,
-        bool legacy = false)
+        bool legacy = false,
+        bool preserveScaledCount = false)
         where TSink : struct, IJudgmentEffectSink
     {
         if (legacy)
         {
             start = LegacyDustAlpha;
-            count = LegacyDustCount;
+            if (!preserveScaledCount) count = LegacyDustCount;
             life = LegacyDustLife;
             tint = Color.White;
         }
+        if (count <= 0)
+            return;
 
         double rate = legacy ? 120 : 240;
         double fade = rate / life;

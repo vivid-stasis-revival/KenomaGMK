@@ -69,10 +69,20 @@ public static class NoteFrameEvaluator
         "xoffsetind0", "xoffsetind1", "xoffsetind2", "xoffsetind3",
         "xoffsetind4", "xoffsetind5", "xoffsetind6", "xoffsetind7"
     ];
+    static readonly string[] XOffsetIndBNames =
+    [
+        "xoffsetindb0", "xoffsetindb1", "xoffsetindb2", "xoffsetindb3",
+        "xoffsetindb4", "xoffsetindb5", "xoffsetindb6", "xoffsetindb7"
+    ];
     static readonly string[] YOffsetIndNames =
     [
         "yoffsetind0", "yoffsetind1", "yoffsetind2", "yoffsetind3",
         "yoffsetind4", "yoffsetind5", "yoffsetind6", "yoffsetind7"
+    ];
+    static readonly string[] YOffsetIndBNames =
+    [
+        "yoffsetindb0", "yoffsetindb1", "yoffsetindb2", "yoffsetindb3",
+        "yoffsetindb4", "yoffsetindb5", "yoffsetindb6", "yoffsetindb7"
     ];
     static readonly string[] BoostTimeIndNames =
     [
@@ -116,49 +126,127 @@ public static class NoteFrameEvaluator
         Span<MotionInput> laneInputs,
         Span<double> laneAlphas)
     {
+        double beat = timeline.Bpm.Beat(time);
+        double bpm = timeline.Bpm.BpmAtBeat(beat);
+        int customSkinIndex = ResolveCustomSkinIndex(timeline, time, legacyAssetsAvailable);
+        var nativeRule = NativeNoteSkinState.At(definition, timeline, time);
+        return EvaluateFrameCore(
+            timeline,
+            null,
+            time,
+            visualDelayMs,
+            normalizedAlignment,
+            beat,
+            bpm,
+            timeline.IsCustomGimmick,
+            customSkinIndex,
+            nativeRule,
+            laneInputs,
+            laneAlphas);
+    }
+
+    /// <summary>
+    /// 为实时步进宿主（如 <see cref="GimmickSteppedEngine"/> + 实时 MPF）求值单帧共享音符状态，
+    /// 无需构造离线 <see cref="GimmickTimeline"/>。
+    /// </summary>
+    public static NoteFrameState EvaluateFrame(
+        GimmickDefinition? definition,
+        Func<string, double> readMod,
+        double time,
+        double visualDelayMs,
+        double normalizedAlignment,
+        double beat,
+        double bpm,
+        bool custom,
+        int customSkinIndex,
+        Span<MotionInput> laneInputs,
+        Span<double> laneAlphas) =>
+        EvaluateFrameCore(
+            null,
+            readMod,
+            time,
+            visualDelayMs,
+            normalizedAlignment,
+            beat,
+            bpm,
+            custom,
+            customSkinIndex,
+            NativeNoteSkinState.At(definition, time, readMod),
+            laneInputs,
+            laneAlphas);
+
+    static double ReadControl(GimmickTimeline? timeline, Func<string, double>? readMod, string name, double time) =>
+        timeline != null ? timeline.Get(name, time) : readMod!(name);
+
+    static NoteFrameState EvaluateFrameCore(
+        GimmickTimeline? timeline,
+        Func<string, double>? readMod,
+        double time,
+        double visualDelayMs,
+        double normalizedAlignment,
+        double beat,
+        double bpm,
+        bool custom,
+        int customSkinIndex,
+        GimmickSkinRule? nativeRule,
+        Span<MotionInput> laneInputs,
+        Span<double> laneAlphas)
+    {
         if (laneInputs.Length < NoteGeometry.LogicalLaneCount)
             throw new ArgumentException("Expected at least 8 lane motion inputs.", nameof(laneInputs));
         if (laneAlphas.Length < NoteGeometry.LogicalLaneCount)
             throw new ArgumentException("Expected at least 8 lane alpha slots.", nameof(laneAlphas));
 
         double visualTime = time - visualDelayMs / 1000;
-        double freezeMs = timeline.Get("freeze", time);
+        double freezeMs = ReadControl(timeline, readMod, "freeze", time);
         double scrollTime = freezeMs == 0 ? visualTime : (freezeMs - visualDelayMs) / 1000;
-        double drawUntilMs = timeline.Get("drawuntil", time);
-        double beat = timeline.Bpm.Beat(time);
-        double bpm = timeline.Bpm.BpmAtBeat(beat);
+        double drawUntilMs = ReadControl(timeline, readMod, "drawuntil", time);
         double beatsPerSecond = bpm / 60;
         double alignment = NoteGeometry.AlignmentOffset(normalizedAlignment);
 
-        double scrollSpeed = timeline.Get("scrollspeed", time);
-        double velocity = timeline.Get("velocity", time);
-        double yOffset = timeline.Get("yoffset", time);
-        double driven = timeline.Get("driven", time);
-        double wave = timeline.Get("wave", time);
-        double boostTime = timeline.Get("boost_time", time);
-        double boostDistance = timeline.Get("boost_distance", time);
-        double xOffset = timeline.Get("xoffset", time);
-        double beatMotion = timeline.Get("beat", time);
-        double noteRotation = timeline.Get("noterot", time);
-        double noteAlpha = timeline.Get("notealp", time);
-        bool custom = timeline.IsCustomGimmick;
+        double scrollSpeed = ReadControl(timeline, readMod, "scrollspeed", time);
+        double velocity = ReadControl(timeline, readMod, "velocity", time);
+        double baseYOffset = ReadControl(timeline, readMod, "yoffset", time);
+        double driven = ReadControl(timeline, readMod, "driven", time);
+        double wave = ReadControl(timeline, readMod, "wave", time);
+        double boostTime = ReadControl(timeline, readMod, "boost_time", time);
+        double boostDistance = ReadControl(timeline, readMod, "boost_distance", time);
+        double baseXOffset = ReadControl(timeline, readMod, "xoffset", time);
+        double xOffset = custom ? baseXOffset + ReadControl(timeline, readMod, "xoffsetb", time) : baseXOffset;
+        double yOffset = custom ? baseYOffset + ReadControl(timeline, readMod, "yoffsetb", time) : baseYOffset;
+        double beatMotion = ReadControl(timeline, readMod, "beat", time);
+        double noteRotation = ReadControl(timeline, readMod, "noterot", time);
+        double noteAlpha = ReadControl(timeline, readMod, "notealp", time);
 
         for (int lane = 0; lane < NoteGeometry.LogicalLaneCount; lane++)
         {
-            double laneScroll = NoteMovement.ScrollMultiplier(scrollSpeed, timeline.Get(ScrollIndNames[lane], time), velocity);
-            laneAlphas[lane] = noteAlpha * timeline.Get(NoteAlpIndNames[lane], time);
-            laneInputs[lane] = new MotionInput(
-                0,
-                0,
-                laneScroll,
-                xOffset + timeline.Get(XOffsetIndNames[lane], time),
-                yOffset + timeline.Get(YOffsetIndNames[lane], time),
-                boostTime + timeline.Get(BoostTimeIndNames[lane], time),
-                boostDistance == 0 ? 0 : boostDistance + timeline.Get(BoostDistanceIndNames[lane], time));
+            double laneScroll = NoteMovement.ScrollMultiplier(scrollSpeed, ReadControl(timeline, readMod, ScrollIndNames[lane], time), velocity);
+            if (custom)
+            {
+                laneAlphas[lane] = noteAlpha * ReadControl(timeline, readMod, NoteAlpIndNames[lane], time);
+                laneInputs[lane] = new MotionInput(
+                    0,
+                    0,
+                    laneScroll,
+                    xOffset + ReadControl(timeline, readMod, XOffsetIndNames[lane], time) + ReadControl(timeline, readMod, XOffsetIndBNames[lane], time),
+                    yOffset + ReadControl(timeline, readMod, YOffsetIndNames[lane], time) + ReadControl(timeline, readMod, YOffsetIndBNames[lane], time),
+                    boostTime + ReadControl(timeline, readMod, BoostTimeIndNames[lane], time),
+                    boostDistance == 0 ? 0 : boostDistance + ReadControl(timeline, readMod, BoostDistanceIndNames[lane], time));
+            }
+            else
+            {
+                laneAlphas[lane] = noteAlpha;
+                laneInputs[lane] = new MotionInput(
+                    0,
+                    0,
+                    laneScroll,
+                    xOffset,
+                    yOffset,
+                    boostTime,
+                    boostDistance);
+            }
         }
 
-        int customSkinIndex = ResolveCustomSkinIndex(timeline, time, legacyAssetsAvailable);
-        var nativeRule = NativeNoteSkinState.At(definition, timeline, time);
         double drivenTargetY = Particles.JudgmentEffectEmitter.JudgmentLineY(driven, bpm, scrollSpeed, velocity);
 
         return new NoteFrameState(
@@ -267,29 +355,79 @@ public static class NoteFrameEvaluator
         GimmickTimeline timeline,
         in NoteFrameState state,
         ReadOnlySpan<MotionInput> laneInputs,
-        Note note)
+        Note note) =>
+        BuildMotionInputCore(timeline, null, in state, laneInputs, note.Type, note.Lane, note.Time, note.End);
+
+    /// <summary>为实时宿主或无 <see cref="Note"/> 对象的路径构造单音符 <see cref="MotionInput"/>。</summary>
+    public static MotionInput BuildMotionInput(
+        Func<string, double>? readMod,
+        in NoteFrameState state,
+        ReadOnlySpan<MotionInput> laneInputs,
+        int noteType,
+        int chartLane,
+        double noteTimeSeconds,
+        double noteEndSeconds) =>
+        BuildMotionInputCore(null, readMod, in state, laneInputs, noteType, chartLane, noteTimeSeconds, noteEndSeconds);
+
+    static MotionInput BuildMotionInputCore(
+        GimmickTimeline? timeline,
+        Func<string, double>? readMod,
+        in NoteFrameState state,
+        ReadOnlySpan<MotionInput> laneInputs,
+        int noteType,
+        int chartLane,
+        double noteTimeSeconds,
+        double noteEndSeconds)
     {
-        int lane = NoteGeometry.LogicalLane(note.Type, note.Lane);
-        MotionInput baseInput = (uint)lane < NoteGeometry.LogicalLaneCount
-            ? laneInputs[lane]
-            : new MotionInput(
-                0,
-                0,
-                NoteMovement.ScrollMultiplier(state.ScrollSpeed, timeline.Get("scrollind" + lane, state.Time), state.Velocity),
-                state.XOffset + timeline.Get("xoffsetind" + lane, state.Time),
-                state.YOffset + timeline.Get("yoffsetind" + lane, state.Time),
-                state.BoostTime + timeline.Get("boost_timeind" + lane, state.Time),
-                state.BoostDistance == 0 ? 0 : state.BoostDistance + timeline.Get("boost_distanceind" + lane, state.Time));
+        int lane = NoteGeometry.LogicalLane(noteType, chartLane);
+        MotionInput baseInput;
+        if ((uint)lane < NoteGeometry.LogicalLaneCount)
+        {
+            baseInput = laneInputs[lane];
+        }
+        else if (timeline != null)
+        {
+            double scroll = NoteMovement.ScrollMultiplier(state.ScrollSpeed, timeline.Get("scrollind" + lane, state.Time), state.Velocity);
+            baseInput = state.Custom
+                ? new MotionInput(
+                    0,
+                    0,
+                    scroll,
+                    state.XOffset + timeline.Get("xoffsetind" + lane, state.Time) + timeline.Get("xoffsetindb" + lane, state.Time),
+                    state.YOffset + timeline.Get("yoffsetind" + lane, state.Time) + timeline.Get("yoffsetindb" + lane, state.Time),
+                    state.BoostTime + timeline.Get("boost_timeind" + lane, state.Time),
+                    state.BoostDistance == 0 ? 0 : state.BoostDistance + timeline.Get("boost_distanceind" + lane, state.Time))
+                : new MotionInput(0, 0, scroll, state.XOffset, state.YOffset, state.BoostTime, state.BoostDistance);
+        }
+        else
+        {
+            double M(string k, double fb = 0) => readMod != null ? readMod(k) : fb;
+            double scroll = NoteMovement.ScrollMultiplier(state.ScrollSpeed, M("scrollind" + lane, 1), state.Velocity);
+            baseInput = state.Custom
+                ? new MotionInput(
+                    0,
+                    0,
+                    scroll,
+                    state.XOffset + M("xoffsetind" + lane) + M("xoffsetindb" + lane),
+                    state.YOffset + M("yoffsetind" + lane) + M("yoffsetindb" + lane),
+                    state.BoostTime + M("boost_timeind" + lane, 300),
+                    state.BoostDistance == 0 ? 0 : state.BoostDistance + M("boost_distanceind" + lane))
+                : new MotionInput(0, 0, scroll, state.XOffset, state.YOffset, state.BoostTime, state.BoostDistance);
+        }
         return baseInput with
         {
-            Distance = (note.Time - state.ScrollTime) * 1000,
-            EndDistance = (note.End - state.ScrollTime) * 1000
+            Distance = (noteTimeSeconds - state.ScrollTime) * 1000,
+            EndDistance = (noteEndSeconds - state.ScrollTime) * 1000
         };
     }
 
     /// <summary>判断某条音符的逻辑轨道是否位于标准 8 槽以内（可用于索引批处理路径）。</summary>
     public static bool IsIndexedLane(Note note) =>
         (uint)NoteGeometry.LogicalLane(note.Type, note.Lane) < NoteGeometry.LogicalLaneCount;
+
+    /// <summary>判断给定音符类型与谱面轨号是否位于标准 8 槽以内。</summary>
+    public static bool IsIndexedLane(int noteType, int chartLane) =>
+        (uint)NoteGeometry.LogicalLane(noteType, chartLane) < NoteGeometry.LogicalLaneCount;
 
     /// <summary>判断某条 Type 8 Timing Bumper 在当前原版换肤与局部换肤状态下是否应被隐藏。</summary>
     public static bool ShouldHideTimingBumper(in NoteFrameState state, int noteType, int noteLane, bool partialSkinActive) =>
@@ -310,7 +448,64 @@ public static class NoteFrameEvaluator
         bool pressedHolds,
         bool partialSkinActive,
         out bool verticallyVisible,
-        out NoteDrawCommand command)
+        out NoteDrawCommand command) =>
+        TryBuildDrawCommand(
+            note.Type,
+            note.Lane,
+            in state,
+            laneAlphas,
+            in motion,
+            phase,
+            pressedHolds,
+            partialSkinActive,
+            out verticallyVisible,
+            out command,
+            timeline,
+            null);
+
+    /// <summary>
+    /// 无 <see cref="GimmickTimeline"/> / <see cref="Note"/> 分配的绘制命令构造重载（供实时步进宿主直接调用）。
+    /// 标准 8 槽轨道零委托调用。
+    /// </summary>
+    public static bool TryBuildDrawCommand(
+        Func<string, double>? readMod,
+        in NoteFrameState state,
+        ReadOnlySpan<double> laneAlphas,
+        int noteType,
+        int chartLane,
+        in MotionOutput motion,
+        NoteHoldPhase phase,
+        bool pressedHolds,
+        bool partialSkinActive,
+        out bool verticallyVisible,
+        out NoteDrawCommand command) =>
+        TryBuildDrawCommand(
+            noteType,
+            chartLane,
+            in state,
+            laneAlphas,
+            in motion,
+            phase,
+            pressedHolds,
+            partialSkinActive,
+            out verticallyVisible,
+            out command,
+            null,
+            readMod);
+
+    static bool TryBuildDrawCommand(
+        int noteType,
+        int chartLane,
+        in NoteFrameState state,
+        ReadOnlySpan<double> laneAlphas,
+        in MotionOutput motion,
+        NoteHoldPhase phase,
+        bool pressedHolds,
+        bool partialSkinActive,
+        out bool verticallyVisible,
+        out NoteDrawCommand command,
+        GimmickTimeline? timeline,
+        Func<string, double>? readMod)
     {
         verticallyVisible = NoteGeometry.IsVerticallyVisible(motion.Y, motion.EndY, pressedHolds);
         if (!verticallyVisible)
@@ -318,23 +513,27 @@ public static class NoteFrameEvaluator
             command = default;
             return false;
         }
-        if (ShouldHideTimingBumper(in state, note.Type, note.Lane, partialSkinActive))
+        if (ShouldHideTimingBumper(in state, noteType, chartLane, partialSkinActive))
         {
             command = default;
             return false;
         }
 
-        int lane = NoteGeometry.LogicalLane(note.Type, note.Lane);
+        int lane = NoteGeometry.LogicalLane(noteType, chartLane);
         double laneAlpha = (uint)lane < NoteGeometry.LogicalLaneCount
             ? laneAlphas[lane]
-            : state.NoteAlpha * timeline.Get("notealpind" + lane, state.Time);
-        bool isHold = note.Type == 2;
+            : !state.Custom
+                ? state.NoteAlpha
+                : state.NoteAlpha * (timeline != null
+                    ? timeline.Get("notealpind" + lane, state.Time)
+                    : readMod?.Invoke("notealpind" + lane) ?? 1.0);
+        bool isHold = noteType == 2;
         laneAlpha = NoteGeometry.ResolveAlpha(laneAlpha, isHold, phase);
 
-        float x = (float)(NoteGeometry.LaneX(note.Type, note.Lane) + motion.XOffset);
+        float x = (float)(NoteGeometry.LaneX(noteType, chartLane) + motion.XOffset);
         command = new NoteDrawCommand(
-            Type: note.Type,
-            Lane: note.Lane,
+            Type: noteType,
+            Lane: chartLane,
             X: x,
             Y: (float)motion.Y,
             EndY: (float)motion.EndY,

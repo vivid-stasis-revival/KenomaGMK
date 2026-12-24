@@ -43,8 +43,11 @@ public sealed partial class GimmickTimeline
     /// <summary>切换 HUD 时，从光柱当时的缩放重新开始补间。输入与输出均不依赖上一渲染帧。</summary>
     public (float Width, float Height) PressBeamAt(double press, double release, double time)
     {
+        if (!double.IsFinite(press) || double.IsNaN(release) || !double.IsFinite(time) || time < press)
+            return (0, 0);
+        if (uiEdges.Length == 0)
+            return LaneBeam.EvaluateScale(press, release, time);
         const double rise = LaneBeam.RiseSeconds, decay = LaneBeam.ReleaseSeconds;
-        if (!double.IsFinite(press) || time < press) return (0, 0);
         double width = 1, start = press, missingHeight = 1;
         int index = SortedSearch.UpperBound(uiEdges, press, static edge => edge.Time);
         for (; index < uiEdges.Length && uiEdges[index].Time <= time; index++)

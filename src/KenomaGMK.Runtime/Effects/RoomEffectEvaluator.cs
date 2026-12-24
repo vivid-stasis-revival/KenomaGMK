@@ -352,17 +352,20 @@ public static class RoomEffectEvaluator
         string resolvedRoom,
         KenomaGMK.Graphics.Scene.RenderPipeline.ProxyBoundary placement,
         bool roomFxResolved,
-        Func<string, double> readMod)
+        Func<string, double> readMod,
+        bool resourcePackLoaded = false)
     {
+        var proxyPolicy = FrameBinding.EvaluateProxyPass(objectName, definition);
         if (definition == null)
         {
             return new()
             {
                 RoomFxProfileResolved = roomFxResolved,
-                ProxyBoundary = placement
+                ProxyBoundary = placement,
+                ClearProxyFooter = proxyPolicy.ClearFooter
             };
         }
-        var (fadeFeedback, intro) = FeedbackFade(definition, resolvedRoom, packLoaded: false);
+        var (fadeFeedback, intro) = FeedbackFade(definition, resolvedRoom, packLoaded: resourcePackLoaded);
         return new()
         {
             ApplyMask = definition.HasBehavior("masked-starfield"),
@@ -379,7 +382,7 @@ public static class RoomEffectEvaluator
             UseCommonPostProcessing = definition.UseCommonPostProcessing,
             UseNativeColorControls = definition.UseNativeColorControls ?? true,
             UseCommonWhiteFlash = definition.UseCommonWhiteFlash,
-            ClearProxyFooter = definition.ClearProxyFooter,
+            ClearProxyFooter = proxyPolicy.ClearFooter,
             ApplicationProxyUsesUnfilteredSource = definition.ApplicationProxyUsesUnfilteredSource,
             PostAfterApplicationProxy = definition.PostAfterApplicationProxy,
             BurstAfterJacket = definition.BurstAfterJacket,

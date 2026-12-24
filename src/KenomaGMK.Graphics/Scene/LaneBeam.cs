@@ -51,8 +51,45 @@ public static class LaneBeam
     }
 
     /// <summary>无 UI 样式切换时，由单条轨道的按压/释放时刻直接计算宽高缩放。</summary>
-    public static (float Width, float Height) EvaluateScale(double press, double release, double time) =>
-        (CubicDecay((time - release) / ReleaseSeconds), 1 - CubicDecay((time - press) / RiseSeconds));
+    public static (float Width, float Height) EvaluateScale(double press, double release, double time)
+    {
+        if (!double.IsFinite(press) || double.IsNaN(release) || !double.IsFinite(time) || time < press)
+            return (0, 0);
+        return (CubicDecay((time - release) / ReleaseSeconds), 1 - CubicDecay((time - press) / RiseSeconds));
+    }
+
+    /// <summary>
+    /// 按单条轨道的按压/释放时刻以及已排序的 UI 样式切换时间序列计算宽高缩放；
+    /// 无切换点时退化为 <see cref="EvaluateScale(double, double, double)"/>，有切换点时从切换瞬间的缩放连续重新补间。
+    /// </summary>
+    public static (float Width, float Height) EvaluateScale(
+        double press,
+        double release,
+        double time,
+        ReadOnlySpan<double> uiTransitionTimes)
+    {
+        if (!double.IsFinite(press) || double.IsNaN(release) || !double.IsFinite(time) || time < press)
+            return (0, 0);
+        if (uiTransitionTimes.IsEmpty)
+            return EvaluateScale(press, release, time);
+
+        double width = 1, start = press, missingHeight = 1;
+        int index = 0;
+        while (index < uiTransitionTimes.Length && uiTransitionTimes[index] <= press)
+            index++;
+        for (; index < uiTransitionTimes.Length && uiTransitionTimes[index] <= time; index++)
+        {
+            double at = uiTransitionTimes[index];
+            if (at < release)
+                missingHeight *= CubicRemaining(at - start, RiseSeconds);
+            else
+                width *= CubicRemaining(at - Math.Max(start, release), ReleaseSeconds);
+            start = at;
+        }
+        if (time >= release)
+            return ((float)(width * CubicRemaining(time - Math.Max(start, release), ReleaseSeconds)), 1);
+        return (1, (float)(1 - missingHeight * CubicRemaining(time - start, RiseSeconds)));
+    }
 
     /// <summary>生成 1×144 白色垂直渐隐 RGBA 像素数据（顶行全透明，底行不透明）。</summary>
     public static void WriteAlphaRampRgba(Span<byte> rgba)
@@ -98,7 +135,7 @@ public static class LaneBeam
         {
             float width = BaseWidth * scales[lane].Width;
             float height = BaseHeight * scales[lane].Height;
-            if (width <= 0 || height <= 0)
+            if (!(width > 0 && height > 0))
                 continue;
             var color = (oldArt ? Color.White : Color.Hex(LaneColorRgb(lane, greenLeft))).Alpha(alpha);
             float x = NoteGeometry.LaneX(false, lane) - width / 2;

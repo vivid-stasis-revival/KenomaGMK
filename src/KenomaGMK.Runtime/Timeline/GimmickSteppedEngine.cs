@@ -15,9 +15,24 @@ namespace KenomaGMK.Runtime.Timeline;
 /// </summary>
 public sealed class GimmickSteppedEngine
 {
-    sealed class Tween(VsbMod source, string name, double start, double duration)
+    sealed class Tween(
+        int index,
+        double startBeat,
+        int proxy,
+        double sourceFrom,
+        double sourceTo,
+        byte easeId,
+        string? easeName,
+        string name,
+        double start,
+        double duration)
     {
-        public VsbMod Source = source;
+        public int Index = index;
+        public double StartBeat = startBeat;
+        public int Proxy = proxy;
+        public double SourceFrom = sourceFrom, SourceTo = sourceTo;
+        public byte EaseId = easeId;
+        public string? EaseName = easeName;
         public string Name = name;
         public double Start = start, Duration = duration, From;
         public bool Began;
@@ -28,6 +43,7 @@ public sealed class GimmickSteppedEngine
     readonly GimmickDefinition? definition;
     readonly string difficulty;
     readonly double scrollSpeed;
+    readonly bool isCustomObject;
     readonly Dictionary<string, double> global = new(StringComparer.Ordinal);
     readonly Dictionary<string, double>[] proxies;
     readonly IReadOnlyList<VsbCallback> callbacks;
@@ -76,11 +92,14 @@ public sealed class GimmickSteppedEngine
         double scrollSpeed,
         string difficulty,
         GimmickDefinition? definition,
-        Action<string>? unresolvedWarning = null)
+        Action<string>? unresolvedWarning = null,
+        Chart? sourceChart = null)
     {
         this.definition = definition;
         this.difficulty = difficulty;
         this.scrollSpeed = scrollSpeed;
+        string objectName = sourceChart?.ObjectName ?? block?.ObjectName ?? definition?.ObjectName ?? "";
+        isCustomObject = objectName == "obj_custom_gimmick";
         effectOffset = definition?.OffsetOverrideMs ?? baseOffsetMs;
 
         if (definition?.FixedBpm is { } fixedBpm)
@@ -103,32 +122,65 @@ public sealed class GimmickSteppedEngine
             effectBpm.AddRange(baseBpmSegments);
         }
 
-        int proxyCount = block?.ProxyCount ?? 0;
+        int chartProxyCount = sourceChart == null
+            ? 0
+            : sourceChart.ProxyCountDeclared
+                ? sourceChart.Proxies
+                : sourceChart.Mods.Count == 0
+                    ? 0
+                    : Math.Max(0, sourceChart.Mods.Max(static m => m.Proxy) + 1);
+        int proxyCount = block != null ? Math.Max(block.ProxyCount, chartProxyCount) : chartProxyCount;
         proxies = Enumerable.Range(0, proxyCount)
             .Select(static _ => new Dictionary<string, double>(StringComparer.Ordinal))
             .ToArray();
-        callbacks = block?.Callbacks ?? Array.Empty<VsbCallback>();
+        callbacks = sourceChart is { PerFrame.Count: > 0 }
+            ? sourceChart.PerFrame.Select(static (cb, idx) =>
+                new VsbCallback(idx, 0, (float)cb.StartBeat, (float)cb.EndBeat, cb.Function)).ToArray()
+            : block?.Callbacks ?? Array.Empty<VsbCallback>();
 
         var list = new List<Tween>();
-        IReadOnlyList<string> globalNames = ModCatalog.GlobalNames;
-        foreach (var m in block?.Mods ?? Array.Empty<VsbMod>())
+        if (sourceChart != null)
         {
-            string? name = m.ModId < globalNames.Count
-                ? globalNames[m.ModId]
-                : m.ModId >= 129 && definition != null && m.ModId - 129 < definition.ExtraMods.Length
-                    ? definition.ExtraMods[m.ModId - 129]
-                    : null;
-            if (name == null || m.Proxy >= proxies.Length)
+            for (int idx = 0; idx < sourceChart.Mods.Count; idx++)
             {
-                unresolvedWarning?.Invoke($"unresolved-mod:{m.ModId}:proxy:{m.Proxy}");
-                continue;
+                var m = sourceChart.Mods[idx];
+                if (m.Name.StartsWith('!')) continue;
+                if (m.Proxy < -1 || m.Proxy >= proxies.Length)
+                {
+                    unresolvedWarning?.Invoke($"unresolved-mod:{m.Name}:proxy:{m.Proxy}");
+                    continue;
+                }
+                if (m.Ease.Length > 0 && !Easings.IsKnown(m.Ease))
+                    throw new InvalidDataException($"Unsupported VSM easing: {m.Ease}.");
+                byte? binaryEase = Easings.TryBinaryId(m.Ease);
+                string? easeName = binaryEase.HasValue ? null : Easings.Normalize(m.Ease);
+                var (start, bpm) = SegmentTiming.SourceTimeMs(effectBpm, m.Beat, effectOffset,
+                    nativeGimmick: definition?.UsesNativeModTiming == true);
+                list.Add(new(idx, m.Beat, m.Proxy, m.From, m.To, binaryEase ?? 0, easeName, m.Name, start, m.Duration * 60000 / bpm));
             }
-            var (start, bpm) = SegmentTiming.SourceTimeMs(effectBpm, m.StartBeat, effectOffset,
-                nativeGimmick: definition?.UsesNativeModTiming == true);
-            list.Add(new(m, name, start, m.DurationBeats * 60000 / bpm));
         }
-        scheduled = list.OrderBy(static t => t.Source.StartBeat).ToArray();
-        HasProxyTracks = scheduled.Any(t => t.Source.Proxy >= 0 && t.Name != ChartModNames.ResetScrollSpeed
+        else
+        {
+            IReadOnlyList<string> globalNames = ModCatalog.GlobalNames;
+            foreach (var m in block?.Mods ?? Array.Empty<VsbMod>())
+            {
+                string? name = m.ModId < globalNames.Count
+                    ? globalNames[m.ModId]
+                    : m.ModId >= 129 && definition != null && m.ModId - 129 < definition.ExtraMods.Length
+                        ? definition.ExtraMods[m.ModId - 129]
+                        : null;
+                if (name == null || m.Proxy >= proxies.Length)
+                {
+                    unresolvedWarning?.Invoke($"unresolved-mod:{m.ModId}:proxy:{m.Proxy}");
+                    continue;
+                }
+                var (start, bpm) = SegmentTiming.SourceTimeMs(effectBpm, m.StartBeat, effectOffset,
+                    nativeGimmick: definition?.UsesNativeModTiming == true);
+                list.Add(new(m.Index, m.StartBeat, m.Proxy, m.From, m.To, m.EaseId, null, name, start, m.DurationBeats * 60000 / bpm));
+            }
+        }
+        scheduled = list.OrderBy(static t => t.StartBeat).ToArray();
+        HasProxyTracks = scheduled.Any(t => t.Proxy >= 0 && t.Name != ChartModNames.ResetScrollSpeed
             && definition?.CallbackMods.Contains(t.Name) != true
             && NativeSequenceEmitter.SlashCount(definition?.Sequence, t.Name, t.Duration) == null
             && definition?.Signals.ContainsKey(t.Name) != true
@@ -139,7 +191,22 @@ public sealed class GimmickSteppedEngine
     public void Reset()
     {
         ModDefaults.InitializeNativeGlobals(global, scrollSpeed, definition?.Defaults);
+        if (isCustomObject)
+        {
+            for (int lane = 0; lane < 8; lane++)
+            {
+                string btKey = BoostTimeIndNames[lane];
+                if (definition?.Defaults.ContainsKey(btKey) != true)
+                    global[btKey] = 300;
+            }
+        }
         foreach (var p in proxies) ModDefaults.InitializeNativeProxy(p);
+        foreach (var t in scheduled)
+        {
+            var target = t.Proxy >= 0 && t.Proxy < proxies.Length ? proxies[t.Proxy] : global;
+            if (!target.ContainsKey(t.Name))
+                target[t.Name] = ModDefaults.Initial(t.Name, t.Proxy, scrollSpeed, isCustomObject, definition?.Defaults);
+        }
         active.Clear();
         Events.Clear();
         Bursts.Clear();
@@ -180,7 +247,7 @@ public sealed class GimmickSteppedEngine
     public double CueTime(double seconds, string? trigger) => Math.Max(seconds * 1000, TriggerTime(trigger));
 
     public bool WasControlWritten(string name, double ms) =>
-        scheduled.Any(t => t.Name == name && t.Source.Proxy < 0 && t.Start <= ms &&
+        scheduled.Any(t => t.Name == name && t.Proxy < 0 && t.Start <= ms &&
             (t.Start > PreviousStepMs || t.Duration > 0 && ms <= t.Start + t.Duration
                 || t.Start + t.Duration > PreviousStepMs && t.Start + t.Duration <= ms));
 
@@ -192,9 +259,47 @@ public sealed class GimmickSteppedEngine
     public IEnumerable<NativeEffectEvent> PastEvents(string name, double timeMs, double lifetimeSeconds = double.PositiveInfinity) =>
         Events.Where(e => e.Name == name && e.TimeMs <= timeMs && timeMs < e.TimeMs + lifetimeSeconds * 1000);
 
+    static readonly string[] ScrollIndNames =
+    [
+        "scrollind0", "scrollind1", "scrollind2", "scrollind3",
+        "scrollind4", "scrollind5", "scrollind6", "scrollind7"
+    ];
+    static readonly string[] XOffsetIndNames =
+    [
+        "xoffsetind0", "xoffsetind1", "xoffsetind2", "xoffsetind3",
+        "xoffsetind4", "xoffsetind5", "xoffsetind6", "xoffsetind7"
+    ];
+    static readonly string[] XOffsetIndBNames =
+    [
+        "xoffsetindb0", "xoffsetindb1", "xoffsetindb2", "xoffsetindb3",
+        "xoffsetindb4", "xoffsetindb5", "xoffsetindb6", "xoffsetindb7"
+    ];
+    static readonly string[] YOffsetIndNames =
+    [
+        "yoffsetind0", "yoffsetind1", "yoffsetind2", "yoffsetind3",
+        "yoffsetind4", "yoffsetind5", "yoffsetind6", "yoffsetind7"
+    ];
+    static readonly string[] YOffsetIndBNames =
+    [
+        "yoffsetindb0", "yoffsetindb1", "yoffsetindb2", "yoffsetindb3",
+        "yoffsetindb4", "yoffsetindb5", "yoffsetindb6", "yoffsetindb7"
+    ];
+    static readonly string[] BoostTimeIndNames =
+    [
+        "boost_timeind0", "boost_timeind1", "boost_timeind2", "boost_timeind3",
+        "boost_timeind4", "boost_timeind5", "boost_timeind6", "boost_timeind7"
+    ];
+    static readonly string[] BoostDistanceIndNames =
+    [
+        "boost_distanceind0", "boost_distanceind1", "boost_distanceind2", "boost_distanceind3",
+        "boost_distanceind4", "boost_distanceind5", "boost_distanceind6", "boost_distanceind7"
+    ];
+
     public bool Downscroll(int lane) =>
         NoteMovement.IsDownscroll(NoteMovement.ScrollMultiplier(
-            Value("scrollspeed"), Value("scrollind" + lane, fallback: 1), Value("velocity", fallback: 1)));
+            Value("scrollspeed"),
+            Value((uint)lane < (uint)ScrollIndNames.Length ? ScrollIndNames[lane] : "scrollind" + lane, fallback: 1),
+            Value("velocity", fallback: 1)));
 
     public double TargetY(double sourceBps) =>
         NoteMovement.TargetY(Value("driven"), sourceBps, Value("scrollspeed") * Value("velocity", fallback: 1));
@@ -211,18 +316,49 @@ public sealed class GimmickSteppedEngine
     }
 
     public Vector2 NotePosition(double noteMs, int lane, double lanePosition, double songTimeMs,
-        double timingAndVisualOffsetMs, double currentBeat, double sourceBps)
+        double timingAndVisualOffsetMs, double currentBeat, double sourceBps, bool custom = false)
     {
         double freeze = Value("freeze");
-        double distance = noteMs + timingAndVisualOffsetMs - (freeze == 0 ? songTimeMs : freeze)
-            - Value("yoffsetb") - Value("yoffsetind" + lane) - Value("yoffsetindb" + lane);
+        string scrollKey = (uint)lane < (uint)ScrollIndNames.Length ? ScrollIndNames[lane] : "scrollind" + lane;
+
+        double distance = noteMs + timingAndVisualOffsetMs - (freeze == 0 ? songTimeMs : freeze);
         double scroll = NoteMovement.ScrollMultiplier(
-            Value("scrollspeed"), Value("scrollind" + lane, fallback: 1), Value("velocity", fallback: 1));
-        double xOffset = Value("xoffset") + Value("xoffsetb") + Value("xoffsetind" + lane) + Value("xoffsetindb" + lane);
-        var (x, y) = NoteMovement.CustomPosition(
-            distance, currentBeat, lanePosition, scroll,
-            Value("yoffset"), Value("driven"), sourceBps, Value("wave"),
-            Value("boost_time", fallback: 300), Value("boost_distance"), xOffset, Value("beat"));
+            Value("scrollspeed"), Value(scrollKey, fallback: 1), Value("velocity", fallback: 1));
+        double xOffset;
+        double yOffset;
+        double boostTime;
+        double boostDistance;
+        if (custom)
+        {
+            string xIndKey = (uint)lane < (uint)XOffsetIndNames.Length ? XOffsetIndNames[lane] : "xoffsetind" + lane;
+            string xIndBKey = (uint)lane < (uint)XOffsetIndBNames.Length ? XOffsetIndBNames[lane] : "xoffsetindb" + lane;
+            string yIndKey = (uint)lane < (uint)YOffsetIndNames.Length ? YOffsetIndNames[lane] : "yoffsetind" + lane;
+            string yIndBKey = (uint)lane < (uint)YOffsetIndBNames.Length ? YOffsetIndBNames[lane] : "yoffsetindb" + lane;
+            string btIndKey = (uint)lane < (uint)BoostTimeIndNames.Length ? BoostTimeIndNames[lane] : "boost_timeind" + lane;
+            string bdIndKey = (uint)lane < (uint)BoostDistanceIndNames.Length ? BoostDistanceIndNames[lane] : "boost_distanceind" + lane;
+            xOffset = Value("xoffset") + Value("xoffsetb") + Value(xIndKey) + Value(xIndBKey);
+            yOffset = Value("yoffset") + Value("yoffsetb") + Value(yIndKey) + Value(yIndBKey);
+            boostTime = Value("boost_time", fallback: 300) + Value(btIndKey, fallback: 300);
+            double baseBoostDist = Value("boost_distance");
+            boostDistance = baseBoostDist == 0 ? 0 : baseBoostDist + Value(bdIndKey);
+        }
+        else
+        {
+            xOffset = Value("xoffset");
+            yOffset = Value("yoffset");
+            boostTime = Value("boost_time", fallback: 300);
+            boostDistance = Value("boost_distance");
+        }
+        double wave = Value("wave");
+        double beatMotion = Value("beat");
+        double driven = Value("driven");
+        double y = NoteMovement.YFromScroll(distance, yOffset, driven, sourceBps, scroll, wave)
+            + (custom
+                ? NoteMovement.CustomBoost(distance, boostTime, boostDistance)
+                : NoteMovement.BaseBoost(distance, boostTime, boostDistance));
+        double x = beatMotion != 0
+            ? NoteMovement.XFromValues(currentBeat, distance, lanePosition + xOffset, beatMotion)
+            : lanePosition + xOffset;
         return new((float)x, (float)y);
     }
 
@@ -299,15 +435,15 @@ public sealed class GimmickSteppedEngine
             }
             if (definition?.Signals.TryGetValue(scheduledTween.Name, out var route) == true)
             {
-                if (route.MinimumExclusive is { } min && scheduledTween.Source.To <= min) continue;
+                if (route.MinimumExclusive is { } min && scheduledTween.SourceTo <= min) continue;
                 if (route.Operation == "random-write" && route.Target is { } target)
                 {
-                    Set(target, Math.Floor(ParticleMotion.Hash(unchecked((uint)scheduledTween.Source.Index * route.SeedMultiplier + route.SeedOffset)) * route.RandomScale));
+                    Set(target, Math.Floor(ParticleMotion.Hash(unchecked((uint)scheduledTween.Index * route.SeedMultiplier + route.SeedOffset)) * route.RandomScale));
                 }
                 else
                 {
                     Events.Add(new(route.Signal, scheduledTween.Start, scheduledTween.Duration,
-                        scheduledTween.Source.From, scheduledTween.Source.To, scheduledTween.Source.EaseId, scheduledTween.Source.Index) {EmissionIndex=Events.Count});
+                        scheduledTween.SourceFrom, scheduledTween.SourceTo, scheduledTween.EaseId, scheduledTween.Index) {EmissionIndex=Events.Count});
                 }
                 continue;
             }
@@ -317,7 +453,7 @@ public sealed class GimmickSteppedEngine
             {
                 if (count > 4096) { reportWarning?.Invoke("Sequence slash callback exceeds 4096 instances; skipped."); continue; }
                 Events.Add(new(scheduledTween.Name, scheduledTween.Start, scheduledTween.Duration,
-                    scheduledTween.Source.From, count ?? scheduledTween.Source.To, scheduledTween.Source.EaseId, scheduledTween.Source.Index){EmissionIndex=Events.Count});
+                    scheduledTween.SourceFrom, count ?? scheduledTween.SourceTo, scheduledTween.EaseId, scheduledTween.Index){EmissionIndex=Events.Count});
             }
             else
             {
@@ -354,12 +490,16 @@ public sealed class GimmickSteppedEngine
             if (!t.Began)
             {
                 t.Began = true;
-                t.From = t.Source.From == 573613 ? Value(t.Name, t.Source.Proxy) : t.Source.From;
+                t.From = t.SourceFrom == 573613 ? Value(t.Name, t.Proxy) : t.SourceFrom;
             }
             if (t.Name == "freeze")
-                Set("freeze", ModSegment.FreezeValue(t.Start, ended ? t.Source.To : t.Source.From));
+                Set("freeze", ModSegment.FreezeValue(t.Start, ended ? t.SourceTo : t.SourceFrom));
+            else if (t.EaseName != null)
+                Set(t.Name, ended || t.Duration <= 0
+                    ? t.SourceTo
+                    : t.From + (t.SourceTo - t.From) * Easings.Eval(t.EaseName, (timeMs - t.Start) / t.Duration), t.Proxy);
             else
-                Set(t.Name, ModSegment.SampleBinary(timeMs, t.Start, t.Duration, t.From, t.Source.To, t.Source.EaseId), t.Source.Proxy);
+                Set(t.Name, ModSegment.SampleBinary(timeMs, t.Start, t.Duration, t.From, t.SourceTo, t.EaseId), t.Proxy);
             if (ended) active.RemoveAt(i);
             else i++;
         }

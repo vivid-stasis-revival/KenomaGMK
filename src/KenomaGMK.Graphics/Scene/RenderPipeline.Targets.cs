@@ -10,7 +10,7 @@ public static partial class RenderPipeline
         World,Field,FilteredWorld,PassA,PassB,BlurA,BlurB,AccumA,AccumB,
         LayerBlurA,LayerBlurB,LayerAccumA,LayerAccumB,UnfilteredProxySource,
         ApplicationCapture,WindowFiltered,Mask,IsolatedLayer,IsolatedResult,CompositeApplication,
-        ProxyHistory,FeedbackSample,MenuSource,BackgroundA,BackgroundB,UnderwaterInput,PreQuantize,PostA,PostB,FilterA,FilterB,ContentCapture,
+        ProxyHistory,ProxyWorking,FeedbackSample,MenuSource,BackgroundA,BackgroundB,UnderwaterInput,PreQuantize,PostA,PostB,FilterA,FilterB,ContentCapture,
         PostBlurA,PostBlurB,PostAccumA,PostAccumB,FireworkMask,PreGuiWorld
     }
 
@@ -30,7 +30,7 @@ public static partial class RenderPipeline
     public static Extent LogicalExtent => new(320,180);
     public static Extent AttachmentExtent(Attachment image,Extent application) => image switch
     {
-        Attachment.ProxyHistory or Attachment.FeedbackSample or Attachment.MenuSource or Attachment.Mask or Attachment.FireworkMask => LogicalExtent,
+        Attachment.ProxyHistory or Attachment.ProxyWorking or Attachment.FeedbackSample or Attachment.MenuSource or Attachment.Mask or Attachment.FireworkMask => LogicalExtent,
         _ => application
     };
 }

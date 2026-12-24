@@ -86,7 +86,7 @@ public sealed class GameFxProfile
 
     public static readonly string[] Presets =
     [
-        "auto", "gameplay", "plaudite", "angelstar", "scarletdeath", "extendnova", "sekaisen", "starcrashers", "lastwish", "none"
+        "auto", "gameplay", "plaudite", "angelstar", "scarletdeath", "extendnova", "sekaisen", "starcrashers", "lastwish", "firstbreath", "none"
     ];
 
     public static readonly string[] FilmParameters =

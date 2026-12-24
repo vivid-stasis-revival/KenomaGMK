@@ -16,9 +16,13 @@ public readonly record struct ProxyCrop(float Left, float Top, float Right, floa
     /// <param name="bottom">prcb 轨道值，作用于上边界。</param>
     /// <param name="left">prcl 轨道值。</param>
     /// <param name="right">prcr 轨道值。</param>
-    public static ProxyCrop Sample(bool mode00, double waveAmplitude, double top, double bottom, double left, double right)
+    /// <param name="playfieldWidth">逻辑赛道宽度（原版默认 92，Direct Touch 宽赛道如 240）。</param>
+    public static ProxyCrop Sample(bool mode00, double waveAmplitude, double top, double bottom, double left, double right,
+        int playfieldWidth = 92)
     {
-        var crop = new ProxyCrop(113 - (float)waveAmplitude, 0, 208 + (float)waveAmplitude, 165);
+        float defaultLeft = (playfieldWidth == 92 ? 113 : Math.Max(0, 160 - playfieldWidth / 2 - 1)) - (float)waveAmplitude;
+        float defaultRight = (playfieldWidth == 92 ? 208 : Math.Min(320, 160 + playfieldWidth / 2 + 2)) + (float)waveAmplitude;
+        var crop = new ProxyCrop(defaultLeft, 0, defaultRight, 165);
         if (mode00) return crop;
         if (!IsDefault(top, .08) || bottom != 0)
             crop = crop with { Top = (float)(180 * bottom - 1), Bottom = (float)(180 - Math.Ceiling(180 * top)) };

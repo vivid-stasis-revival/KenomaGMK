@@ -84,8 +84,11 @@ public sealed unsafe class Texture2D : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
 
-        uint byteCount = checked((uint)(width * height * 4));
-        TransferBufferInfo transferInfo = new() { Usage = 1u, Size = byteCount };
+        uint tightRowBytes = checked((uint)(width * 4));
+        uint rowPitch = (tightRowBytes + 255u) & ~255u;
+        uint pixelsPerRow = rowPitch / 4u;
+        uint transferSize = checked(rowPitch * (uint)height);
+        TransferBufferInfo transferInfo = new() { Usage = 1u, Size = transferSize };
         nint transfer = Check(SDL_CreateGPUTransferBuffer(device, &transferInfo));
         try
         {
@@ -95,7 +98,7 @@ public sealed unsafe class Texture2D : IDisposable
             {
                 nint copy = Check(SDL_BeginGPUCopyPass(cmd));
                 TextureRegion region = new() { Texture = texture, Width = (uint)width, Height = (uint)height, Depth = 1u };
-                TextureTransferInfo dest = new() { TransferBuffer = transfer, PixelsPerRow = (uint)width, RowsPerLayer = (uint)height };
+                TextureTransferInfo dest = new() { TransferBuffer = transfer, PixelsPerRow = pixelsPerRow, RowsPerLayer = (uint)height };
                 SDL_DownloadFromGPUTexture(copy, &region, &dest);
                 SDL_EndGPUCopyPass(copy);
                 fence = Check(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd));
@@ -112,8 +115,17 @@ public sealed unsafe class Texture2D : IDisposable
             nint mapped = Check(SDL_MapGPUTransferBuffer(device, transfer, 0));
             try
             {
-                byte[] pixels = new byte[byteCount];
-                Marshal.Copy(mapped, pixels, 0, pixels.Length);
+                byte[] pixels = new byte[checked((int)(tightRowBytes * (uint)height))];
+                if (rowPitch == tightRowBytes)
+                {
+                    Marshal.Copy(mapped, pixels, 0, pixels.Length);
+                }
+                else
+                {
+                    int rowLen = (int)tightRowBytes;
+                    for (int y = 0; y < height; y++)
+                        Marshal.Copy(mapped + y * (int)rowPitch, pixels, y * rowLen, rowLen);
+                }
                 return pixels;
             }
             finally

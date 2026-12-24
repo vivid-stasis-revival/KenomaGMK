@@ -45,16 +45,52 @@ public static class FrameBinding
     /// <summary>Resolve the application surface before room drawing, independently of GUI presentation.</summary>
     public static (Extent Application, string? Composite) ResolveSurfaces(Extent source, Extent drawable,
         GimmickDefinition? definition, IReadOnlyList<CustomTimeline.Callback> events, double time,
-        ProxyBoundary proxy, bool effects)
+        ProxyBoundary proxy, bool effects) =>
+        ResolveSurfaces(
+            source,
+            drawable,
+            definition,
+            compositeLifecycleAlive: definition != null && GimmickLifecycle.At(definition.CompositeLifecycle, events, time),
+            proxy,
+            effects);
+
+    /// <summary>按已求值的合成生命周期布尔值解析应用层网格与活动合成模式（供实时步进宿主与离线宿主共用）。</summary>
+    public static (Extent Application, string? Composite) ResolveSurfaces(
+        Extent source,
+        Extent drawable,
+        GimmickDefinition? definition,
+        bool compositeLifecycleAlive,
+        ProxyBoundary proxy,
+        bool effects) =>
+        ResolveSurfaces(
+            source,
+            drawable,
+            definition?.SceneComposite,
+            definition?.CompositeAfterGui == true,
+            definition?.CompositeSource ?? "final",
+            compositeLifecycleAlive,
+            proxy,
+            effects);
+
+    /// <summary>无 <see cref="GimmickDefinition"/> 对象依赖的底层合成网格解析重载（供渲染后端直接消费已编译策略）。</summary>
+    public static (Extent Application, string? Composite) ResolveSurfaces(
+        Extent source,
+        Extent drawable,
+        string? sceneComposite,
+        bool compositeAfterGui,
+        string? compositeSource,
+        bool compositeLifecycleAlive,
+        ProxyBoundary proxy,
+        bool effects)
     {
-        if (!effects || definition?.SceneComposite is not { } composite ||
+        if (!effects || sceneComposite is not { } composite ||
             (composite == "desktop" && KenomaGMK.Graphics.Scene.RenderPipeline.UsesApplicationProxy(proxy)) ||
-            !GimmickLifecycle.At(definition.CompositeLifecycle, events, time))
+            !compositeLifecycleAlive)
             return (source, null);
 
         // 6222 scr_OLDTVFilter_Setup calls maximize_resolution before allocating its
         // application-sized buffers. Shader CleanUp resets it; seeking must do the same.
-        if (composite == "filter-chain" && definition.CompositeAfterGui && definition.CompositeSource == "application")
+        if (composite == "filter-chain" && compositeAfterGui && compositeSource == "application")
             return (KenomaGMK.Graphics.Scene.RenderPipeline.DrawableExtent(source, drawable), composite);
         return (source, composite);
     }

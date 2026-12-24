@@ -24,22 +24,25 @@ public sealed class NativeInterludeController
 
     readonly HashSet<(string, int)> consumed = [];
     Playback? current;
+    bool maximizeApplication;
 
     public bool Active => current is { Finished: false };
     public bool HoldRequested => current is { Finished: false, Hold: true };
     public bool ResumeRequested => current is { Hold: false };
     public bool Finished => current?.Finished ?? false;
+    public bool MaximizeApplication => maximizeApplication;
 
     public NativeInterludeFrame? CurrentFrame => current is { } p
         ? new(p.Definition.Trigger, p.Step, p.Hold && !p.Finished,
             p.Current?.Text != null && p.Current.Duration == null, p.TimeMs, p.Audio.ToArray())
-        { InstanceId = p.InstanceId, SongTimeMs = p.SongTimeMs }
+        { InstanceId = p.InstanceId, SongTimeMs = p.SongTimeMs, MaximizeApplication = maximizeApplication }
         : null;
 
     public void Reset()
     {
         current = null;
         consumed.Clear();
+        maximizeApplication = false;
     }
 
     public void TryStart(GimmickDefinition? definition, IReadOnlyList<NativeEffectEvent> events, double songTimeMs, bool replayingHistory)
@@ -82,6 +85,8 @@ public sealed class NativeInterludeController
             {
                 case "resume": p.Hold = false; break;
                 case "pause": p.Hold = true; break;
+                case "maximize-resolution": maximizeApplication = true; break;
+                case "reset-resolution": maximizeApplication = false; break;
                 case "clear-text": p.Story.Add(new(p.TimeMs / 1000.0, "", "", "", Clear: true)); break;
                 case "bgm":
                 case "bgm-stop":

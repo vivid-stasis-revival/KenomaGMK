@@ -135,7 +135,8 @@ public sealed class SongInfo
     {
         if (!root.TryGetProperty("enc_data", out var e) || e.ValueKind != JsonValueKind.Object) return null;
         return new((int?)Number(e, "song_id"), Text(e, "name"), Text(e, "formatted_name"), Text(e, "audio_id"),
-            Text(e, "jacket"), Text(e, "preview_id"), Text(e, "bpm_display"), Text(e, "artist"), Text(e, "jacket_artist"),
+            Text(e, "jacket"), Text(e, "preview_id"), Text(e, "bpm_display"), Text(e, "artist"),
+            Text(e, "jacket_artist") ?? Text(e, "jacket_designer"),
             e.TryGetProperty("hide_backstage", out var hide) && hide.ValueKind == JsonValueKind.True, Bool(e, "jacket_animated"));
     }
 

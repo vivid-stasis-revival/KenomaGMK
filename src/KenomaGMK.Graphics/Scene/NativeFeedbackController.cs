@@ -11,6 +11,23 @@ public enum FeedbackSurfaceAction : byte
     RestoreHistory = 1
 }
 
+/// <summary>实时游玩帧的跨帧 Application Feedback 执行策略。</summary>
+public enum RealtimeFeedbackAction : byte
+{
+    /// <summary>当前帧未启用跨帧 Application Feedback：清空历史状态，单次从黑底绘制当前 Proxy。</summary>
+    Bypass = 0,
+    /// <summary>游戏暂停且已有已提交历史：直接复用已提交历史纹理，不再次执行 HOM 缩放旋转以免暂停期间无限累积。</summary>
+    ReuseCommitted = 1,
+    /// <summary>高于 60 FPS 的子帧：基于上一已提交 60 Hz 历史表面绘制最新实时 Proxy 与一次 Feedback，但不推进已提交历史。</summary>
+    OverlayPreviousHistory = 2,
+    /// <summary>进入新的 60 Hz 逻辑 tick，且此前无有效历史或当前 hom &lt;= 0：从黑底绘制并提交为最新历史。</summary>
+    AdvanceFromBlack = 3,
+    /// <summary>进入新的 60 Hz 逻辑 tick，且延续上一有效历史：从上一已提交历史恢复、绘制当前帧与 Feedback 并提交为最新历史。</summary>
+    AdvanceFromHistory = 4,
+    /// <summary>高于 60 FPS 的子帧且当前已提交 tick 起始自黑底（如首个活动 tick 或 hom&lt;=0 后）：从黑底绘制最新实时 Proxy 与一次 Feedback，但不覆盖已提交的 60 Hz 历史表面。</summary>
+    OverlayFromBlack = 5
+}
+
 /// <summary>
 /// 宿主 GPU 目标与取消令牌的零分配回调接收端；由 <see cref="NativeFeedbackController"/> 驱动，
 /// 共享引擎不直接持有或操作任何宿主 GPU 纹理/目标。
@@ -48,6 +65,9 @@ public sealed class NativeFeedbackController
     object? owner;
     long lastTick = -1;
     bool hasHistory;
+    bool hasPreviousHistory;
+    double lastRealtimeSeconds = double.NegativeInfinity;
+    long lastSeekGeneration = -1;
     int contextKey;
     bool interactive;
 
@@ -68,6 +88,8 @@ public sealed class NativeFeedbackController
     public bool HasHistory => hasHistory;
     public long LastTick => lastTick;
     public int CheckpointCount => checkpoints.Count;
+    public long StepFirstTick { get; private set; } = -1;
+    public int StepCount { get; private set; }
 
     /// <summary>判断给定 Proxy 边界是否启用跨帧 Native Feedback。</summary>
     public static bool UsesApplicationFeedback(RenderPipeline.ProxyBoundary boundary) =>
@@ -139,7 +161,129 @@ public sealed class NativeFeedbackController
         checkpoints.Clear();
         owner = null;
         hasHistory = false;
+        hasPreviousHistory = false;
         lastTick = -1;
+        lastRealtimeSeconds = double.NegativeInfinity;
+        lastSeekGeneration = -1;
+        StepFirstTick = -1;
+        StepCount = 0;
+    }
+
+    /// <summary>
+    /// 为实时游玩宿主规划当前渲染帧的 60 Hz Application Feedback 动作：
+    /// 统一处理会话/跳转失效、暂停冻结、高于 60 FPS 的子帧非破坏叠加、低于 60 FPS 的有界多 tick 追赶、
+    /// 小于 1 tick 的音频时钟微回退容忍以及中间/当前 tick 的零 HOM 截断。
+    /// </summary>
+    public RealtimeFeedbackAction PlanRealtimeStep(
+        RenderPipeline.ProxyBoundary boundary,
+        object? sessionOwner,
+        long seekGeneration,
+        double timeSeconds,
+        double hom,
+        bool paused,
+        double backwardJitterToleranceSeconds = 1.0 / TicksPerSecond,
+        Func<long, double>? sampleHomAtTick = null)
+    {
+        if (!UsesApplicationFeedback(boundary) || !double.IsFinite(timeSeconds))
+        {
+            owner = null;
+            hasHistory = false;
+            hasPreviousHistory = false;
+            lastTick = -1;
+            lastRealtimeSeconds = double.NegativeInfinity;
+            StepFirstTick = -1;
+            StepCount = 0;
+            return RealtimeFeedbackAction.Bypass;
+        }
+
+        bool backwardJump = double.IsFinite(lastRealtimeSeconds)
+            && timeSeconds < lastRealtimeSeconds - Math.Max(0, backwardJitterToleranceSeconds);
+        if (!ReferenceEquals(owner, sessionOwner) || seekGeneration != lastSeekGeneration || backwardJump)
+        {
+            owner = sessionOwner;
+            lastSeekGeneration = seekGeneration;
+            hasHistory = false;
+            hasPreviousHistory = false;
+            lastTick = -1;
+            lastRealtimeSeconds = timeSeconds;
+        }
+        else if (timeSeconds > lastRealtimeSeconds)
+        {
+            lastRealtimeSeconds = timeSeconds;
+        }
+
+        if (timeSeconds < 0)
+        {
+            hasHistory = false;
+            hasPreviousHistory = false;
+            lastTick = -1;
+            StepFirstTick = -1;
+            StepCount = 0;
+            return RealtimeFeedbackAction.AdvanceFromBlack;
+        }
+
+        long target = TickAt(timeSeconds);
+        if (hasHistory && target < lastTick)
+            target = lastTick;
+
+        if (paused && hasHistory && target == lastTick)
+        {
+            StepFirstTick = target;
+            StepCount = 0;
+            return RealtimeFeedbackAction.ReuseCommitted;
+        }
+
+        if (hasHistory && target == lastTick)
+        {
+            StepFirstTick = target;
+            StepCount = 0;
+            return hasPreviousHistory && double.IsFinite(hom) && hom > 0
+                ? RealtimeFeedbackAction.OverlayPreviousHistory
+                : RealtimeFeedbackAction.OverlayFromBlack;
+        }
+
+        if (!double.IsFinite(hom) || hom <= 0)
+        {
+            lastTick = target;
+            hasPreviousHistory = false;
+            hasHistory = true;
+            StepFirstTick = target;
+            StepCount = 1;
+            return RealtimeFeedbackAction.AdvanceFromBlack;
+        }
+
+        if (!hasHistory)
+        {
+            hasPreviousHistory = false;
+            hasHistory = true;
+            lastTick = target;
+            StepFirstTick = target;
+            StepCount = 1;
+            return RealtimeFeedbackAction.AdvanceFromBlack;
+        }
+
+        long first = Math.Max(lastTick + 1, target - interactiveBudget + 1);
+        bool restore = true;
+        if (sampleHomAtTick != null)
+        {
+            for (long tick = target - 1; tick >= first; tick--)
+            {
+                double tickHom = sampleHomAtTick(tick);
+                if (!double.IsFinite(tickHom) || tickHom <= 0)
+                {
+                    first = tick + 1;
+                    restore = false;
+                    break;
+                }
+            }
+        }
+
+        hasPreviousHistory = restore;
+        hasHistory = true;
+        lastTick = target;
+        StepFirstTick = first;
+        StepCount = (int)(target - first + 1);
+        return restore ? RealtimeFeedbackAction.AdvanceFromHistory : RealtimeFeedbackAction.AdvanceFromBlack;
     }
 
     /// <summary>

@@ -17,7 +17,7 @@ public static class NativeNoteSkinState
             return [new() { Skin = "extendnova", Mod = "en_whiteoverlay" }, new()];
         if (definition.ObjectName == "obj_stargazers_gimmick")
             // The original checks >= 76128 ms and resets only at > 96758 ms.
-            return [new() { Skin = "stargazers", Start = 76.128, End = 96.758, HideTimingBumpers = true }, new()];
+            return [new() { Skin = "stargazers", Start = 76.128, End = 96.758, HideTimingBumpers = false }, new()];
         return [];
     }
 

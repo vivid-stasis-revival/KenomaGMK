@@ -24,6 +24,18 @@ public class PartialSkinBlendState
         current = new(value, true, false);
         return true;
     }
+
+    /// <summary>单步推进 Custom Gimmick 的局部换肤锁存（包含基础皮肤切换触发的重新烘焙判定）。</summary>
+    public static bool StepCustomLatch(double value, int skin, ref int cachedAlpha, ref int lastSkin, ref NativeSkinBlendFrame current)
+    {
+        double clamped = double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
+        int mark = (int)Math.Round(clamped * 255, MidpointRounding.ToEven);
+        if (mark == cachedAlpha && skin == lastSkin) return false;
+        lastSkin = skin;
+        cachedAlpha = mark;
+        current = new(clamped, mark > 0, mark >= 255);
+        return true;
+    }
     /// <summary>一次皮肤混合状态变化。</summary>
     /// <param name="Time">变化生效的歌曲秒数。</param>
     /// <param name="Alpha">叠加皮肤的不透明度。</param>
@@ -60,14 +72,9 @@ public class PartialSkinBlendState
                     cachedAlpha = -1;
                 }
                 int skin = skinAt?.Invoke(time) ?? 0;
-                value = double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
-                int mark = (int)Math.Round(value * 255, MidpointRounding.ToEven);
-                if (mark != cachedAlpha || skin != lastSkin)
-                {
-                    lastSkin = skin;
-                    cachedAlpha = mark;
-                    states.Add(current = new(time, value, mark > 0, mark >= 255));
-                }
+                var nextCustom = new NativeSkinBlendFrame(current.Alpha, current.Active, current.Direct);
+                if (StepCustomLatch(value, skin, ref cachedAlpha, ref lastSkin, ref nextCustom))
+                    states.Add(current = new(time, nextCustom.Alpha, nextCustom.Active, nextCustom.Direct));
                 continue;
             }
             var next = new NativeSkinBlendFrame(current.Alpha, current.Active, current.Direct);

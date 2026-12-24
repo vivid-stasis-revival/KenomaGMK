@@ -175,6 +175,13 @@ public static class VscReader
                 Title = Path.GetFileNameWithoutExtension(path)
             };
             VsmReader.ReplaceMods(sourceChart, gimmickPath, effectiveVsmLimit, effectiveEventLimit);
+            foreach (var m in sourceChart.Mods)
+            {
+                if (m.Ease.Length > 0 && !Easings.IsKnown(m.Ease))
+                {
+                    throw new InvalidDataException($"Unsupported VSM easing: {m.Ease}.");
+                }
+            }
             byte proxyCount = (byte)(sourceChart.ProxyCountDeclared ? sourceChart.Proxies : 0);
             if (sourceChart.ObjectName == "obj_custom_gimmick")
             {
@@ -186,14 +193,13 @@ public static class VscReader
                 var mods = new List<VsbMod>(sourceChart.Mods.Count);
                 foreach (var m in sourceChart.Mods)
                 {
-                    byte? id = ModCatalog.TryEncode(m.Name, extraMods);
-                    byte? ease = Easings.TryBinaryId(m.Ease);
-                    if (id == null || ease == null)
+                    if (m.Proxy >= sbyte.MinValue && m.Proxy <= sbyte.MaxValue
+                        && ModCatalog.TryEncode(m.Name, extraMods) is byte id
+                        && Easings.TryBinaryId(m.Ease) is byte ease)
                     {
-                        throw new InvalidDataException($"Unsupported VSM mod/easing: {m.Name} ({m.Ease}).");
+                        mods.Add(new(mods.Count, 0, (float)m.Beat, (float)m.Duration, ease,
+                            (float)m.From, (float)m.To, id, (sbyte)m.Proxy));
                     }
-                    mods.Add(new(mods.Count, 0, (float)m.Beat, (float)m.Duration, ease.Value,
-                        (float)m.From, (float)m.To, id.Value, (sbyte)m.Proxy));
                 }
                 var callbacks = new List<VsbCallback>(sourceChart.PerFrame.Count);
                 foreach (var cb in sourceChart.PerFrame)

@@ -38,20 +38,20 @@ public static class ModDefaults
         {
             return scroll;
         }
-        if (name.StartsWith("scrollind"))
+        if (name.StartsWith("scrollind", StringComparison.Ordinal))
         {
             return 1;
         }
-        if (name.StartsWith("notealpind"))
+        if (name.StartsWith("notealpind", StringComparison.Ordinal))
         {
             return 1;
         }
-        if (name.StartsWith("boost_timeind"))
+        if (name.StartsWith("boost_timeind", StringComparison.Ordinal))
         {
             // 300 是原版 boost_time 的毫秒初值，逐轨道分量与全局项同值。
             return 300;
         }
-        if (name.StartsWith("twr") && name.Length == 4 && name[3] is >= '1' and <= '4')
+        if (name.StartsWith("twr", StringComparison.Ordinal) && name.Length == 4 && name[3] is >= '1' and <= '4')
         {
             return .4;
         }
@@ -99,7 +99,11 @@ public static class ModDefaults
         global["boost_time"] = 300;
         global["drawuntil"] = double.PositiveInfinity;
         global["fx_particleglow"] = .5;
-        for (int lane = 0; lane < 7; lane++) global["scrollind" + lane] = 1;
+        for (int lane = 0; lane < 8; lane++)
+        {
+            global["scrollind" + lane] = 1;
+            global["notealpind" + lane] = 1;
+        }
         if (overrides != null)
             foreach (var pair in overrides)
                 global[pair.Key] = pair.Value;

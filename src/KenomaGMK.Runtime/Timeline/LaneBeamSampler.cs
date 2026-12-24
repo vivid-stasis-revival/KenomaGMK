@@ -69,6 +69,53 @@ public static class LaneBeamSampler
         }
     }
 
+    /// <summary>从实时按键区间与可选的 UI 样式切换时间序列计算四轨光效缩放（无需 <see cref="GimmickTimeline"/>）。</summary>
+    public static void SampleFromIntervals(
+        ReadOnlySpan<LanePressInterval> intervals,
+        double time,
+        Span<(float Width, float Height)> beams,
+        ReadOnlySpan<double> uiTransitionTimes)
+    {
+        if (intervals.Length < LaneBeam.LaneCount)
+            throw new ArgumentException("Expected four lane press intervals.", nameof(intervals));
+        if (beams.Length < LaneBeam.LaneCount)
+            throw new ArgumentException("Expected four lane beam slots.", nameof(beams));
+
+        for (int lane = 0; lane < LaneBeam.LaneCount; lane++)
+        {
+            var interval = intervals[lane];
+            beams[lane] = LaneBeam.EvaluateScale(interval.Press, interval.Release, time, uiTransitionTimes);
+        }
+    }
+
+    /// <summary>为实时宿主端到端求值四轨光效绘制四边形（无需 <see cref="GimmickTimeline"/> 与 <see cref="NoteIndex"/>）。</summary>
+    public static int EvaluateQuads(
+        ReadOnlySpan<LanePressInterval> keyIntervals,
+        double time,
+        double opacity,
+        double backgroundAlpha,
+        bool legacy,
+        bool legacyAssetsAvailable,
+        bool greenLeft,
+        Span<LaneBeamQuad> output,
+        ReadOnlySpan<double> uiTransitionTimes = default)
+    {
+        if (keyIntervals.Length < LaneBeam.LaneCount)
+            throw new ArgumentException("Expected four lane press intervals.", nameof(keyIntervals));
+
+        double alpha = (legacy ? LaneBeam.LegacyAlphaScale : LaneBeam.ModernAlphaScale) * opacity * backgroundAlpha;
+        if (alpha <= 0)
+            return 0;
+
+        Span<(float Width, float Height)> scales = stackalloc (float, float)[LaneBeam.LaneCount];
+        SampleFromIntervals(
+            keyIntervals,
+            time,
+            scales,
+            legacyAssetsAvailable ? uiTransitionTimes : default);
+        return LaneBeam.EvaluateQuads(scales, opacity, backgroundAlpha, legacy && legacyAssetsAvailable, greenLeft, output);
+    }
+
     /// <summary>端到端求值四轨光效绘制四边形（自动处理 UI 过渡门控与 chorus_greenleft_overlay 配色）。</summary>
     public static int EvaluateQuads(
         GimmickTimeline timeline,

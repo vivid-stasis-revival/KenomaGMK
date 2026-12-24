@@ -1,4 +1,5 @@
 using KenomaGMK.Core;
+using KenomaGMK.Runtime.Timeline;
 
 namespace KenomaGMK.Runtime.Mpf;
 
@@ -16,6 +17,7 @@ public sealed class MpfLiveRuntime : IMpfSessionHost
     readonly Action<double, string, double, double, int>? onCallback;
     readonly MpfPlayback? playback;
     readonly Dictionary<(string Name, int Proxy), (double Time, double Value, double Registered)> writes = [];
+    readonly List<(double Time, int Skin)> skinCallbacks = [];
     readonly MpfSchedule schedule;
     double now;
 
@@ -40,7 +42,9 @@ public sealed class MpfLiveRuntime : IMpfSessionHost
         Func<string, double, int, MpfTrackSample> resolveBaseTrack,
         Func<string, double, int, double> fallbackValue,
         Action<string, int, string, bool> chartDiagnostic,
-        Action<double, string, double, double, int>? onCallback = null)
+        Action<double, string, double, double, int>? onCallback = null,
+        bool customGimmick = true,
+        bool customSkinChangeEnabled = false)
     {
         this.clock = clock;
         this.proxyCount = proxyCount;
@@ -54,7 +58,27 @@ public sealed class MpfLiveRuntime : IMpfSessionHost
             false,
             Easings.Eval,
             WriteMod,
-            e => this.onCallback?.Invoke(e.Start, e.Name, e.From, e.To, e.Order));
+            e =>
+            {
+                if (customGimmick && CustomScope.IsPresentationCallback(e.Name)
+                    && (e.Name != "changeskin" || customSkinChangeEnabled))
+                {
+                    if (CustomScope.PresentationValue(e.Name, e.From, e.To) is { } pv)
+                    {
+                        if (e.Name == "changeskin")
+                            skinCallbacks.Add((now, (int)pv));
+                        else
+                            WriteMod(e.Name, -1, pv, now);
+                    }
+                    return;
+                }
+                this.onCallback?.Invoke(e.Start, e.Name, e.From, e.To, e.Order);
+            })
+        {
+            AcceptCallback = name => (customGimmick && CustomScope.IsPresentationCallback(name)
+                && (name != "changeskin" || customSkinChangeEnabled))
+                || this.onCallback != null
+        };
 
         string? root = string.IsNullOrEmpty(chartPath) ? null : Path.GetDirectoryName(chartPath);
         if (root == null || !Directory.Exists(Path.Combine(root, "cmpf"))) return;
@@ -98,6 +122,17 @@ public sealed class MpfLiveRuntime : IMpfSessionHost
         writes[(name, proxy)] = (now, value, tweenRegistered ?? double.NegativeInfinity);
     }
 
+    /// <summary>返回时刻 <paramref name="time"/> 之前最后一次高于基础轨道段的 MPF <c>changeskin</c> 回调皮肤编号。</summary>
+    public int? SkinAt(double time)
+    {
+        int index = SortedSearch.UpperBound(skinCallbacks, time, static x => x.Time) - 1;
+        if (index < 0) return null;
+        var sample = resolveBaseTrack("changeskin", time, -1);
+        if (sample.HasTrack && sample.SegmentStart <= time && skinCallbacks[index].Time < sample.SegmentStart)
+            return null;
+        return skinCallbacks[index].Skin;
+    }
+
     IBeatClock IMpfSessionHost.Clock => clock;
     int IMpfSessionHost.ProxyCount => proxyCount;
     MpfSchedule IMpfSessionHost.Schedule => schedule;
@@ -124,6 +159,7 @@ public sealed class MpfLiveRuntime : IMpfSessionHost
     {
         schedule.Reset();
         writes.Clear();
+        skinCallbacks.Clear();
         adapter.ResetTimingWindows();
     }
 

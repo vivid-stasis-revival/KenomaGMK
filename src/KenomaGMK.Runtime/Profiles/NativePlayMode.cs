@@ -41,18 +41,18 @@ public static class NativePlayMode
     // cc.Create skips loadMods for ASTELLION and SUPERNOVA in free play.
     // Unraveling uses the same chart and room; the two-mode preview selects
     // its loadMods branch directly, without a separate decrypt setting.
-    internal static bool StoryOnly(string name) => name is "obj_astellion_gimmick" or "obj_supernova_gimmick"
+    public static bool StoryOnly(string name) => name is "obj_astellion_gimmick" or "obj_supernova_gimmick"
         or "obj_firstbreath_gimmick" or "obj_libertia_gimmick" or "obj_convergence_gimmick"
         or "obj_unraveling_gimmick";
 
     // MEMORIES always runs setup_co. o_textbox.Draw_64 switches speaker
     // rendering at story_progress 27, independently of the chart events.
-    internal static bool HasSaveDialogue(GimmickDefinition definition) =>
+    public static bool HasSaveDialogue(GimmickDefinition definition) =>
         definition is { ObjectName: "obj_memories_gimmick", Sequence.StoryWindows.Count: > 0 }
         && definition.Sequence.Story.Any(cue => cue.Speaker == "DO_ST");
 
     /// <summary>同一谱面只在两种入口确实有不同的对象、房间或上下文规则时才需要切换。</summary>
-    internal static bool HasObjectVariant(GimmickDefinition definition, NativeSongContext context)
+    public static bool HasObjectVariant(GimmickDefinition definition, NativeSongContext context)
     {
         string name = definition.ObjectName;
         if (StoryOnly(name)) return true;
@@ -70,7 +70,7 @@ public static class NativePlayMode
         }));
     }
 
-    internal static NativeSongContext Route(NativeSongContext context, string name, string mode)
+    public static NativeSongContext Route(NativeSongContext context, string name, string mode)
     {
         bool story = mode == Story;
         string? storyRoom = name switch
