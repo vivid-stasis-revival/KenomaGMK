@@ -63,6 +63,7 @@ public static class PlayfieldLayerBands
         public bool DrawPlayfieldSubtitles { get; init; }
         public bool DrawWorldSubtitles { get; init; } = true;
         public bool DrawHitFeedback { get; init; } = true;
+        public bool HitFeedbackOnApplication { get; init; }
         public bool DrawCommonWhiteFlash { get; init; } = true;
     }
 

@@ -296,10 +296,13 @@ public sealed class NativeFeedbackController
         double time,
         int visualContextKey,
         bool interactiveMode,
-        ref THost host)
+        ref THost host,
+        bool feedbackEnabled = true)
         where THost : struct, INativeFeedbackHost
     {
-        if (!UsesApplicationFeedback(boundary) || time < 0 || !double.IsFinite(time))
+        // A proxy is not necessarily temporal. Without HOM neither snap the
+        // presentation time to 60 Hz nor reuse a different subframe's pixels.
+        if (!feedbackEnabled || !UsesApplicationFeedback(boundary) || time < 0 || !double.IsFinite(time))
         {
             owner = null;
             hasHistory = false;

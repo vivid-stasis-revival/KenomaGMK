@@ -86,6 +86,15 @@ public static class NoteGeometry
         if ((remainder + 360) % 360 >= 180) y += 1;
         return new(x, y);
     }
+
+    /// <summary>6222 point sampling selects the upper row at exact half-pixel ties.
+    /// Leave rotated, scaled and non-tie placements to the normal rasterizer.</summary>
+    public static float ResolveSpriteY(float y, float degrees, float pixelScale)
+    {
+        if (degrees % 360 != 0 || pixelScale != 1f) return y;
+        float row = MathF.Floor(y);
+        return y - row == .5f ? row : y;
+    }
 }
 
 /// <summary>长按在排序后的两个端帽及本体位置。上侧使用 hold_end，下侧在未按住时使用 hold_start。</summary>

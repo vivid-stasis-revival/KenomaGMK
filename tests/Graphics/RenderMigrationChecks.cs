@@ -33,7 +33,8 @@ internal static class RenderMigrationChecks
             OnRenderTick?.Invoke(tick);
             HasHistoryTexture = true;
         }
-        public void RenderBypass(double timeSeconds) => BypassCalls++;
+        public double BypassTime { get; private set; }
+        public void RenderBypass(double timeSeconds) { BypassTime = timeSeconds; BypassCalls++; }
         public bool CanSaveCheckpoint => HasHistoryTexture;
         public void SaveCheckpoint(long tick) => SavedCheckpoints.Add(tick);
         public void EvictCheckpoint(long tick) => EvictedCheckpoints.Add(tick);
@@ -211,6 +212,11 @@ internal static class RenderMigrationChecks
         controller.Render(RenderPipeline.ProxyBoundary.AfterRoom, ownerA, -0.1, 1, false, ref adapter);
         controller.Render(RenderPipeline.ProxyBoundary.AfterRoom, ownerA, double.NaN, 1, false, ref adapter);
         Check(fake.BypassCalls == 3 && fake.RenderedTicks.Count == 0 && !controller.HasHistory, "Bypass paths");
+        foreach (double seconds in new[] {160.60,160.61})
+        {
+            controller.Render(RenderPipeline.ProxyBoundary.BeforeRoom, ownerA, seconds, 1, true, ref adapter, feedbackEnabled:false);
+            Check(fake.BypassTime == seconds && !controller.HasHistory, "Zero-HOM proxy must not quantize or cache subframes");
+        }
 
         // 3. Sequential playback, BeginProxySurface ClearBlack -> RestoreHistory, pause (same tick), and checkpoint save/restore/evict
         var actions = new List<FeedbackSurfaceAction>();

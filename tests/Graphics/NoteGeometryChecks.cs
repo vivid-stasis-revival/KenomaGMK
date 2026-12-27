@@ -39,6 +39,10 @@ internal static class NoteGeometryChecks
                   anchor.Y==50+(((angle%360+360)%360)>=180?1:0),"原版旋转分组");
         }
         Check(NoteGeometry.SpriteAnchor(1,1,90,false).X==1,"芯片不接受横向补正");
+        Check(NoteGeometry.ResolveSpriteY(136.5f,0,1)==136 &&
+              NoteGeometry.ResolveSpriteY(20.4f,0,1)==20.4f &&
+              NoteGeometry.ResolveSpriteY(136.5f,10,1)==136.5f &&
+              NoteGeometry.ResolveSpriteY(136.5f,0,2)==136.5f,"6222 point-sampled note anchor");
 
         var range=new LayerRange(50,350);
         Check(range.Includes(50)&&!range.Includes(350)&&!range.Includes(49)&&range.Includes(double.NaN),

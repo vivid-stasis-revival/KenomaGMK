@@ -90,6 +90,11 @@ internal static class RenderMigrationRuntimeChecks
                 $"Wide hit lane {wideLane} counts");
         }
 
+        cmds.Clear();
+        JudgmentEffectEmitter.EmitIndicator(252,144,.35,true,0,false,ref sink);
+        Check(cmds.Count == 4 && cmds.All(c => Math.Abs(c.Color.A - 5d/255) < 1e-7),
+            "6222 wide indicator fade packs alpha before blending");
+
         // 5. Legacy two-pass split & tier-2 magenta indicator + 2-particle white dust at 120Hz
         cmds.Clear();
         JudgmentEffectEmitter.EmitHit(timeline, normal, 2, 1.05, 0, true, legacy: true, particlesOnly: false, useLegacyTransitions: false, ref sink);
@@ -182,7 +187,7 @@ internal static class RenderMigrationRuntimeChecks
             mod: name => name is "bgalph" or "holdoverlayalpha" ? 1 : 0);
         Check(customPlan.DrawCustomDfFlashes && customPlan.DrawPlayfieldSubtitles && !customPlan.DrawWorldSubtitles
             && customPlan.DrawModernLaneBeams && !customPlan.DrawLegacyLaneBeams && !customPlan.DrawCommonWhiteFlash
-            && customPlan.DrawPressedHolds && customPlan.DrawHitFeedback, "Custom playfield plan");
+            && customPlan.DrawPressedHolds && customPlan.DrawHitFeedback && customPlan.HitFeedbackOnApplication, "Custom playfield plan");
 
         // Native gimmick with ReplaceJudgmentOverlay, PlayfieldLayerDepth, and target-track
         var nativeDef = new GimmickDefinition
@@ -198,7 +203,7 @@ internal static class RenderMigrationRuntimeChecks
             drawNotes: true, legacyUi: false, hasFixedJudgmentStage: false, laneBeamOpacity: 0,
             mod: name => name == "bgalph" ? 1 : 0);
         Check(nativePlan.SplitFieldForFixedJudgment && nativePlan.DrawFixedJudgmentStage && nativePlan.SplitFixedJudgmentUsesProxy
-            && !nativePlan.DrawHoldOverlay && nativePlan.AfterRailsRoomLayerMaxDepth == 497
+            && !nativePlan.DrawHoldOverlay && !nativePlan.HitFeedbackOnApplication && nativePlan.AfterRailsRoomLayerMaxDepth == 497
             && nativePlan.WorldBackgroundRoomLayerMinDepth == 497
             && !nativePlan.DrawFixedJudgmentStars && nativePlan.DrawWorldBackgroundStars
             && !nativePlan.DrawCustomDfFlashes && !nativePlan.DrawPlayfieldSubtitles && nativePlan.DrawWorldSubtitles

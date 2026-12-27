@@ -7,6 +7,12 @@ namespace KenomaGMK.Graphics.Scene;
 
 public static partial class RenderPipeline
 {
+    // o_csm_proxy_compositor is at depth -3000. Its input is the complete
+    // application surface, including foreground VSP sprites, not a transparent field.
+    public const double CustomProxyPriority = 3000;
+    public static bool UsesCustomSurfaceProxy(bool custom, ProxyBoundary boundary) =>
+        custom && boundary == ProxyBoundary.BeforeRoom;
+
     /// <summary>XYXY in the logical field; black draws accumulate alpha without sampling a side strip.</summary>
     public readonly record struct ProxyUnderlay(Vector4 Rect, float Alpha, bool Black);
 

@@ -401,6 +401,8 @@ internal static class CatalogProfileChecks
         Check(terminal==null && frames.Select(f => f.Name).SequenceEqual(
             ["FX_contrast","FX_underwater","FX_hue","FX_edge","FX_posterize","FX_twirl","FX_red","tintLayer","KG_extra"]),
             "Catalog and offline CSM draw order");
+        Check(fx.HasOpaqueGameplayBackground && !GameFxProfile.Load(chart,new(){RoomPreset="none"}).HasOpaqueGameplayBackground,
+            "Gameplay background occlusion must not leak into the no-room profile");
         var disabled = GameFxProfile.Load(chart,new() { EnableNonBaseFx=false });
         Check(disabled.Find("FX_twirl")==null && disabled.Find("tintLayer")==null && disabled.Find("KG_extra")!=null,
             "Disabling non-base FX leaves KG additions intact");

@@ -443,14 +443,19 @@ public static class RoomFilterOrder
 {
     public const double BeforeRailsPriority=-300;
 
+    // 6222 scene_gameplay clears to opaque black at depth 1000. Nothing drawn
+    // behind it survives. This visible interval precedes the CSM white backing.
+    public static LayerRange GameplayBackgroundImages => LayerRange.FromDescendingDepth(801, 1000);
+
     /// <summary>Run image ranges and authored filters on their actual sides of the checker.
     /// The optional late jacket is part of the image-depth stream; it must not split the
     /// same image range twice or run after a filter that samples it.</summary>
     public static void DrawBackdrop<T>(IReadOnlyList<T> layers,Func<T,RoomFilterBand> band,Func<T,int> depth,
         Action<T> filter,Action<double,double> images,Action foreground,Action checker,Action? lateJacket=null,
-        Action? blur698=null,Action? earlyJacket=null)
+        Action? blur698=null,Action? earlyJacket=null,bool gameplayBackground=false)
     {
-        double cursor=double.NegativeInfinity;
+        // The host already drew GameplayBackgroundImages before the depth-801 backing.
+        double cursor=gameplayBackground ? GameplayBackgroundImages.Maximum : double.NegativeInfinity;
         const double beforeChecker=-301;
         void Insert(ref Action? draw, double priority, double limit)
         {

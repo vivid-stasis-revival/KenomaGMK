@@ -247,6 +247,7 @@ public static class NativeSequenceEmitter
             DrawPlayfieldSubtitles = isCustom,
             DrawWorldSubtitles = !isCustom,
             DrawHitFeedback = drawNotes,
+            HitFeedbackOnApplication = drawNotes && RenderPipeline.UsesCustomSurfaceProxy(isCustom, proxyBoundary),
             DrawCommonWhiteFlash = !isCustom && definition?.UseCommonWhiteFlash != false
         };
     }

@@ -305,6 +305,20 @@ internal static class UnifiedEmitterChecks
         glowLayer.Parameters["g_GlowRadius"] = System.Text.Json.JsonSerializer.SerializeToElement(256.0);
         if (RoomEffectEvaluator.BuildLayerPass(glowLayer, 0, true, true, false, false, _ => .5).Shader != BuiltinMaterial.OptimizedGlow)
             throw new Exception("6222 particle glow did not select optimized kernel");
+        var backing = RoomFilterOrder.GameplayBackgroundImages;
+        var visible = new List<double>();
+        void Collect(double low, double high)
+        {
+            var range = new LayerRange(low, high);
+            foreach (double p in new double[] { -2000, -1001, -1000, -900, -801, -799, -480 })
+                if (range.Includes(p)) visible.Add(p);
+        }
+        Collect(backing.Minimum, backing.Maximum);
+        visible.Add(801); // white backing
+        RoomFilterOrder.DrawBackdrop<int>([500,600], _ => RoomFilterBand.BackdropAfterJacket, d => d,
+            _ => {}, Collect, () => {}, () => {}, gameplayBackground:true);
+        if (!visible.SequenceEqual(new double[] { -1000, -900, 801, -801, -799, -480 }))
+            throw new Exception("Opaque room Background or depth-801 VSP split");
         foreach (bool early in new[] { false, true })
         {
             var order = new List<int>();

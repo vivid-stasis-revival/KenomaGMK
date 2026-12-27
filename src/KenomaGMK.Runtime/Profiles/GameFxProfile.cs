@@ -151,6 +151,8 @@ public sealed class GameFxProfile
     public string? Room { get; private set; }
     public string Source { get; private set; } = "none";
     public bool AutoFallback { get; private set; }
+    /// <summary>Only the bundled 6222 custom gameplay room has this measured opaque Background boundary.</summary>
+    public bool HasOpaqueGameplayBackground { get; private set; }
     public string? RoomAssociation { get; private set; }
     public List<Layer> Layers { get; } = [];
     public string? DynamicDefinitions { get; private set; }
@@ -405,6 +407,7 @@ public sealed class GameFxProfile
         bool customGameplay = chart.ObjectName == "obj_custom_gimmick" && selected == "gameplay" && result.Source == "bundled";
         if (customGameplay)
         {
+            result.HasOpaqueGameplayBackground = true;
             var ordered = ComposeCustomGameplay(result.Layers, options.EnableNonBaseFx);
             result.Layers.Clear();
             result.Layers.AddRange(ordered);
