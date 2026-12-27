@@ -42,6 +42,28 @@ internal static class RenderMigrationRuntimeChecks
         var cmds = new List<JudgmentDrawCommand>();
         var sink = new JudgmentCommandListSink(cmds);
 
+        Check(JudgmentPassSchedule.Passes(false, false, true).SequenceEqual(
+            new[] { JudgmentPass.Indicators, JudgmentPass.Squares, JudgmentPass.Diamonds }) &&
+            JudgmentPassSchedule.Index(JudgmentPass.Indicators, 0, 3) == 2 &&
+            JudgmentPassSchedule.Index(JudgmentPass.Diamonds, 0, 3) == 0, "6222 pass order");
+        void Replay(int density, bool reduced, bool legacy, bool particles)
+        {
+            cmds.Clear();
+            foreach (var pass in JudgmentPassSchedule.Passes(legacy, particles, true))
+                JudgmentPassSchedule.EmitRecorded(pass, 126, 144, 1, .05, 0, 0, 0, 0, true,
+                    density, reduced, legacy, particles, ref sink);
+        }
+        Replay(0, false, false, false);
+        Check(cmds.Count > 0 && cmds.All(c => c.IsFill), "density zero retains only indicators");
+        Replay(1, true, false, false);
+        Check(cmds.Count(c => !c.IsFill) == 8 && cmds.All(c => c.IsFill || c.SpriteKind == JudgmentSpriteKind.DiamondDust),
+            "reduced effects retain only dust and indicators");
+        Replay(1, false, true, false);
+        Check(cmds.Count > 0 && cmds.All(c => c.IsFill), "legacy indicator pass");
+        Replay(1, false, true, true);
+        Check(cmds.Count > 0 && cmds.All(c => !c.IsFill && c.Legacy), "legacy particle pass");
+        cmds.Clear();
+
         // 1. Mine is always filtered out
         var mine = new ScoreState.Hit(1.0, 1, ScoreState.HitKind.Mine, 0);
         JudgmentEffectEmitter.EmitHit(timeline, mine, 0, 1.05, 0, true, false, false, false, ref sink);

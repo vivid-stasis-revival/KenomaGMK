@@ -10,8 +10,21 @@ public static partial class RenderPipeline
     // o_csm_proxy_compositor is at depth -3000. Its input is the complete
     // application surface, including foreground VSP sprites, not a transparent field.
     public const double CustomProxyPriority = 3000;
+
+    public readonly record struct ApplicationProxyPlan(bool Draw74, bool MatchAlpha, double RemainingPriority)
+    {
+        // Without an object shader, Draw_74 presents pixelated_topscreen over opaque black.
+        public bool ResolveOverBlack(bool objectShader) => MatchAlpha && (!Draw74 || !objectShader);
+    }
+
+    public static ApplicationProxyPlan PlanApplicationProxy(bool custom, ProxyBoundary boundary)
+    {
+        bool match = UsesCustomSurfaceProxy(custom, boundary);
+        return new(boundary == ProxyBoundary.Draw74, match, match && boundary == ProxyBoundary.BeforeRoom
+            ? CustomProxyPriority : PlayfieldLayerBands.BeforeHudMaxPriority);
+    }
     public static bool UsesCustomSurfaceProxy(bool custom, ProxyBoundary boundary) =>
-        custom && boundary == ProxyBoundary.BeforeRoom;
+        custom && boundary is ProxyBoundary.BeforeRoom or ProxyBoundary.Draw74;
 
     /// <summary>XYXY in the logical field; black draws accumulate alpha without sampling a side strip.</summary>
     public readonly record struct ProxyUnderlay(Vector4 Rect, float Alpha, bool Black);
@@ -204,7 +217,7 @@ public static partial class RenderPipeline
 
     /// <summary>判断给定 Proxy 边界是否需要跨帧 Application Proxy 与 Feedback 历史表面。</summary>
     public static bool UsesApplicationProxy(ProxyBoundary boundary) =>
-        boundary is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom;
+        boundary is ProxyBoundary.BeforeRoom or ProxyBoundary.AfterRoom or ProxyBoundary.Draw74;
 
     /// <summary>无堆分配求值 Other_20 反馈绘制参数；hom &lt;= 0 时返回 false。</summary>
     public static bool TryComputeProxyFeedback(double hom, double beat, out FeedbackDraw draw)

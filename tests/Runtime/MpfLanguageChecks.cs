@@ -116,8 +116,11 @@ internal static class MpfLanguageChecks
         DefinitionChecks.Run();
         CatalogProfileChecks.Run();
         GimmickRuntimeChecks.Run();
+        GameplayHudRendererChecks.Run();
         SteppedEngineAndLiveMpfChecks.Run();
         UnifiedEmitterChecks.Run();
+        RoomLayerChecks.Run();
+        SceneCompositionChecks.Run();
         RenderMigrationRuntimeChecks.Run();
         NativeTrackRuntimeChecks.Run(args.Contains("--require-native"));
         var roots = args.Where(a => a != "--require-native").ToArray();

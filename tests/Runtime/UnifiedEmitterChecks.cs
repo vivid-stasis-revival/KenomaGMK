@@ -14,6 +14,17 @@ internal static class UnifiedEmitterChecks
 {
     public static void Run()
     {
+        var legacyProxy = FrameBinding.PlaceProxy("obj_custom_gimmick", 1, true, null);
+        var independentProxy = FrameBinding.PlaceProxy("obj_custom_gimmick", 1, true, null, draw74Proxy:false);
+        if (legacyProxy != RenderPipeline.ProxyBoundary.Draw74 ||
+            !RenderPipeline.UsesApplicationProxy(legacyProxy) || !RenderPipeline.UsesCustomSurfaceProxy(true, legacyProxy) ||
+            independentProxy != RenderPipeline.ProxyBoundary.BeforeRoom ||
+            FrameBinding.PlaceProxy("obj_custom_gimmick", 0, false, null) != RenderPipeline.ProxyBoundary.None ||
+            FrameBinding.PlaceProxy("obj_base_gimmick", 1, true, null) != RenderPipeline.ProxyBoundary.BeforeRoom)
+            throw new Exception("CGMK Draw_74 default or independent opt-in mismatch");
+        var legacyFrame = RenderPipeline.BuildComposition(legacyProxy, roomFilters:true, objectShader:true, unfilteredProxy:true);
+        if (!legacyFrame.LateProxy || legacyFrame.EarlyProxy || !legacyFrame.PostAfterProxy || legacyFrame.UnfilteredProxy)
+            throw new Exception("Draw_74 requires filtered input before the object shader");
         // 1. Color / BGR / HSV / HSV lerp parity
         if (Color.RgbToBgr(0x112233) != 0x332211u)
             throw new Exception("RgbToBgr mismatch");

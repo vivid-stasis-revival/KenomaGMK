@@ -244,6 +244,7 @@ public sealed partial class GimmickTimeline
         var copy = (GimmickTimeline)MemberwiseClone();
         copy.chart = profile?.PlaybackChart(owner) ?? owner;
         copy.Native = profile;
+        copy.sequenceTriggers = null;
         copy.Tracks = Tracks.ToDictionary(pair => pair.Key, pair =>
         {
             var t = new CustomTimeline.Track(pair.Value.InitialValue);
@@ -389,13 +390,33 @@ public sealed partial class GimmickTimeline
     public (double Time, double Bpm) ModTimingAtBeat(double beat) =>
         TimelineCompiler.ModTimingAtBeat(Bpm, Native?.Data, beat);
 
-    public double SequenceTriggerTime(string trigger)
+    // Use the effective playback chart, not the editor source or an unpatched replay chart.
+    // Delay applies to authored mod events only. Automatic dialogue is on the song clock.
+    IReadOnlyDictionary<string,double>? sequenceTriggers;
+    public IReadOnlyDictionary<string,double> AuthoredTriggersMs => sequenceTriggers ??= CollectSequenceTriggers();
+
+    IReadOnlyDictionary<string,double> CollectSequenceTriggers()
     {
-        double time = Native?.Data?.Sequence?.AutomaticTriggers.GetValueOrDefault(trigger, double.PositiveInfinity) ?? double.PositiveInfinity;
+        var times = new Dictionary<string,double>(StringComparer.Ordinal);
         foreach (var mod in chart.Mods)
-            if (mod.Name == trigger) time = Math.Min(time, ModTimingAtBeat(mod.Beat).Time);
-        return time;
+            times[mod.Name] = Math.Min(times.GetValueOrDefault(mod.Name,double.PositiveInfinity),
+                ModTimingAtBeat(mod.Beat).Time * 1000);
+        return times;
     }
+
+    public double AuthoredTriggerMs(string? trigger, double delayMs = 0) =>
+        string.IsNullOrEmpty(trigger) ? double.PositiveInfinity :
+            AuthoredTriggersMs.GetValueOrDefault(trigger,double.PositiveInfinity) + delayMs;
+
+    public double SequenceTriggerMs(string? trigger, double delayMs = 0)
+    {
+        if (string.IsNullOrEmpty(trigger)) return 0;
+        double automatic = Native?.Data?.Sequence?.AutomaticTriggers.GetValueOrDefault(trigger,double.PositiveInfinity)
+            ?? double.PositiveInfinity;
+        return Math.Min(automatic*1000,AuthoredTriggerMs(trigger,delayMs));
+    }
+
+    public double SequenceTriggerTime(string trigger) => SequenceTriggerMs(trigger)/1000;
 
     public int CustomResolutionAt(double time,int normalWidth) => TimelineCompiler.ResolutionAt(Resolutions,time,End,normalWidth);
 

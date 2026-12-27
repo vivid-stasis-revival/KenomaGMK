@@ -409,18 +409,13 @@ public sealed class NativeSteppedBehaviors
             NativeBehaviorEmitter.EmitObjectParticles(emitter,objectBirths,seconds,sprites,ref order);
         foreach (var behavior in definition.Behaviors)
         {
+            if (NativeBehaviorDispatch.AppendCommon(definition, behavior, M, engine.Events, timeMs,
+                sprites, rects, texts, ref order)) continue;
             switch (behavior.Type)
             {
                 case "reset-animation":
                     NativeBehaviorEmitter.ApplyResetAnimation(behavior, seconds,
                         engine.TimeAtBeat(behavior.Number("resetBeat", 0)).Time / 1000.0, sprites);
-                    break;
-                case "lyric-sprite":
-                    NativeBehaviorEmitter.EmitLyricSprite(
-                        PersistentSpriteTextState.SampleEvents(engine.Events, seconds), sprites, ref order);
-                    break;
-                case "target-track":
-                    NativeBehaviorEmitter.EmitTargetTrack(definition, M, sprites, texts, ref order);
                     break;
                 case "price-dialogue":
                     var (fallingY, fallingAlpha) = PriceDialogueState.FallingPricePose(
@@ -469,10 +464,6 @@ public sealed class NativeSteppedBehaviors
                             .Select(static p => new NativeBehaviorEmitter.InverseDustPose(p.X, p.Y, p.Frame)),
                         sprites, rects, lines, ref order);
                     break;
-                case "grid-sides":
-                    NativeBehaviorEmitter.EmitGridSides(definition, behavior, M, engine.Events, timeMs,
-                        useLineAlphaMod: true, sprites, rects, ref order);
-                    break;
                 case "duration-slash":
                 case "palette-slash":
                     NativeBehaviorEmitter.EmitNativeSlashes(behavior.Type, engine.Events, timeMs, lines, ref order);
@@ -495,13 +486,8 @@ public sealed class NativeSteppedBehaviors
                     NativeBehaviorEmitter.EmitJacketParticles(behavior, dust, engine.Events, timeMs,
                         endingParticleTime, transition, M, sprites, rects, lines, ref order);
                     break;
-                case "room-fx":
-                    NativeBehaviorEmitter.AddRect(rects, ref order, 0, 0, 320, 180, 0xFFFFFF, M("en_whiteoverlay"));
-                    break;
                 case "checker-tint":
                     engine.Set("native_checker_tint", Color.HsvToBgr(M("curcolor") / 255.0));
-                    break;
-                case "ambient-lifecycle":
                     break;
             }
         }

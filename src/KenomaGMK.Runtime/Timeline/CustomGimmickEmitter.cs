@@ -29,12 +29,21 @@ public static class CustomGimmickEmitter
         List<NativeSpriteCommand> sprites,
         List<NativeRectCommand> rects)
     {
+        AppendWorld(time,beat,dfEnabled,readMod,events,stars,sprites,rects,inlineFlashes:true);
+        int blipOrder = 20000;
+        NativeBehaviorEmitter.EmitEndBlip(EndBlipBirth(callbacks, time), time, sprites, rects, ref blipOrder);
+    }
+
+    public static void AppendWorld(double time,double beat,bool dfEnabled,Func<string,double> readMod,
+        IReadOnlyList<NativeEffectEvent> events,CustomStarTimeline? stars,List<NativeSpriteCommand> sprites,List<NativeRectCommand> rects,
+        bool inlineFlashes = false)
+    {
         int order = 0;
         if (dfEnabled) NativeBehaviorEmitter.EmitGridBase(null, null, readMod, true, sprites, rects, ref order);
         foreach (var ev in events)
         {
             double age = time - ev.TimeMs / 1000.0;
-            if (dfEnabled && ev.Name == "df_sideline2") NativeBehaviorEmitter.EmitGridFlash(null, age, sprites, ref order);
+            if (inlineFlashes && dfEnabled && ev.Name == "df_sideline2") NativeBehaviorEmitter.EmitGridFlash(null, age, sprites, ref order);
             NativeBehaviorEmitter.EmitLoreleiSide("sp_lorelei_sidething", ev.Name, age, sprites, ref order);
         }
         if (stars != null)
@@ -45,8 +54,18 @@ public static class CustomGimmickEmitter
         }
 
         AppendCovers(beat, readMod, sprites, rects, ref order);
-        int blipOrder = 20000;
-        NativeBehaviorEmitter.EmitEndBlip(EndBlipBirth(callbacks, time), time, sprites, rects, ref blipOrder);
+    }
+
+    public static void AppendGridFlashes(GimmickTimeline timeline, double time, bool enabled,
+        List<NativeSpriteCommand> sprites)
+    {
+        if (timeline.IsCustomGimmick && !enabled) return;
+        var callbacks=timeline.Callbacks;
+        int order=0;
+        for (int i=SortedSearch.LowerBound(callbacks,time-.75,static e=>e.Time);
+            i<callbacks.Count && callbacks[i].Time<=time; i++)
+            if (callbacks[i].Name=="df_sideline2")
+                NativeBehaviorEmitter.EmitGridFlash(timeline.Native?.Data?.Sprites,time-callbacks[i].Time,sprites,ref order);
     }
 
     public static double? EndBlipBirth(IReadOnlyList<CustomTimeline.Callback> callbacks, double time)

@@ -33,13 +33,24 @@ public static class FrameBinding
             [CustomMaterial.NoiseSampler] = CustomMaterial.NoiseSprite
         });
 
-    public static ProxyBoundary PlaceProxy(string objectName, int proxyCount, bool hasEvents, GimmickDefinition? definition)
+    public const bool DefaultDraw74Proxy = true;
+
+    // A CGMK proxy with no HOM track still needs exact subframe presentation.
+    public static bool UsesTemporalProxy(GimmickTimeline timeline, double seconds) =>
+        !timeline.IsCustomGimmick || timeline.Tracks.ContainsKey(("hom", -1)) || timeline.Get("hom", seconds) != 0;
+
+    public static ProxyBoundary PlaceProxy(string objectName, int proxyCount, bool hasEvents, GimmickDefinition? definition) =>
+        PlaceProxy(objectName, proxyCount, hasEvents, definition, DefaultDraw74Proxy);
+
+    public static ProxyBoundary PlaceProxy(string objectName, int proxyCount, bool hasEvents, GimmickDefinition? definition, bool draw74Proxy)
     {
         if (definition?.DisableProxy == true) return ProxyBoundary.None;
         if (definition?.ApplicationProxy == true && (definition.AlwaysApplicationProxy || proxyCount > 0 && hasEvents))
             return ProxyBoundary.AfterRoom;
         if (!hasEvents || proxyCount <= 0) return ProxyBoundary.None;
-        return objectName is "obj_base_gimmick" or "obj_custom_gimmick" ? ProxyBoundary.BeforeRoom : ProxyBoundary.Field;
+        if (objectName == "obj_custom_gimmick")
+            return draw74Proxy ? ProxyBoundary.Draw74 : ProxyBoundary.BeforeRoom;
+        return objectName == "obj_base_gimmick" ? ProxyBoundary.BeforeRoom : ProxyBoundary.Field;
     }
 
     /// <summary>Resolve the application surface before room drawing, independently of GUI presentation.</summary>
@@ -130,15 +141,23 @@ public static class FrameBinding
         Func<string, double> mod,
         Func<GimmickScalar, double> scalar,
         out string? invalidModeMod,
-        bool includeCustomWhenNeutral = false)
+        bool includeCustomWhenNeutral = false) =>
+        EvaluatePostMaterials(objectName, definition, effectsEnabled, seconds, mod, scalar,
+            out invalidModeMod, out _, includeCustomWhenNeutral);
+
+    internal static EvaluatedMaterial[] EvaluatePostMaterials(string objectName,
+        GimmickDefinition? definition, bool effectsEnabled, double seconds,
+        Func<string,double> mod, Func<GimmickScalar,double> scalar, out string? invalidModeMod,
+        out GimmickShaderMode? selectedMode, bool includeCustomWhenNeutral)
     {
+        selectedMode = null;
         invalidModeMod = null;
         if (!effectsEnabled) return [];
         if (objectName == "obj_custom_gimmick")
             return [EvaluateCustomMain(seconds, mod)];
         if (definition is { } d && (d.PostModes.Count != 0 || d.PostPasses.Count != 0))
         {
-            if (!SelectMode(d, mod(d.PostModeMod), out var selectedMode))
+            if (!SelectMode(d, mod(d.PostModeMod), out selectedMode))
             {
                 invalidModeMod = d.PostModeMod;
                 return [];

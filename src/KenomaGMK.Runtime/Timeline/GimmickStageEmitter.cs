@@ -16,6 +16,13 @@ namespace KenomaGMK.Runtime.Timeline;
 /// </summary>
 public static class GimmickStageEmitter
 {
+    /// <summary>Rooms with a declared playfield boundary split on (min,max].
+    /// Their front band is composited immediately after rails, not by generic depth cutoffs.</summary>
+    public static string StageForRoomDepth(int depth, int? playfieldDepth) =>
+        playfieldDepth is {} boundary
+            ? depth > boundary ? GimmickStages.Background : GimmickStages.AfterRails
+            : StageForRoomDepth(depth);
+
     public static string StageForRoomDepth(int depth) => depth switch
     {
         >= 701 => GimmickStages.Background,
@@ -214,7 +221,7 @@ public static class GimmickStageEmitter
                     sprites.Add(command);
                 continue;
             }
-            string stage = mapRoomLayerStages ? StageForRoomDepth(layer.Depth) : GimmickStages.BeforeRails;
+            string stage = mapRoomLayerStages ? StageForRoomDepth(layer.Depth,(int?)definition.PlayfieldLayerDepth) : GimmickStages.BeforeRails;
             foreach (var drawing in layer.Drawings)
             {
                 if (!IsLifecycleAlive(drawing.Lifecycle, events, timeMs)) continue;
@@ -385,6 +392,15 @@ public static class GimmickStageEmitter
         };
     }
 
+    /// <summary>Stable descending room depth, using the half-open band (minimumDepth, maximumDepth].</summary>
+    public static IEnumerable<GimmickRoomLayer> RoomLayersInRange(GimmickDefinition definition,
+        int minimumDepth, int maximumDepth)
+    {
+        var range = LayerRange.FromDescendingDepth(minimumDepth, maximumDepth);
+        return definition.RoomLayers.Where(layer => range.Includes(-(double)layer.Depth))
+            .OrderByDescending(static layer => layer.Depth);
+    }
+
     public static void AppendRoomLayers(
         GimmickDefinition? definition,
         IReadOnlyList<NativeEffectEvent> events,
@@ -405,6 +421,9 @@ public static class GimmickStageEmitter
         Func<string,double> animationFrameForSpeedMod, int frameCount = 0, bool evaluateHiddenEffect = true)
     {
         if (IsFieldFill(definition, layer)) return null; // emitted once in the field pass
+        // The drawing list has its own emission path. A drawing-only container must
+        // never acquire an implicit opaque room fill when its sprite is absent.
+        if (layer.Drawings.Count > 0 && string.IsNullOrEmpty(layer.Sprite) && !layer.FilterOnly) return null;
         double seconds = Math.Max(0, timeMs / 1000.0);
         double Bind(string key, double fallback) => layer.Bindings.TryGetValue(key, out var b) ? scalar(b) : fallback;
         double visibility = layer.VisibleMod is { } vm ? mod(vm) : layer.Visible ? 1 : 0;

@@ -40,3 +40,19 @@ public readonly record struct CustomImagePose(Matrix3x2 Matrix, int Frame, uint 
         return true;
     }
 }
+
+/// <summary>VSP routing uses the parser's effective draw priority, not the authored layer number.
+/// Legacy particles draw mask images inline. Only a separate mask or application surface
+/// uses the authored RGB factors for destination alpha as well.</summary>
+public readonly record struct CustomImagePass(LayerRange Range, bool SeparateMask, bool Mask, bool Application)
+{
+    public bool Includes(double drawPriority, bool isMask) =>
+        (isMask && SeparateMask) == Mask && Range.Includes(drawPriority);
+
+    public (ImageQuad Quad, Rect Uv, SurfaceBlend Blend) Resolve(Matrix3x2 matrix, int frame, int frames, SurfaceBlend blend)
+    {
+        if (frames <= 0 || (uint)frame >= (uint)frames) throw new ArgumentOutOfRangeException(nameof(frame));
+        return (ImageQuad.Transform(matrix), new(frame / (float)frames, 0, 1f / frames, 1),
+            blend with { MatchAlpha = Mask || Application });
+    }
+}

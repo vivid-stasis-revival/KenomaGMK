@@ -5,7 +5,9 @@ namespace KenomaGMK.Graphics.Scene;
 
 public static partial class RenderPipeline
 {
-    public enum ProxyBoundary { None = 0, Field = 1, BeforeRoom = 2, AfterRoom = 3 }
+    // Draw74 is the legacy CGMK path: room FX -> custom proxy -> object shader.
+    // Keep it distinct from native AfterRoom, which may sample unfiltered input.
+    public enum ProxyBoundary { None = 0, Field = 1, BeforeRoom = 2, AfterRoom = 3, Draw74 = 4 }
 
     public enum FramePass
     {
@@ -76,12 +78,12 @@ public static partial class RenderPipeline
         BackgroundFilters = backgroundFilters,
         Mask = mask,
         EarlyProxy = proxyBoundary == ProxyBoundary.BeforeRoom,
-        LateProxy = proxyBoundary == ProxyBoundary.AfterRoom,
+        LateProxy = proxyBoundary is ProxyBoundary.AfterRoom or ProxyBoundary.Draw74,
         RoomFilters = roomFilters,
         ObjectShader = objectShader,
-        PostAfterProxy = postAfterProxy,
+        PostAfterProxy = proxyBoundary == ProxyBoundary.Draw74 || postAfterProxy,
         Quantize = quantize,
-        UnfilteredProxy = unfilteredProxy,
+        UnfilteredProxy = proxyBoundary != ProxyBoundary.Draw74 && unfilteredProxy,
         AfterEffects = afterEffects,
         Composite = composite,
         CompositeAfterGui = compositeAfterGui,

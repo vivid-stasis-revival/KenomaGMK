@@ -305,6 +305,16 @@ if (args.Length == 2 && args[0] == "--shader-cache") ShaderCacheChecks.Run(args[
         "blurred",new("scratch",new(320,180)));
     if(inputs.Slots[0].Resource.Image!="noiseTex"||inputs.Slots[1].Resource.Image!="world"||inputs.Slots[2].Repeat||
         inputs.Extents["blurred"].Width!=320||inputs.Extents["noise"].Height!=32)throw new Exception("Reflected sampler order or transient metadata");
+    byte[] snapshot = new byte[64];
+    snapshot[60] = 17;
+    KenomaGMK.SDL3.MaterialBlock.Write(
+        [new("gm_pSurfaceDimensions","vec2",0),new("noiseDimensions","vec2",16),
+         new("gm_pPreMultiplyAlpha","bool",32),new("gm_pTime","float",48)],
+        snapshot, material, inputs, new(640,360), 2.5, true);
+    if (BitConverter.ToSingle(snapshot,0)!=640 || BitConverter.ToSingle(snapshot,4)!=360 ||
+        BitConverter.ToSingle(snapshot,16)!=64 || BitConverter.ToSingle(snapshot,20)!=32 ||
+        BitConverter.ToInt32(snapshot,32)!=1 || BitConverter.ToSingle(snapshot,48)!=2.5f || snapshot[60]!=17)
+        throw new Exception("Reflected material byte offsets, generated uniforms, or padding changed");
     Console.WriteLine("PASS shared sampler binding order, wrapping and transient inputs");
 }
 
@@ -403,3 +413,4 @@ if (args.Length == 2 && args[0] == "--shader-cache") ShaderCacheChecks.Run(args[
     Console.WriteLine("PASS shared BuiltinMaterial mapping, PlayfieldLayerBands order, and SDL3 GpuBackend policy");
 }
 RenderMigrationChecks.Run();
+GameplayHudChecks.Run();

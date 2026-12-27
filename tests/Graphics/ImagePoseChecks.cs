@@ -37,6 +37,18 @@ internal static class ImagePoseChecks
         }
         if (CustomImagePose.TryEvaluate("id", 2, 4, 3, 3, new Tracks(false, true), out _))
             throw new InvalidDataException("透明图片未剔除。");
-        Console.WriteLine("PASS VSP image poses");
+        var ordinary = new CustomImagePass(new(-799, -702), true, false, false);
+        var mask = ordinary with { Mask = true };
+        var legacy = ordinary with { SeparateMask = false };
+        if (!mask.Includes(-799, true) || mask.Includes(-702, true) || mask.Includes(-799, false) ||
+            ordinary.Includes(-799, true) || !legacy.Includes(-799, true))
+            throw new InvalidDataException("VSP mask routing and half-open priority");
+        var subtract = KenomaGMK.Graphics.SurfaceBlend.FromVsp("subtract");
+        var draw = mask.Resolve(Matrix3x2.Identity, 2, 4, subtract);
+        if (draw.Uv != new KenomaGMK.Graphics.Rect(.5f,0,.25f,1) || draw.Blend != subtract ||
+            ordinary.Resolve(Matrix3x2.Identity,0,1,subtract).Blend.MatchAlpha ||
+            !(ordinary with { Application = true }).Resolve(Matrix3x2.Identity,0,1,subtract).Blend.MatchAlpha)
+            throw new InvalidDataException("VSP atlas UV or blend alpha");
+        Console.WriteLine("PASS VSP image poses, range, mask, UV and blend");
     }
 }

@@ -1,3 +1,4 @@
+using KenomaGMK.Graphics.Scene;
 using KenomaGMK.Core;
 using KenomaGMK.Graphics.Notes;
 using KenomaGMK.Native;
@@ -14,8 +15,146 @@ internal static class NoteFrameChecks
         if (!ok) throw new InvalidOperationException("NoteFrame: " + message);
     }
 
+    struct ArtProbe : INoteArtSink
+    {
+        public int Sprites, Strips, Fills;
+        public int Partial;
+        public void Sprite(NoteArtFrame frame,float x,float y,double alpha,float angle)
+        {
+            Check(frame.Base != null, "sprite frame absent");
+            Sprites++;
+            Partial = frame.PartialSlot;
+        }
+        public void Strip(NoteArtFrame frame,float x,float y,float height,float top,float fraction,double alpha)
+        {
+            Check(Sprites == 0 && frame.Base != null && top > 0 && fraction is > 0 and < 1,
+                "clipped hold strip precedes both caps and preserves partial UV");
+            Strips++;
+        }
+        public void Fill(KenomaGMK.Graphics.Rect rect, KenomaGMK.Graphics.Color color) => Fills++;
+    }
+
+    static void CheckArt()
+    {
+        var dir = Directory.CreateTempSubdirectory("kenoma-note-art-");
+        try
+        {
+            foreach (string name in new[]{"chip","chip_mine","hold_head","hold_body_L","hold_body_R",
+                "bumper_L","bumper_M","bumper_R","bumper_mine","judge_bumper_L","judge_bumper_M","judge_bumper_R"})
+                File.WriteAllBytes(Path.Combine(dir.FullName,name+".png"),[1]);
+            File.WriteAllText(Path.Combine(dir.FullName,"manifest.json"), """
+                {"format":"legacy-vsnotes","logical_chip_size":[22,7],"logical_bumper_size":[45,7]}
+                """);
+            var art = new NoteArtwork(NoteSkinProfile.LoadDirectory(dir.FullName));
+            var hold = new NoteDrawCommand(2,0,126,121,-100,1,0,true,false);
+            var probe = new ArtProbe();
+            art.Draw(hold,0,false,false,0,1,ref probe);
+            Check(probe is {Sprites:2, Strips:1, Fills:0}, "hold head, body and tail");
+            probe = default;
+            art.Draw(hold with {HoldPressed=true},CustomScope.Legacy200Skin,false,false,0,1,ref probe);
+            Check(probe is {Sprites:1, Strips:0, Fills:3}, "legacy stripes and tail");
+            probe = default;
+            art.Draw(hold with {Type=6,IsHold=false},0,true,false,0,1,ref probe);
+            Check(probe.Sprites==0, "partial left mine hidden");
+            art.Draw(hold with {Type=8,IsHold=false},0,true,false,0,1,ref probe);
+            Check(probe is {Sprites:1,Partial:3}, "partial timing bumper");
+            Check(NoteArtwork.ReplayLane(8,0,true)==6 && NoteArtwork.ReplayLane(0,0,true)==3, "mirrored lanes");
+        }
+        finally { dir.Delete(true); }
+    }
+
+    struct BatchProbe : INoteBatchSink
+    {
+        public int Count;
+        public NoteDrawCommand Last;
+        public void Draw(in NoteDrawCommand command, int skin) { Count++; Last = command; }
+        public void Line(DrivenJudgmentLine line) { }
+    }
+
+    static void CheckBatch()
+    {
+        var map = new GimmickTimeline(new Chart(), new() { Duration = 5, BaseBpm = 120, ScrollSpeed = 3 });
+        var batch = new NoteBatch();
+        string[] skins = ["normal"];
+        var note = new Note(1, 0, 0, 1, Note.EmptyExtra);
+        var list = Enumerable.Repeat(note, 4097).ToArray();
+        var preview = new NoteIndex(list);
+        var replay = new ReplayNoteIndex(list, false);
+        var probe = new BatchProbe();
+        batch.Prepare(map, null, .99, .99, 0, 0, false, skins);
+        batch.DrawPass(preview, false, false, false, 1, null, ref probe, ChartEngineMode.Managed);
+        Check(probe.Count == list.Length, "full preview across chunk boundary");
+        var expected = probe.Last;
+        probe = default;
+        batch.DrawPass(replay, 990, false, false, ref probe);
+        Check(probe.Count == list.Length && probe.Last == expected, "replay and preview motion parity");
+        var holds = new ReplayNoteIndex([note with { Type = 2, End = .8 }], true);
+        holds.Observe(3, 0, 0);
+        holds.Observe(3, 0, 2);
+        holds.Observe(3, 0, 1);
+        probe = default;
+        batch.DrawPass(holds, 999, true, false, ref probe);
+        Check(probe.Count == 1 && probe.Last.Lane == 3 && probe.Last.HoldPressed, "mirrored negative hold");
+        batch.DrawPass(holds, 1000, true, false, ref probe);
+        Check(probe.Count == 1, "late tick cannot revive released negative hold");
+        holds.Reset();
+        batch.Prepare(map, null, .98, .99, 10, 0, false, skins);
+        batch.DrawPass(holds, 980, false, false, ref probe);
+        Check(probe.Count == 2 && !probe.Last.HoldPressed, "seek reset independent of calibration");
+    }
+
     public static void Run()
     {
+        CheckArt();
+        CheckBatch();
+        Check(InReplayPass(2, NoteHoldPhase.Held, true, 90, 100) &&
+              !InReplayPass(2, NoteHoldPhase.Held, false, 90, 100) &&
+              InReplayPass(2, NoteHoldPhase.Released, true, 99, 100) &&
+              !InReplayPass(2, NoteHoldPhase.Released, true, 100, 100) &&
+              !InReplayPass(0, NoteHoldPhase.Held, true, 0, 0), "replay hold channel ownership");
+        var passes = new List<string>();
+        PlayfieldLayerBands.Execute(new(true,true,"rails",1,false,true,"hold",0,false,1)
+            { DrawPressedHolds=true, DrawLegacyLaneBeams=true, DrawLegacyHitParticles=true },
+            _ => {}, (_,_) => {}, held => passes.Add(held ? "held" : "notes"),
+            legacy => passes.Add(legacy ? "legacy" : "modern"),
+            (legacy, particles) => passes.Add(particles ? "particles" : "feedback"));
+        Check(passes.SequenceEqual(["held","notes","feedback","legacy","particles"]), "legacy playfield pass order");
+        passes.Clear();
+        var ops = new PlayfieldLayerBands.Operations
+        {
+            Images = (_, _) => {},
+            Notes = held => passes.Add(held ? "held" : "notes"),
+            Beams = _ => passes.Add("beam"),
+            Feedback = (_, _) => passes.Add("feedback"),
+            Rails = _ => passes.Add("rails"),
+            AfterRails = () => passes.Add("after"),
+            RoomLayers = depth => passes.Add($"depth{depth}"),
+            Stars = () => passes.Add("stars"),
+            Composite = proxy => passes.Add(proxy ? "proxy" : "copy"),
+            FixedJudgment = () => passes.Add("fixed"),
+            RestartField = () => passes.Add("restart"),
+            Flashes = () => passes.Add("flash"),
+            BeforeHoldOverlay = () => passes.Add("before-hold"),
+            HoldOverlay = _ => passes.Add("overlay"),
+            BeforeNotes = () => passes.Add("before-notes"),
+            ConsoleHold = () => passes.Add("console"),
+            Subtitles = () => passes.Add("subtitles"),
+            Checker = () => passes.Add("checker"),
+            StoryBackdrop = () => passes.Add("story"),
+            Covers = direct => passes.Add(direct ? "direct" : "covers")
+        };
+        PlayfieldLayerBands.Execute(new(true,false,"rails",1,true,true,"hold",0,false,1)
+        {
+            DrawPressedHolds=true, DrawModernLaneBeams=true, SplitFixedJudgmentUsesProxy=true,
+            AfterRailsRoomLayerMaxDepth=497, DrawCustomDfFlashes=true, DrawOperationConsoleHoldOverlay=true,
+            DrawPlayfieldSubtitles=true
+        },true,true, key => key == "cover3" ? 1 : 0, ops);
+        Check(passes.SequenceEqual(["rails","after","depth497","held","stars","proxy","fixed","restart",
+            "flash","before-hold","overlay","before-notes","console","subtitles","checker","notes","beam",
+            "feedback","story","copy","direct","restart"]), "bound playfield order");
+        passes.Clear();
+        PlayfieldLayerBands.Execute(default,false,false,_ => throw new Exception("unexpected cover lookup"),ops);
+        Check(passes.SequenceEqual(["after","before-hold","before-notes","checker","story"]), "disabled field gates");
         var chart = new Chart { ObjectName = "obj_custom_gimmick" };
         void Set(string name, double value, double beat = 0) =>
             chart.Mods.Add(new ModEvent(beat, 0, "linear", value, value, name, -1, chart.Mods.Count));
@@ -50,6 +189,10 @@ internal static class NoteFrameChecks
                 f.ScrollTime == (t >= 1 && t < 2 ? (1000 - delay) / 1000 : f.VisualTime), $"freeze {t}/{delay}");
             Check((f.NativeSkinName == "test") == (t >= 1 && t <= 2), "skin seek");
         }
+        var independent = EvaluateFrame(map, definition, .5, 40, 0, true, lanes, alpha, .6);
+        Check(independent.Time == .5 && independent.ScrollTime == .6 - .04, "separate song and control clocks");
+        var frozen = EvaluateFrame(map, definition, 1.5, 40, 0, true, lanes, alpha, 1.6);
+        Check(frozen.ScrollTime == .96 && frozen.VisualTime == 1.6 - .04, "independent freeze clock");
         var warpedChart = new Chart { ObjectName = "obj_custom_gimmick" };
         warpedChart.Mods.Add(new(0,0,"linear",50,50,"yoffsetb",-1,0));
         var warped = new GimmickTimeline(warpedChart, new() { Duration=3, ScrollWarp=VsvScroll.Parse(["addVelo(0,2)"]) });

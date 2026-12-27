@@ -47,12 +47,9 @@ public static class NativeSequenceEmitter
             bgEffects = resolvedBg;
         }
 
-        foreach (var (layerName, cmd) in Backgrounds(sequence, mod))
-            sprites.Add(cmd with { Effect = bgEffects.FirstOrDefault(l => l.Name == layerName)?.Effect });
-        AppendSlashes(sequence, events, timeMs, lines);
-        AppendHealthBar(sequence, mod, resolveHpShake, sprites);
+        AppendWorld(sequence,events,timeMs,mod,resolveHpShake,bgEffects,sprites,lines);
         if (Cg(sequence, mod) is { } cg)
-            sprites.Add(cg with { Effect = sequence.CgEffect is { } effect ? RoomEffectEvaluator.ToShaderPass(effect, scalar) : null });
+            sprites.Add(cg with { Effect = CgMaterial(definition,sequence.CgEffect,scalar) });
         if (includeHoldOverlay && HoldOverlay(sequence, mod) is { } overlay) sprites.Add(overlay);
 
         AppendPortraits(sequence.SceneActions, cueTimeMs, timeMs, sprites, rectangles);
@@ -62,6 +59,17 @@ public static class NativeSequenceEmitter
         AppendStoryBox(story, Width, sprites, text);
 
         if (EndFade(sequence, timeMs, triggerTimeMs) is { } fade) rectangles.Add(fade);
+    }
+
+    /// <summary>World-only commands. The GUI and authored fade belong to ScenePresentation.</summary>
+    public static void AppendWorld(NativeSequenceDefinition sequence, IReadOnlyList<NativeEffectEvent> events,
+        double timeMs, Func<string,double> mod, Func<string,(double X,double Y)>? resolveHpShake,
+        IReadOnlyList<NativeRoomLayerFrame> bgEffects, List<NativeSpriteCommand> sprites, List<NativeLineCommand> lines)
+    {
+        foreach (var (layerName, cmd) in Backgrounds(sequence, mod))
+            sprites.Add(cmd with { Effect = bgEffects.FirstOrDefault(l => l.Name == layerName)?.Effect });
+        AppendSlashes(sequence, events, timeMs, lines);
+        AppendHealthBar(sequence, mod, resolveHpShake, sprites);
     }
 
     public static IEnumerable<(string? Layer, NativeSpriteCommand Command)> Backgrounds(NativeSequenceDefinition sequence, Func<string, double> mod)
@@ -136,12 +144,32 @@ public static class NativeSequenceEmitter
         }
     }
 
+    /// <summary>GameMaker sets only a subset of the post program's uniforms for
+    /// the CG. Resolve inherited fields from this frame, never a previous draw or
+    /// another seat. A different program cannot inherit this shader's state.</summary>
+    public static NativeShaderPass? CgMaterial(GimmickDefinition? definition, GimmickShaderMode? local,
+        Func<GimmickScalar,double> scalar)
+    {
+        var post = definition?.PostModes.GetValueOrDefault(0);
+        if (local == null) return post == null ? null : RoomEffectEvaluator.ToShaderPass(post,scalar);
+        var pass = RoomEffectEvaluator.ToShaderPass(local,scalar);
+        if (post == null || post.Shader != local.Shader || ReferenceEquals(post,local)) return pass;
+        var basis = FrameBinding.EvaluateMaterial(post,scalar);
+        foreach (var (name,value) in pass.Uniforms) basis.Uniforms[name] = value;
+        return pass with { Uniforms = basis.Uniforms };
+    }
+
     public static NativeSpriteCommand? Cg(NativeSequenceDefinition sequence, Func<string, double> mod)
     {
         if (!sequence.Sprites.TryGetValue("cg", out var cg)) return null;
-        return new(cg, new(160, 0), new((float)(Read(sequence, mod, "cgScale") / 4), .25f), 0,
-            (float)Read(sequence, mod, "cgAlpha", 1), (int)Math.Floor(Read(sequence, mod, "cgFrame")),
-            0xFFFFFF, GimmickStages.Gui, 0, 0, false);
+        float sx = (float)(Read(sequence, mod, "cgScale") / 4);
+        float alpha = (float)Read(sequence, mod, "cgAlpha", 1);
+        // A collapsed quad generates no fragments. In particular, a shader that
+        // writes opaque alpha must never turn an empty surface into a black frame.
+        if (sx == 0 || !float.IsFinite(sx) || !(alpha > 0) || !float.IsFinite(alpha)) return null;
+        return new(cg, new(160, 0), new(sx, .25f), 0,
+            alpha, (int)Math.Floor(Read(sequence, mod, "cgFrame")),
+            0xFFFFFF, GimmickStages.Gui, 0, 0, false) { FilterSourceTexture = true };
     }
 
     static float ClampOpacity(double value) =>

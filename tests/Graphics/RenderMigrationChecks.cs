@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Runtime.InteropServices;
+using KenomaGMK.SDL3;
 using System.Collections.Generic;
 using KenomaGMK.Graphics;
 using KenomaGMK.Graphics.Notes;
@@ -53,8 +55,33 @@ internal static class RenderMigrationChecks
         public void EvictCheckpoint(long tick) => target.EvictCheckpoint(tick);
     }
 
+    static void CheckSpriteStreams()
+    {
+        var legacy = new List<float>();
+        var typed = new List<RenderPipeline.ProxyVertex>();
+        var corners = SpriteStream.Corners(new Rect(-6, 4, 150, 40), 15);
+        var uv = new Rect(.25f, .1f, -.125f, .5f);
+        SpriteStream.Append(legacy, corners, uv, new(1, .25f, .5f, .5f), new(0, 1, 0, 1), .5f);
+        SpriteStream.Append(typed, corners, uv, new(1, .25f, .5f, .25f), new(0, 1, 0, .5f), false);
+        Check(legacy.Count == 48 && typed.Count == 6 && MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(legacy))
+            .SequenceEqual(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(typed))), "Shared sprite stream ABI");
+        Check(typed[1] == typed[4] && typed[2] == typed[3] && typed[5].TexCoord.X == .125f,
+            "Sprite triangle order and mirrored UV");
+        typed.Clear();
+        SpriteStream.Append(typed, corners, uv, new(1, .25f, .5f, .25f), new(0, 1, 0, .5f), true);
+        Check(typed[0].Color.X == .25f && typed[0].Color.W == .25f && typed[5].Color.Y == .5f,
+            "Premultiplied RGB preserves alpha");
+        var draw74 = RenderPipeline.PlanApplicationProxy(true, RenderPipeline.ProxyBoundary.Draw74);
+        Check(draw74.MatchAlpha && draw74.ResolveOverBlack(false) && !draw74.ResolveOverBlack(true),
+            "Draw74 resolves over black only without object shader");
+        Check(!RenderPipeline.PlanApplicationProxy(false, RenderPipeline.ProxyBoundary.AfterRoom).MatchAlpha,
+            "Native after-room proxy does not inherit Draw74 alpha");
+        Console.WriteLine("PASS SpriteStream ABI, UV, tint and Draw74");
+    }
+
     internal static void Run()
     {
+        CheckSpriteStreams();
         CheckNoteGeometryLaneX();
         CheckLaneBeamPrimitives();
         CheckPlayfieldBandsWithPlan();

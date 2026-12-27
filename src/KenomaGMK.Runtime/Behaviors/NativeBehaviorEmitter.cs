@@ -85,15 +85,15 @@ public static class NativeBehaviorEmitter
     }
 
     public static void EmitEndBlip(double? birthSeconds, double seconds,
-        List<NativeSpriteCommand> sprites, List<NativeRectCommand> rects, ref int order)
+        List<NativeSpriteCommand> sprites, List<NativeRectCommand> rects, ref int order, string stage = GimmickStages.Gui)
     {
         if (birthSeconds is not { } birth) return;
         double age = seconds - birth;
         if (age < 0) return;
-        AddRect(rects, ref order, 0, 0, 320, 180, 0, 1, GimmickStages.Gui);
+        AddRect(rects, ref order, 0, 0, 320, 180, 0, 1, stage);
         double scale = age >= 1 ? 0 : 10 * Math.Pow(2, -10 * age);
         if (scale > 0)
-            AddSprite(sprites, ref order, "sp_sg_endblip", 160, 90, 10, scale, stage: GimmickStages.Gui);
+            AddSprite(sprites, ref order, "sp_sg_endblip", 160, 90, 10, scale, stage: stage);
     }
 
     public static void ApplyResetAnimation(GimmickBehaviorDefinition animation, double seconds, double resetSeconds,
@@ -225,9 +225,9 @@ public static class NativeBehaviorEmitter
         List<NativeSpriteCommand> sprites,
         List<NativeRectCommand> rects,
         List<NativeTextCommand> texts,
-        ref int order)
+        ref int order, string blipStage = GimmickStages.Gui)
     {
-        EmitEndBlip(endBlipBirth, seconds, sprites, rects, ref order);
+        EmitEndBlip(endBlipBirth, seconds, sprites, rects, ref order, blipStage);
         for (int lane = 0; lane < 4; lane++)
         {
             if (device == "keyboard")
@@ -319,7 +319,7 @@ public static class NativeBehaviorEmitter
 
     public static void EmitConsoleScene(GimmickDefinition? definition,GimmickBehaviorDefinition behavior,Func<string,double> mod,
         IReadOnlyList<int> activeCommandIndices,IReadOnlyList<NativeEffectEvent> events,double timeMs,
-        List<NativeSpriteCommand> sprites,List<NativeTextCommand> texts,ref int order)
+        List<NativeSpriteCommand> sprites,List<NativeTextCommand> texts,ref int order, string stage = GimmickStages.Scene)
     {
         var data = definition?.Console;
         if (data == null) return;
@@ -330,18 +330,18 @@ public static class NativeBehaviorEmitter
         if (bar >= 0 && bar < data.BarColors.Length)
         {
             uint color = data.BarColors[bar];
-            AddSprite(sprites, ref order, "sp_stopmotion_opbar", 98, 65, colorBgr: color);
-            AddSprite(sprites, ref order, "sp_stopmotion_opbar", 98, 65, 1, mod("sm_bar_progress"), colorBgr: color, frame: 1);
+            AddSprite(sprites, ref order, "sp_stopmotion_opbar", 98, 65, stage: stage, colorBgr: color);
+            AddSprite(sprites, ref order, "sp_stopmotion_opbar", 98, 65, 1, mod("sm_bar_progress"), stage: stage, colorBgr: color, frame: 1);
             if (bar < data.BarTexts.Length)
-                AddText(texts, ref order, data.BarTexts[bar], 210, 136, color, 1, 0, font, 1, GimmickStages.Scene, 40, outlined, 0, wordWrap: true);
+                AddText(texts, ref order, data.BarTexts[bar], 210, 136, color, 1, 0, font, 1, stage, 40, outlined, 0, wordWrap: true);
             AddText(texts, ref order, (mod("sm_bar_progress") * 100).ToString("F2", CultureInfo.InvariantCulture) + "%",
-                97, 158, color, 1, 2, font, 1, GimmickStages.Scene, 0, outlined, 0);
+                97, 158, color, 1, 2, font, 1, stage, 0, outlined, 0);
         }
 
         if (behavior.Flag("commands"))
         {
             foreach (var cmd in OperationConsoleState.Commands(data, activeCommandIndices))
-                AddText(texts, ref order, cmd.Text, 3, cmd.Y, 0x00FF00, 1, 0, font, 1, GimmickStages.Scene);
+                AddText(texts, ref order, cmd.Text, 3, cmd.Y, 0x00FF00, 1, 0, font, 1, stage);
 
         }
         if (behavior.Flag("grave"))
@@ -350,17 +350,17 @@ public static class NativeBehaviorEmitter
             {
                 if (e.Name != "self_gravefg" || e.TimeMs > timeMs) continue;
                 double scale = 1.2 - .2 * OutExpo((timeMs - e.TimeMs) / 8000.0);
-                AddSprite(sprites, ref order, "sp_self_grave", 0, 90, .25, .25 * scale);
+                AddSprite(sprites, ref order, "sp_self_grave", 0, 90, .25, .25 * scale, stage: stage);
             }
         }
     }
 
     public static void EmitConsoleBackdrop(GimmickBehaviorDefinition behavior,IReadOnlyList<NativeEffectEvent> events,double timeMs,
-        List<NativeSpriteCommand> sprites,ref int order)
+        List<NativeSpriteCommand> sprites,ref int order, string stage = GimmickStages.BeforeNotes)
     {
         if (behavior.Flag("commands") && OperationConsoleState.HasEvent(events,timeMs,"storycheck1") &&
             !OperationConsoleState.HasEvent(events,timeMs,"storycheck2"))
-            AddSprite(sprites,ref order,"bg_placeholder",0,0,stage:GimmickStages.BeforeNotes);
+            AddSprite(sprites,ref order,"bg_placeholder",0,0,stage:stage);
     }
 
     public static void EmitConsoleHold(IReadOnlyList<NativeEffectEvent> events,double timeMs,Func<string,double> mod,

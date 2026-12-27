@@ -128,7 +128,22 @@ public static class NoteFrameEvaluator
         double normalizedAlignment,
         bool legacyAssetsAvailable,
         Span<MotionInput> laneInputs,
-        Span<double> laneAlphas)
+        Span<double> laneAlphas) =>
+        EvaluateFrame(timeline, definition, time, visualDelayMs, normalizedAlignment,
+            legacyAssetsAvailable, laneInputs, laneAlphas, time);
+
+    /// <summary>Sample beat controls at time; advance notes on the independent song clock.
+    /// A freeze replaces the song clock, never the visual delay.</summary>
+    public static NoteFrameState EvaluateFrame(
+        GimmickTimeline timeline,
+        GimmickDefinition? definition,
+        double time,
+        double visualDelayMs,
+        double normalizedAlignment,
+        bool legacyAssetsAvailable,
+        Span<MotionInput> laneInputs,
+        Span<double> laneAlphas,
+        double songTime)
     {
         double beat = timeline.Bpm.Beat(time);
         double bpm = timeline.Bpm.BpmAtBeat(beat);
@@ -146,7 +161,7 @@ public static class NoteFrameEvaluator
             customSkinIndex,
             nativeRule,
             laneInputs,
-            laneAlphas);
+            laneAlphas, songTime);
     }
 
     /// <summary>
@@ -194,14 +209,15 @@ public static class NoteFrameEvaluator
         int customSkinIndex,
         GimmickSkinRule? nativeRule,
         Span<MotionInput> laneInputs,
-        Span<double> laneAlphas)
+        Span<double> laneAlphas,
+        double? songTime = null)
     {
         if (laneInputs.Length < NoteGeometry.LogicalLaneCount)
             throw new ArgumentException("Expected at least 8 lane motion inputs.", nameof(laneInputs));
         if (laneAlphas.Length < NoteGeometry.LogicalLaneCount)
             throw new ArgumentException("Expected at least 8 lane alpha slots.", nameof(laneAlphas));
 
-        double visualTime = time - visualDelayMs / 1000;
+        double visualTime = (songTime ?? time) - visualDelayMs / 1000;
         double freezeMs = ReadControl(timeline, readMod, "freeze", time);
         double scrollTime = freezeMs == 0 ? visualTime : (freezeMs - visualDelayMs) / 1000;
         double drawUntilMs = ReadControl(timeline, readMod, "drawuntil", time);
@@ -255,7 +271,7 @@ public static class NoteFrameEvaluator
         // Keep the unshifted X beat phase and warp only the Y reference point.
         if (custom && timeline?.ScrollWarp is { } warp)
         {
-            double now = freezeMs == 0 ? time * 1000 : freezeMs;
+            double now = freezeMs == 0 ? (songTime ?? time) * 1000 : freezeMs;
             for (int lane = 0; lane < NoteGeometry.LogicalLaneCount; lane++)
                 laneInputs[lane] = laneInputs[lane] with { YOffset = warp.At(now + laneInputs[lane].YOffset) - now };
         }
@@ -338,6 +354,15 @@ public static class NoteFrameEvaluator
             return Math.BitIncrement(state.Warp.LastTimeAtOrBelow(state.ScrollTime * 1000 + futureDistance) / 1000);
         if (state.Custom) return state.ScrollTime + futureDistance / 1000;
         return Math.Min(Math.BitIncrement(state.DrawUntilMs / 1000), state.ScrollTime + futureDistance / 1000);
+    }
+
+    /// <summary>Replay judgment state, not the preview auto plan, owns release timing.
+    /// Released holds dim until the judgment clock reaches their tail.</summary>
+    public static bool InReplayPass(int type, NoteHoldPhase phase, bool pressedHolds,
+        double judgeMs, double endMs)
+    {
+        if (phase == NoteHoldPhase.Incoming) return !pressedHolds;
+        return pressedHolds && type == 2 && (phase != NoteHoldPhase.Released || judgeMs < endMs);
     }
 
     /// <summary>计算本次通道（pressedHolds 或普通音符）应向音符索引查询的时间窗口。</summary>

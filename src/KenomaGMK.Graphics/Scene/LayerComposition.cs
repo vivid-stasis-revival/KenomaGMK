@@ -88,6 +88,111 @@ public static class PlayfieldLayerBands
         PressedHolds, LaneBeams, LegacyLaneBeams, LegacyHitParticles
     }
 
+    /// <summary>Resource and target operations only. The host cannot reorder the field
+    /// or silently omit a newly required binding.</summary>
+    public sealed class Operations
+    {
+        public required System.Action<double, double> Images { get; init; }
+        public required System.Action<bool> Notes { get; init; }
+        public required System.Action<bool> Beams { get; init; }
+        public required System.Action<bool, bool> Feedback { get; init; }
+        public required System.Action<PlayfieldOverlayPlan> Rails { get; init; }
+        public required System.Action AfterRails { get; init; }
+        public required System.Action<int> RoomLayers { get; init; }
+        public required System.Action Stars { get; init; }
+        public required System.Action<bool> Composite { get; init; }
+        public required System.Action FixedJudgment { get; init; }
+        public required System.Action RestartField { get; init; }
+        public required System.Action Flashes { get; init; }
+        public required System.Action BeforeHoldOverlay { get; init; }
+        public required System.Action<PlayfieldOverlayPlan> HoldOverlay { get; init; }
+        public required System.Action BeforeNotes { get; init; }
+        public required System.Action ConsoleHold { get; init; }
+        public required System.Action Subtitles { get; init; }
+        public required System.Action Checker { get; init; }
+        public required System.Action StoryBackdrop { get; init; }
+        public required System.Action<bool> Covers { get; init; }
+    }
+
+    /// <summary>Coordinate field-only stages with the common note and image depth bands.
+    /// A direct cover must be composited on the application without quantizing alpha twice.</summary>
+    public static void Execute(PlayfieldOverlayPlan plan, bool custom, bool directCoverTarget,
+        System.Func<string, double> mod, Operations ops)
+    {
+        Execute(plan, Dispatch, ops.Images, ops.Notes, ops.Beams, ops.Feedback);
+        void Dispatch(Layer layer)
+        {
+            switch (layer)
+            {
+                case Layer.Rails:
+                    if (plan.DrawRails) ops.Rails(plan);
+                    break;
+                case Layer.AfterRails:
+                    ops.AfterRails();
+                    if (plan.AfterRailsRoomLayerMaxDepth is { } depth) ops.RoomLayers(depth);
+                    break;
+                case Layer.FixedJudgment:
+                    if (plan.DrawFixedJudgmentStars) ops.Stars();
+                    if (plan.SplitFieldForFixedJudgment)
+                    {
+                        ops.Composite(plan.SplitFixedJudgmentUsesProxy);
+                        try { ops.FixedJudgment(); }
+                        finally { ops.RestartField(); }
+                    }
+                    else if (plan.DrawFixedJudgmentStage) ops.FixedJudgment();
+                    break;
+                case Layer.HoldOverlay:
+                    if (plan.DrawCustomDfFlashes) ops.Flashes();
+                    ops.BeforeHoldOverlay();
+                    if (plan.DrawHoldOverlay) ops.HoldOverlay(plan);
+                    break;
+                case Layer.BeforeNotes:
+                    ops.BeforeNotes();
+                    if (plan.DrawOperationConsoleHoldOverlay) ops.ConsoleHold();
+                    break;
+                case Layer.Subtitles:
+                    if (plan.DrawPlayfieldSubtitles) ops.Subtitles();
+                    break;
+                case Layer.Checker:
+                    ops.Checker();
+                    break;
+                case Layer.Covers:
+                    ops.StoryBackdrop();
+                    if (!custom) break;
+                    bool direct = directCoverTarget && (mod("static") > 0 || mod("wflash") > 0 ||
+                        mod("cover1") > 0 || mod("cover2") > 0 || mod("cover3") > 0);
+                    if (direct) ops.Composite(false);
+                    try { ops.Covers(direct); }
+                    finally { if (direct) ops.RestartField(); }
+                    break;
+                default:
+                    throw new System.ArgumentOutOfRangeException(nameof(layer), layer, "Unbound playfield layer");
+            }
+        }
+    }
+
+    /// <summary>Dispatch both note passes, style-dependent beams, and the split legacy
+    /// particle pass. Hosts only implement drawing and their own surface switches.</summary>
+    public static void Execute(PlayfieldOverlayPlan plan, System.Action<Layer> stage,
+        System.Action<double, double> images, System.Action<bool> notes, System.Action<bool> beams,
+        System.Action<bool, bool> feedback)
+    {
+        Draw(plan, Dispatch, images);
+        void Dispatch(Layer layer)
+        {
+            switch (layer)
+            {
+                case Layer.PressedHolds: notes(true); break;
+                case Layer.Notes: if (plan.DrawNotes) notes(false); break;
+                case Layer.LaneBeams: beams(false); break;
+                case Layer.LegacyLaneBeams: beams(true); break;
+                case Layer.HitFeedback: if (plan.DrawHitFeedback) feedback(plan.LegacyRails, false); break;
+                case Layer.LegacyHitParticles: feedback(true, true); break;
+                default: stage(layer); break;
+            }
+        }
+    }
+
     static readonly PlayfieldOverlayPlan DefaultBandPlan = new(
         true, false, DefaultRailsSprite, 1f, false,
         true, DefaultHoldOverlaySprite, 0, false, 1f);

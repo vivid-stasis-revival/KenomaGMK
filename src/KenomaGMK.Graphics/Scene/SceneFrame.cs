@@ -409,6 +409,9 @@ public sealed record NativeShaderPass(string Shader, IReadOnlyDictionary<string,
 public sealed record NativeSpriteCommand(string Sprite, Vector2 Position, Vector2 Scale,
     float Angle, float Alpha, int Frame, uint ColorBgr, string Stage, int Depth, int SortOrder, bool NotesOnly)
 {
+    /// <summary>Filter the sprite in its own UV space, then place/tint the result.
+    /// A screen-space layer shader would write outside the transformed quad.</summary>
+    public bool FilterSourceTexture { get; init; }
     public bool LinearSampling { get; init; }
     /// <summary>该精灵的局部滤镜。</summary>
     public NativeShaderPass? Effect { get; init; }

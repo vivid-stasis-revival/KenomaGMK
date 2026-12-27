@@ -61,7 +61,8 @@ internal static unsafe partial class PixelFixture
             SDL_EndGPUCopyPass(copy);
 
             SDL_EndGPURenderPass(ColorPass.Begin(command,source,new(1,0,0,.5f)));
-            nint pass = ColorPass.Begin(command,target,new(0,0,1,1));
+            var encoder = new SpriteBatchEncoder(command);
+            encoder.Begin(target,new(0,0,1,1),4,4);
             try
             {
                 ProxyUniforms mask = new(new(0, 10, 0, 0), new(0, 10, 0, 0), new(0, 0, inverse ? 0 : .5f, 0), default);
@@ -69,18 +70,28 @@ internal static unsafe partial class PixelFixture
                 var pipeline = inverse
                     ? new ProxyPipelineDescription(4, 32, BlendFactor.InverseDestinationColor, BlendFactor.Zero)
                     : new ProxyPipelineDescription(4);
-                shaders.Draw(command, pass, pipeline, vertices, source, sampler, mask, 0, 6);
+                // Alternate transient proxy bindings and borrowed material snapshots. The
+                // second row must restore its bindings even when the pipeline is identical.
+                var snapshot = MemoryMarshal.AsBytes(new[] { mask }.AsSpan()).ToArray();
+                var bindings = new[] { new SurfacePass.Binding(source, sampler) };
+                for (int y=0; y<4; y++)
+                {
+                    encoder.Begin(target,null,4,4);
+                    encoder.Clip(0,y,4,1);
+                    if (y==1) encoder.Proxy(shaders,pipeline,vertices,0,0,6,bindings[0],mask,null);
+                    else encoder.Draw(shaders.PreparePipeline(pipeline),vertices,0,0,6,false,bindings,default,snapshot);
+                }
             }
-            finally { SDL_EndGPURenderPass(pass); }
+            finally { encoder.End(); }
 
             copy = Check(SDL_BeginGPUCopyPass(command));
             GPUTextureRegion entire = new() { texture = target, w = 4, h = 4, d = 1 };
             GPUTextureTransferInfo output = new() { transfer_buffer = download, pixels_per_row = 4, rows_per_layer = 4 };
             SDL_DownloadFromGPUTexture(copy, &entire, &output);
             SDL_EndGPUCopyPass(copy);
-            var submitted = command;
-            command = 0;
-            nint fence = Own(SDL_SubmitGPUCommandBufferAndAcquireFence(submitted), SDL_ReleaseGPUFence);
+            if (!FrameSubmission.Finish(ref command,false,false,true,out var handle) || command!=0)
+                throw new Exception("Tracked submission did not consume the command");
+            nint fence = Own(handle, SDL_ReleaseGPUFence);
             if (SDL_WaitForGPUFences(device, 1, &fence, 1) == 0) Check(0);
 
             byte* pixels = (byte*)Check(SDL_MapGPUTransferBuffer(device, download, 0));
@@ -151,16 +162,16 @@ internal static unsafe partial class PixelFixture
             SDL_EndGPUCopyPass(copy);
 
             SDL_EndGPURenderPass(ColorPass.Begin(command, source, new(0, 1, 0, 1)));
-            nint pass = ColorPass.Begin(command, target, new(0, 0, 1, 1));
+            var encoder = new SpriteBatchEncoder(command);
+            encoder.Begin(target,new(0,0,1,1),4,4);
             try
             {
                 // p.x = x + 320, p.y = 2*y, w = 2 => x' = x/2 + 160 (右半屏 160..320), y' = y (0..180)。
                 var proj = new ProxyProjectionUniforms(new(1, 0, 0, 320), new(0, 2, 0, 0), new(0, 0, 0, 2));
                 var uniforms = new ProxyUniforms(new(0, 10, 0, 0), new(0, 10, 0, 0), default, default);
-                shaders.DrawProjective(command, pass, new ProxyPipelineDescription(4), vertices, source, sampler,
-                    proj, uniforms, 0, 6, vertexOffset: 32);
+                encoder.Proxy(shaders,new(4),vertices,32,0,6,new(source,sampler),uniforms,proj);
             }
-            finally { SDL_EndGPURenderPass(pass); }
+            finally { encoder.End(); }
 
             copy = Check(SDL_BeginGPUCopyPass(command));
             GPUTextureRegion entire = new() { texture = target, w = 4, h = 4, d = 1 };

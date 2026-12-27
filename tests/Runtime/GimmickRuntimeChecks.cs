@@ -149,6 +149,91 @@ internal static class GimmickRuntimeChecks
             ScrollSpeed = 3,
             Native = native
         });
+        // Exercise every declared offline dispatch path. A new capability must have an
+        // implementation, not just a manifest entry accepted by the validator.
+        var previousBehaviors = native.Data!.Behaviors;
+        var previousConsole = native.Data.Console;
+        try
+        {
+            foreach (var type in NativeGimmickCapabilities.Types)
+            {
+                native.Data.Behaviors = [new() { Type = type }];
+                var offline = new NativeOfflineBehaviorState(timeline, chart, 4);
+                offline.Append(1, 1, _ => 0, 0, 0, false, false, [], [], [], [], [], clockText: "12:00");
+            }
+            native.Data.Behaviors = [new() { Type = "future-component" }];
+            var unknown = new NativeOfflineBehaviorState(timeline, chart, 4);
+            Check(unknown.HasComponents, "new behavior defaults to shared stage dispatch");
+            bool rejected = false;
+            try { new NativeOfflineBehaviorState.ComponentBatch().Evaluate(unknown, 1, _ => 0, 0, 0, false); }
+            catch (NotSupportedException e) when (e.Message.Contains("future-component")) { rejected = true; }
+            Check(rejected, "unimplemented behavior may not silently disappear");
+
+            native.Data.Behaviors = [new() { Type = "lyric-sprite" }];
+            var lyrics = new NativeOfflineBehaviorState(timeline, chart, 4);
+            Check(lyrics.HasComponents, "lyrics use the same shared stage path as ordinary behaviors");
+            var lyricEvents = lyrics.Events;
+            Check(lyricEvents.Length > 0, "lyric fixture requires an event slot");
+            lyricEvents[0] = new("lwtext", 0, 0, 0, 2, 1, 0);
+            var lyricBatch = new NativeOfflineBehaviorState.ComponentBatch();
+            var lyricFrame = lyricBatch.Evaluate(lyrics, 1, _ => 1, 0, 0, false);
+            Check(lyricFrame.Sprites is [{ Sprite: "sp_lastwish_text", Frame: 1, Stage: GimmickStages.Gui }],
+                "one GUI lyric in shared batch");
+            var remainingSprites = new List<KenomaGMK.Graphics.Scene.NativeSpriteCommand>();
+            lyrics.Append(1, 1, _ => 1, 0, 0, false, true, remainingSprites, [], [], [], [],
+                batch: NativeOfflineBehaviorState.Batch.SceneBindings);
+            Check(remainingSprites.Count == 0, "scene bindings must not duplicate GUI lyrics");
+
+            native.Data.Behaviors = [new() { Type = "target-track" }, new() { Type = "room-fx" },
+                new() { Type = "instruction-panel" }];
+            foreach (bool stagesOnly in new[] { false, true })
+            {
+                var offline = new NativeOfflineBehaviorState(timeline, chart, 4);
+                var labels = new List<KenomaGMK.Graphics.Scene.NativeTextCommand>();
+                var fills = new List<KenomaGMK.Graphics.Scene.NativeRectCommand>();
+                var images = new List<KenomaGMK.Graphics.Scene.NativeSpriteCommand>();
+                offline.Append(1, 1, _ => 1, 0, 0, false, true, images, fills, [], labels, [],
+                    batch: stagesOnly ? NativeOfflineBehaviorState.Batch.Components : NativeOfflineBehaviorState.Batch.All);
+                Check(labels[0].Text == "YOU" && labels[1].Text == "TARGET" &&
+                    images[0].Sprite == "sp_cg_train" && images[0].DrawOrder > labels[1].DrawOrder,
+                    "target-track ordering across command buffers");
+                Check(offline.Instructions != null && (fills.Count == 0) == stagesOnly,
+                    "stage-only sampling must include input without duplicating room effects");
+                if (!stagesOnly)
+                {
+                    Check(fills[0].DrawOrder > images[0].DrawOrder, "native manifest order");
+                    var scratch = new NativeOfflineBehaviorState.ComponentBatch();
+                    var staged = scratch.Evaluate(offline, 1, _ => 1, 0, 0, false);
+                    Check(staged.Text.Count == labels.Count && staged.Rectangles.Count == 0, "shared component selection");
+                    labels.Clear(); fills.Clear(); images.Clear();
+                    offline.Append(1, 1, _ => 1, 0, 0, false, true, images, fills, [], labels, [],
+                        batch: NativeOfflineBehaviorState.Batch.SceneBindings);
+                    Check(fills.Count == 1 && labels.Count == 0 && images.Count == 0, "components must execute once");
+                }
+            }
+            native.Data.Behaviors = [new() { Type = "crt-console" }, new() { Type = "instruction-panel" }];
+            native.Data.Console = new() { BarColors = [0xabcdef], BarTexts = ["status"] };
+            foreach (bool stagesOnly in new[] { false, true })
+            {
+                var batch = new NativeOfflineBehaviorState(timeline, chart, 4);
+                var labels = new List<KenomaGMK.Graphics.Scene.NativeTextCommand>();
+                var images = new List<KenomaGMK.Graphics.Scene.NativeSpriteCommand>();
+                batch.Append(1, 1, _ => 1, 0, 0, false, true, images, [], [], labels, [],
+                    inputLabels: ["q", "w", "e", "r"], tutorialCover: false,
+                    batch: stagesOnly ? NativeOfflineBehaviorState.Batch.Components : NativeOfflineBehaviorState.Batch.All);
+                Check(labels.Any(c => c.Text == "status" && c.Stage == GimmickStages.BeforePlayfield) &&
+                    images.Any(c => c.Sprite == "sp_stopmotion_opbar" && c.Stage == GimmickStages.BeforePlayfield) &&
+                    images.Any(c => c.Sprite == "sp_holdnote_overlay_stopmotion" && c.Stage == GimmickStages.BeforeNotes),
+                    "console scene and hold overlay must not collapse into one pass");
+                Check(labels.Where(c => c.Stage == GimmickStages.Gui).Select(c => c.Text).SequenceEqual(["Q","W","E","R"])
+                    && images.All(c => c.Stage != GimmickStages.Cover), "tutorial key mapping and cover option");
+            }
+        }
+        finally
+        {
+            native.Data.Behaviors = previousBehaviors;
+            native.Data.Console = previousConsole;
+        }
         Near(timeline.Get("scrollspeed", 1), 4.5, "scrollspeed initial midpoint");
         timeline.SetScrollSpeed(5);
         Near(timeline.Get("scrollspeed", 1), 5.5, "SetScrollSpeed re-evaluates 573613 from new default");
