@@ -125,8 +125,6 @@ public readonly record struct SongResources(string? Chart, string? Gimmick, stri
             result = new VspImages { Path = file };
         }
 
-        if (File.Exists(Path.Combine(root, "GLOBAL.vsv")) || File.Exists(Path.Combine(root, Path.GetFileNameWithoutExtension(basis) + ".vsv")))
-            target.Diagnostics.Add(new("images", 0, "VSV scroll warps are not implemented; image time offsets use unwarped chart time."));
         return result;
 
         (int Width, int Height) ReadSize(string path)
@@ -162,11 +160,16 @@ public readonly record struct SongResources(string? Chart, string? Gimmick, stri
         string difficulty = Difficulty(Chart ?? Gimmick ?? Images!);
         string legacy = Existing(root, difficulty + "_text.txt") ?? System.IO.Path.Combine(root, difficulty + "_text.txt"),
             prefix = difficulty + "_text_";
-        var paths = File.Exists(legacy) ? new[]
+        string[] Named(string key) => Directory.EnumerateFiles(root)
+            .Where(f => Path.GetFileName(f).StartsWith(key, StringComparison.OrdinalIgnoreCase)
+                && Path.GetExtension(f).Equals(".txt", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal).ToArray();
+        string[] paths = File.Exists(legacy) ? [legacy] : Named(prefix);
+        // CGMK falls back as a group, never fills missing IDs from GLOBAL individually.
+        if (paths.Length == 0 && prefix != "GLOBAL_text_")
         {
-            legacy
-        } : Directory.EnumerateFiles(root).Where(f => Path.GetFileName(f).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-            && Path.GetExtension(f).Equals(".txt", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal).ToArray();
+            prefix = "GLOBAL_text_";
+            paths = Named(prefix);
+        }
         var sources = edited != null ? edited.Select(x => (Id: x.Key, Path: "editor-text:" + x.Key, Body: (string?)x.Value)) :
             TextFiles != null ? TextFiles.Select(x => (Id: x.Key, Path: x.Value, Body: (string?)null)) :
             paths.Select(path => (Id: path == legacy ? "" : System.IO.Path.GetFileNameWithoutExtension(path)[prefix.Length..], Path: path, Body: (string?)null));

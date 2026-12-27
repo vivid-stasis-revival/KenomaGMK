@@ -153,7 +153,8 @@ public class CustomStarTimeline
     /// <returns>指定层内仍可见的星体姿态。</returns>
     public IEnumerable<Pose> At(double time, bool mask)
     {
-        if (!Enabled || mask && sample("active_startrans", time) <= 0) yield break;
+        // CGMK gates Step, not Draw: the existing mask remains visible at its frozen pose.
+        if (!Enabled) yield break;
         double travel = Sample(mask ? maskTravel : colorTravel, time), fade = Sample(maskFade, time);
         foreach (var s in Stars)
         {

@@ -20,12 +20,15 @@ internal static class StarSkinChecks
         {
             "starspd_multiplier" or "starspd_low" or "starspd_high" => 1,
             "active_startrans" => t <= .5 || t > 1.5 ? 1 : 0,
+            "startrans_alpha" => 6,
             "starspawner_timer" => 1000,
             _ => 0
         };
         var stars = new CustomStarTimeline(Get, message=>throw new InvalidDataException(message), 2, true);
         var first = stars.At(.5,true).Single();
-        if (stars.At(1,true).Any() || stars.At(1.5+1d/60,true).Single().Y - first.Y != 1
+        if (stars.At(1,true).Single() != first || stars.At(1.5,true).Single() != first
+            || stars.At(1.5+1d/60,true).Single().Y - first.Y != 1
+            || stars.At(1.5+1d/60,true).Single().Alpha >= first.Alpha
             || stars.At(.5,true).Single() != first)
             throw new InvalidDataException("关闭遮罩期间累计了星体行程，或回退结果有变化。");
         Console.WriteLine("PASS Custom stars and skin latch");

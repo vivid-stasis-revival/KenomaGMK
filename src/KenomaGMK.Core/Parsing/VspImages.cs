@@ -28,7 +28,21 @@ public sealed class VspImages
     /// <param name="Height">单帧绘制高度。</param>
     /// <param name="Lane">条目所属的轨道。</param>
     public record Item(string Id, string Layer, double LayerPriority, double Priority, int Order, Asset Asset, int Frames, double Width,
-        double Height, int Lane);
+        double Height, int Lane)
+    {
+        public LayerOptions Options { get; init; }
+        public double DrawPriority => Options.Mask ? Math.Clamp(LayerPriority, 0, 97) - 799 : LayerPriority;
+    }
+
+    public readonly record struct LayerOptions(string? Stage, string? Blend, string? Source, string? Destination)
+    {
+        public bool Mask => Stage is "mask" or "bg";
+        internal static LayerOptions Parse(string[] args)
+        {
+            string? At(int index) => index < args.Length ? args[index].ToLowerInvariant() : null;
+            return new(At(2), At(3), At(4), At(5));
+        }
+    }
     /// <summary>当前图片配置的来源路径。</summary>
     public string Path { get; internal init; } = "";
     /// <summary>供按图层顺序绘制的图片条目。</summary>
@@ -75,7 +89,7 @@ public sealed class VspImages
         int maxDimension = 16384, long maxDecodedBytes = 64L * 1024 * 1024)
     {
         var result = new VspImages { Path = path };
-        var layers = new Dictionary<string, double>(StringComparer.Ordinal);
+        var layers = new Dictionary<string, (double Priority, LayerOptions Options)>(StringComparer.Ordinal);
         string section = "", layer = "";
         int line = 0;
         double Number(string s)
@@ -106,11 +120,11 @@ public sealed class VspImages
                     var args = text.Split(',').Select(x => x.Trim()).ToArray();
                     if (section == "Layer")
                     {
-                        if (args.Length != 2 || args[0].Length == 0)
+                        if (args.Length < 2 || args[0].Length == 0)
                         {
                             throw new InvalidDataException("Layer needs name,priority.");
                         }
-                        if (!layers.TryAdd(args[0], Math.Clamp(Number(args[1]), -15999, 15999)))
+                        if (!layers.TryAdd(args[0], (Math.Clamp(Number(args[1]), -15999, 15999), LayerOptions.Parse(args))))
                         {
                             throw new InvalidDataException("Duplicate layer: " + args[0]);
                         }
@@ -185,7 +199,7 @@ public sealed class VspImages
                         {
                             throw new InvalidDataException("Lane must be 0..6.");
                         }
-                        result.Items.Add(new(id, layer, layerPriority, priority, line, asset, frames, width, height, (int)lane));
+                        result.Items.Add(new(id, layer, layerPriority.Priority, priority, line, asset, frames, width, height, (int)lane) { Options = layerPriority.Options });
                         chart.ImageNames.Add(id);
                     }
                     else
@@ -204,7 +218,7 @@ public sealed class VspImages
             chart.Diagnostics.Add(new(result.Path, line, ex.Message, true));
         }
         var order = layers.Keys.Select((name, i) => (name, i)).ToDictionary(x => x.name, x => x.i);
-        var sorted = result.Items.OrderBy(x => x.LayerPriority).ThenBy(x => order[x.Layer]).ThenBy(x => x.Priority).ThenBy(x => x.Order).ToArray();
+        var sorted = result.Items.OrderBy(x => x.DrawPriority).ThenBy(x => order[x.Layer]).ThenBy(x => x.Priority).ThenBy(x => x.Order).ToArray();
         result.Items.Clear();
         result.Items.AddRange(sorted);
         return result;

@@ -38,7 +38,7 @@ internal static class StoryChecks
 
         // 已禁用的层不能读取轨道；前景范围与严格门限分别对应两端已验证的渲染入口。
         Check(CommonPostOrder.ResolvePosterize(false, true, 1) == CommonPostOrder.PosterizePass.AtRoomDepth, "6222 native room depth");
-        Check(CommonPostOrder.ResolvePosterize(true, true, 1) == CommonPostOrder.PosterizePass.AfterShaderRoom, "CGMK terminal room pass");
+        Check(CommonPostOrder.ResolvePosterize(true, true, 1) == CommonPostOrder.PosterizePass.AtRoomDepth, "CGMK 1.15 room FX precede Draw_74");
         Check(CommonPostOrder.ResolvePosterize(true, false, 1) == CommonPostOrder.PosterizePass.None, "hidden profile blocks fallback");
         Check(CommonPostOrder.ResolvePosterize(true, null, 1) == CommonPostOrder.PosterizePass.AfterShaderFallback, "unprofiled fallback");
         Check(!RoomVisibility.Active("FX_red", false, true, -1, "fx_red", false, true, true, true,

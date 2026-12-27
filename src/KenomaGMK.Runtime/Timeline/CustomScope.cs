@@ -58,7 +58,7 @@ public static class CustomScope
         if (name == "imgalp") return "Original Custom Gimmick registers imgalp_<image ID> only; bare imgalp is unregistered and updateMods skips it.";
         if (NativeOnly.Contains(name)) return "Original Custom Gimmick does not register this native-object parameter; updateMods skips it. Source: obj_base_gimmick / obj_custom_gimmick / native-object Create.";
         if (name == "fx_edge" && !config("ENABLE_NON_BASE_FX", true)) return "ENABLE_NON_BASE_FX is false; the original object does not register this filter control.";
-        if (name is "df_sideline" or "df_sideline2" or "df_sideline_alpha" or "df_whitebg" or "df_grid_alpha" or "df_grid_top" or "df_grid_bottom"
+        if (name is "df_sideline" or "df_sideline2" or "df_sideline_alpha" or "df_whitebg" or "df_grid_alpha" or "df_grid_top" or "df_grid_bottom" or "df_grid_col"
             && !config("ENABLE_DF_GRID_AND_SIDELINE", true)) return "ENABLE_DF_GRID_AND_SIDELINE is false; these drawing controls are not registered.";
         if (Stars.Contains(name) && !config("ENABLE_STARPARTICLE", false)) return "ENABLE_STARPARTICLE is false; original Custom Gimmick does not register star controls.";
         if (name is "playspeed" or "jumpto_beat" or "jumpto_s" && !config("ENABLE_MUSIC_CONTROL", true)) return "ENABLE_MUSIC_CONTROL is false; original music-control callback does nothing.";

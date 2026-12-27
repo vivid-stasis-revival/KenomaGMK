@@ -50,6 +50,14 @@ internal static class NoteFrameChecks
                 f.ScrollTime == (t >= 1 && t < 2 ? (1000 - delay) / 1000 : f.VisualTime), $"freeze {t}/{delay}");
             Check((f.NativeSkinName == "test") == (t >= 1 && t <= 2), "skin seek");
         }
+        var warpedChart = new Chart { ObjectName = "obj_custom_gimmick" };
+        warpedChart.Mods.Add(new(0,0,"linear",50,50,"yoffsetb",-1,0));
+        var warped = new GimmickTimeline(warpedChart, new() { Duration=3, ScrollWarp=VsvScroll.Parse(["addVelo(0,2)"]) });
+        var warpLanes = new MotionInput[8];
+        var warpedState = EvaluateFrame(warped, null, .5, 0, 0, true, warpLanes, new double[8]);
+        var warpInput = BuildMotionInput(warped, warpedState, warpLanes, new Note(1,2,0,1.5,new Dictionary<int,object>()));
+        Check(warpInput.Distance-warpInput.YOffset == 900 && warpInput.EndDistance-warpInput.YOffset == 1900,
+            "VSV must warp head, tail, and shifted clock independently");
         var state = Frame(1) with { DrawUntilMs = 1000 };
         Check(state.CustomSkinIndex == 4 && ResolveCustomSkinIndex(map, 1, false) == 0, "legacy fallback");
         string[] names = ["normal", "test"];
@@ -64,7 +72,15 @@ internal static class NoteFrameChecks
             && ShouldHideTimingBumper(state, 8, 1, true) && !ShouldHideTimingBumper(state, 1, 1, false), "bumper");
         Check(PartialSkinBlendState.NoteSlot(true, 7, 0) == -2 && PartialSkinBlendState.NoteSlot(true, 8, 0) == 3
             && !PartialSkinBlendState.UseLegacyBody(true, true, true, 1), "partial skin");
-        Check(ComputeLatestStart(state, lanes) == Math.BitIncrement(1d), "inclusive scan bound");
+        var baseFrame = state with { Custom = false };
+        Check(ComputeLatestStart(baseFrame, lanes) == Math.BitIncrement(1d), "base inclusive scan bound");
+        var limitInput = lanes[0] with { Distance = 1050, YOffset = 100, EndDistance = 1300 };
+        var output = new MotionOutput(0, 20, 10);
+        Check(ApplyDistanceLimits(state, limitInput, false, ref output) && output.Y == 20 && output.EndY < -10000,
+            "custom relative drawuntil clips only the tail");
+        var stopped = state with { DrawStopMs = 951 };
+        Check(!ApplyDistanceLimits(stopped, limitInput, false, ref output) &&
+            ApplyDistanceLimits(stopped, limitInput, true, ref output), "custom drawstop excludes pressed holds");
         var auto = ComputeCandidateWindow(state, lanes, true, true);
         Check(!auto.UsePreviewSpans && auto.FromSeconds == .8 && auto.ToSeconds == Math.BitIncrement(1.15), "auto window");
         foreach (double scroll in new[] { 3d, 0, -3 })
@@ -75,7 +91,7 @@ internal static class NoteFrameChecks
         }
         var hold = new Note(1, 2, 1, 2, new Dictionary<int, object>());
         foreach (double start in new[] { Math.BitDecrement(1), 1, Math.BitIncrement(1) })
-            Check(FilterCandidate(hold with { Time = start }, start, 2, 2, start <= 1, false, state, out _) ==
+            Check(FilterCandidate(hold with { Time = start }, start, 2, 2, start <= 1, false, baseFrame, out _) ==
                 (start > 1 ? NoteCandidateDecision.StopScan : NoteCandidateDecision.Include), "drawuntil");
         foreach (var phase in new[] { NoteHoldPhase.Incoming, NoteHoldPhase.Held, NoteHoldPhase.Released })
         {

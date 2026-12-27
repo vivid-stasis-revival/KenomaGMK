@@ -55,7 +55,8 @@ public sealed unsafe class SpritePipelineCache : IDisposable
         }
 
         pipeline=DrawPipeline.Create(device,vertex,fragment,layout,description.VertexStride,
-            description.TextureFormat,new(true,description.Source,description.Destination),depthClip);
+            description.TextureFormat,new(true,description.Source,description.Destination)
+            { Equation = description.Equation, MatchAlpha = description.MatchAlpha },depthClip);
         cache.Add(description, pipeline);
         library?.RecordPipelineCreation(library.Options.Mode == ShaderCompilationMode.OnDemand,
             builtIn: builtIn, unexpected: startupComplete?.Invoke() == true);

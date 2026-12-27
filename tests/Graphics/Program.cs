@@ -258,6 +258,18 @@ foreach (double radius in new double[]{2,-4,8,-16})
     glow.Advance();
 }
 
+// 6222 optimized glow packs RGB instead of truncating a draw alpha.
+var optimized = KenomaGMK.Graphics.Scene.BuiltinMaterial.Glow(.5, 256, 5, 0) with
+    { Shader = KenomaGMK.Graphics.Scene.BuiltinMaterial.OptimizedGlow };
+int optimizedCombines = 0;
+Pipeline.ExecuteMaterial<int,int>(optimized, -1, -2, slot => (int)slot, t => t, _ => new(320,180),
+    (_, _, pass, _, _) => {
+        if (pass.Shader != KenomaGMK.Graphics.Scene.BuiltinMaterial.Combine) return;
+        if (pass.Uniforms["intensity"][0] != 128d/255) throw new Exception("6222 half tint is 128/255.");
+        optimizedCombines++;
+    }, (_,_) => {});
+if (optimizedCombines != 5) throw new Exception("Expected five optimized glow combines.");
+
 ImagePoseChecks.Run();
 
 // 90 度字幕在屏幕坐标中按负角旋转；顶点经过缩放后再平移。

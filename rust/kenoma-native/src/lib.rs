@@ -100,8 +100,10 @@ fn x_from_values(beat_at_time: f64, distance: f64, x_offset: f64, beat_motion: f
 
 #[inline]
 fn y_from_values(p: &MotionParams, distance: f64, n: &MotionInput) -> f64 {
+    let exact = distance - n.y_offset;
+    let distance = if p.custom != 0 { exact } else { distance };
     let mut y = p.alignment + 144.0
-        - (((distance - n.y_offset) * 0.1) + p.driven * p.beats_per_second * 22.0) * n.scroll
+        - ((exact * 0.1) + p.driven * p.beats_per_second * 22.0) * n.scroll
         - if p.wave == 0.0 && distance.is_finite() {
             0.0
         } else {

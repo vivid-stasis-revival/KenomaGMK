@@ -59,6 +59,7 @@ public static class ModDefaults
         {
             // 16777215 是 0xFFFFFF 白色；Base/Custom proxy 的 pra 都默认为 0（Custom Create 的初始化循环执行时 proxyCount 尚为 0）。
             "df_sideline_alpha" => 1,
+            "df_grid_col" => 16777215,
             "playspeed" or "starspd_multiplier" or "startrans_alpha" or "starchgcol_alpha" => 1,
             "starchgcol_up_rgb" or "starchgcol_down_rgb" => 16777215,
             "przm" or "przmb" or "przmc" or "przx" or "przy" or "velocity" or "notealp" or "uialpha" or "bgalph" or "holdoverlayalpha" or "noteoverlayalp" => 1,
@@ -72,7 +73,12 @@ public static class ModDefaults
             "plaudite_jacket" => 11,
             "fx_contrast" or "fx_red_intensity" or "fx_hue_saturation" or "fx_colorise_col_alpha" or "sinp" or "tanp" or "rotdir" => 1,
             "ditortedBG_col_rgb" or "fx_colorise_col_rgb" => 16777215,
-            "set_slash_col" or "lr_slash_color" => 16777215,
+            "set_slash_col" or "lr_slash_color" or "lr_slash_col" => 16777215,
+            "cosp" or "lr_slash_close_time" or "slash_anycol_close_time" => 1,
+            "fx_crt_tube" => .2,
+            "fx_crt_scanline" => .75,
+            "fx_crt_chromatic" or "fx_crt_bleeding" => .1,
+            "fx_crt_distortion" => .07,
             "boost_time" => 300,
             "shxs" or "shys" => .2,
             "shxp" or "shyp" => 10,
@@ -80,6 +86,7 @@ public static class ModDefaults
             "prct" => .08,
             "prcl" or "prcr" => .35,
             "drawuntil" => double.MaxValue,
+            "drawstop" => -double.MaxValue,
             _ => 0
         };
     }

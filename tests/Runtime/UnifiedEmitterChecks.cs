@@ -290,8 +290,8 @@ internal static class UnifiedEmitterChecks
         RoomEffectEvaluator.EvaluateBackgroundPasses(emptyFx, 1.0, true, true, false, false, distortBgEnabled: true,
             mod => mod == "BG_blurRadius" ? 4.0 : 0.0, bgPasses);
         if (bgPasses.Count != 1 || bgPasses[0].Shader != BuiltinMaterial.LargeBlur ||
-            bgPasses[0].LinearSamplers.Count != 0 || bgPasses[0].Uniforms["g_NoiseTextureDimensions"][0] != 32)
-            throw new Exception("LargeBlur background pass must use nearest 32x32 noise metadata");
+            !bgPasses[0].LinearSamplers.SequenceEqual(["g_NoiseTexture"]) || bgPasses[0].Uniforms["g_NoiseTextureDimensions"][0] != 32)
+            throw new Exception("LargeBlur background pass must use linear 32x32 noise metadata");
 
         var glowLayer = new GameFxProfile.Layer { Name = "glow", Filter = "_effect_glow", Depth = 500, Visible = true, Enabled = true };
         glowLayer.Parameters["g_GlowRadius"] = System.Text.Json.JsonSerializer.SerializeToElement(141.0);
@@ -302,6 +302,25 @@ internal static class UnifiedEmitterChecks
             RoomEffectEvaluator.EvaluateBackdropPass(glowLayer, 0, false, true, true, false, jacketGlow: true, _ => 0.0) != null ||
             RoomEffectEvaluator.EvaluateBackdropPass(glowLayer, 0, false, true, true, false, jacketGlow: true, _ => 0.5) == null)
             throw new Exception("Backdrop glow toggle or zero-intensity culling mismatch");
+        glowLayer.Parameters["g_GlowRadius"] = System.Text.Json.JsonSerializer.SerializeToElement(256.0);
+        if (RoomEffectEvaluator.BuildLayerPass(glowLayer, 0, true, true, false, false, _ => .5).Shader != BuiltinMaterial.OptimizedGlow)
+            throw new Exception("6222 particle glow did not select optimized kernel");
+        foreach (bool early in new[] { false, true })
+        {
+            var order = new List<int>();
+            double cursor = double.NegativeInfinity;
+            void Jacket() => order.Add(early ? 700 : 490);
+            RoomFilterOrder.DrawBackdrop<int>([500, 600], _ => RoomFilterBand.BackdropAfterJacket, d => d,
+                order.Add, (a,b) => { if (cursor != a || b < a) throw new Exception("VSP depth overlap"); cursor = b; },
+                () => {}, () => {}, early ? null : Jacket, () => order.Add(698), early ? Jacket : null);
+            if (!order.SequenceEqual(early ? new[] { 700,698,600,500 } : new[] { 698,600,500,490 }))
+                throw new Exception("Jacket / blur / contrast / glow order");
+        }
+        if (SurfaceBlend.FromVsp("custom","bm_dest_color","zero") != SurfaceBlend.FromVsp("multiply") ||
+            SurfaceBlend.FromVsp("min").Equation != BlendEquation.Minimum ||
+            SurfaceBlend.FromVsp("subtract").Equation != BlendEquation.DestinationMinusSource ||
+            SurfaceBlend.FromVsp("custom","invalid","one") != SurfaceBlend.FromVsp("normal"))
+            throw new Exception("VSP blend factor/preset mismatch");
 
         var chromaLayer = new GameFxProfile.Layer { Name = "FX_chroma", Filter = "_filter_heathaze", Depth = -1400, Visible = true, Enabled = true };
         chromaLayer.Parameters["g_Distort1Speed"] = System.Text.Json.JsonSerializer.SerializeToElement(0.0);
@@ -317,6 +336,13 @@ internal static class UnifiedEmitterChecks
         var deepEdge = new GameFxProfile.Layer { Name = "FX_edge", Filter = "_filter_edgedetect", Depth = -2500, Visible = true, Enabled = true };
         deepEdge.Parameters["g_Threshold"] = System.Text.Json.JsonSerializer.SerializeToElement(0.2);
 
+        var authoredHeat = new GameFxProfile.Layer { Name = "LBG", Filter = "_filter_heathaze", Parameters = new(chromaLayer.Parameters) };
+        var authored = RoomEffectEvaluator.BuildLayerPass(authoredHeat, 2, true, true, false, false, _ => 3);
+        var dynamicHeat = RoomEffectEvaluator.BuildLayerPass(authoredHeat, 2, true, true, false, false, _ => 3, scalarHeatScale:true);
+        if (authored.Uniforms["g_Distort1Scale"][0] != 3 || authored.Uniforms["g_Distort2Speed"][0] != .126 ||
+            !dynamicHeat.Uniforms["g_DistortTextureTexelSize"].SequenceEqual([0d,0d]) ||
+            dynamicHeat.Uniforms["g_Distort2Speed"][0] != 0 || dynamicHeat.Uniforms["g_Distort1Scale"][0] <= 0)
+            throw new Exception("CGMK scalar seam emulation must leave authored LBG controls intact");
         emptyFx.Layers.Add(chromaLayer);
         emptyFx.Layers.Add(deepEdge);
         var fgPasses = new List<NativeShaderPass>();

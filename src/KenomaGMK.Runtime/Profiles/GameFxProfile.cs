@@ -12,6 +12,11 @@ public sealed class GameFxProfile
     {
         public string Room { get; set; } = "";
         public List<Layer> Layers { get; set; } = [];
+
+        // Catalogs are shared by custom and vanilla hosts. Never move the original layers.
+        Layer[]? customGameplay;
+        internal Layer[] CustomGameplay => LazyInitializer.EnsureInitialized(ref customGameplay,
+            () => ComposeCustomGameplay(Layers, true));
     }
 
     public sealed class Layer
@@ -42,6 +47,72 @@ public sealed class GameFxProfile
             if (v.Any(x => !double.IsFinite(x))) throw new InvalidDataException("Non-finite FX vector: " + name);
             return v;
         }
+    }
+
+    // Custom Song Mod: FXLayerFix/fx_layer_add.gml (before LoadSong) + 6222 fx_create defaults.
+    // The room's posterise object starts at 4; CGMK Step writes mod_fx_posterize (initially 32).
+    // The extra tintLayer is created by CGMK InitNonBaseFX, not the stock room.
+    static readonly Lazy<RoomFile> CustomSongFx = new(() => KenomaJson.Deserialize<RoomFile>("""
+        {"room":"scene_gameplay","layers":[
+          {"name":"FX_red","filter":"_filter_colourise","depth":-2300,"visible":false,
+           "parameters":{"g_Intensity":1,"g_TintCol":[1,0.5,0.2,1]}},
+          {"name":"FX_twirl","filter":"_filter_twirl_distort","depth":-2200,
+           "parameters":{"g_DistortAngle":0,"g_DistortRadius":1,"g_DistortOffset":[0,0]}},
+          {"name":"FX_posterize","filter":"_filter_posterise","depth":-2100,"visible":false,
+           "parameters":{"g_ColourLevels":4},"visibilityMod":"fx_posterize_vis"},
+          {"name":"FX_edge","filter":"_filter_edgedetect","depth":-2000,"visible":false,
+           "parameters":{"g_Threshold":0}},
+          {"name":"FX_hue","filter":"_filter_hue","depth":-1900,
+           "parameters":{"g_HueShift":0,"g_HueSaturation":1}},
+          {"name":"FX_underwater","filter":"_filter_underwater","depth":-1400,
+           "parameters":{"g_Distort1Speed":0.01,"g_Distort2Speed":0.03,"g_Distort1Scale":[20,2],
+             "g_Distort2Scale":[100,10],"g_Distort1Amount":0.01,"g_Distort2Amount":0.01,
+             "g_ChromaSpreadAmount":1,"g_CamOffsetScale":1,"g_GlintCol":[0,0,0,1],
+             "g_TintCol":[1,1,1,1],"g_AddCol":[0,0,0,1],"g_DistortTexture":"_filter_underwater_noise_sprite"}},
+          {"name":"FX_zoom","filter":"_filter_zoom_blur","depth":300,"visible":false,
+           "parameters":{"g_ZoomBlurCenter":[0.5,0.5],"g_ZoomBlurIntensity":0.5,
+             "g_ZoomBlurFocusRadius":0,"g_ZoomBlurTexture":"_filter_zoom_blur_noise"}},
+          {"name":"tintLayer","filter":"_filter_colourise","depth":-2400,
+           "parameters":{"g_Intensity":0,"g_TintCol":[1,1,1,1]}}
+        ]}
+        """)!);
+
+    static Layer[] ComposeCustomGameplay(IEnumerable<Layer> original, bool nonBase)
+    {
+        var csm = CustomSongFx.Value.Layers;
+        var result = new List<Layer>();
+        // KG's older bundled runtime manifest already contains some CSM layers.
+        // Reuse resolved texture paths, but don't duplicate old snapshots or touch KG-only effects.
+        foreach (var source in original)
+        {
+            if (csm.Any(l => l.Name == source.Name)) continue;
+            result.Add(Copy(source));
+        }
+        if (nonBase)
+            foreach (var source in csm)
+            {
+                var copy = Copy(source);
+                copy.TexturePath = original.FirstOrDefault(l => l.Name == source.Name && l.Filter == source.Filter)?.TexturePath;
+                result.Add(copy);
+            }
+
+        // CGMK MoveGlobalFXAboveProxy moves only these named layers as a group.
+        var moved = result.Where(l => l.Name is "FX_film" or "FX_chroma" or "FX_contrast" or "FX_red"
+            or "FX_twirl" or "FX_posterize" or "FX_edge" or "FX_hue" or "FX_underwater" or "FX_glow" or "tintLayer").ToArray();
+        if (moved.Length > 0)
+        {
+            int offset = -3100 - moved.Max(l => l.Depth);
+            foreach (var layer in moved) layer.Depth += offset;
+        }
+        // Stable order: Runner draws stock Contrast before the later-created Underwater at -3100.
+        return result.OrderByDescending(l => l.Depth).ToArray();
+
+        static Layer Copy(Layer l) => new()
+        {
+            Name = l.Name, Filter = l.Filter, Depth = l.Depth, Visible = l.Name == "FX_chroma" || l.Visible,
+            Enabled = l.Enabled, Parameters = new(l.Parameters), TexturePath = l.TexturePath,
+            VisibilityMod = l.VisibilityMod, ParameterMods = new(l.ParameterMods)
+        };
     }
 
     static readonly object BuiltInGate = new();
@@ -117,7 +188,8 @@ public sealed class GameFxProfile
         public string Difficulty { get; init; } = "";
         public NativeGimmickProfile? Native { get; init; }
         public bool EnableDistortBg { get; init; } = true;
-        public bool JacketGlow { get; init; } = true;
+        public bool EnableNonBaseFx { get; init; } = true;
+        public bool JacketGlow { get; init; }
         public ImageSizeReader? ReadImageSize { get; init; }
         public Func<string, string?>? ResolveSampler { get; init; }
         public bool Unlimited { get; init; }
@@ -330,6 +402,13 @@ public sealed class GameFxProfile
             }
         }
 
+        bool customGameplay = chart.ObjectName == "obj_custom_gimmick" && selected == "gameplay" && result.Source == "bundled";
+        if (customGameplay)
+        {
+            var ordered = ComposeCustomGameplay(result.Layers, options.EnableNonBaseFx);
+            result.Layers.Clear();
+            result.Layers.AddRange(ordered);
+        }
         foreach (var group in chart.Mods.Where(e => ModLayers.ContainsKey(e.Name)).GroupBy(e => ModLayers[e.Name]))
         {
             bool active = group.Any(e => e.To != ModDefaults.Default(e.Name, e.Proxy) || e.Duration > 0 && e.From != ModDefaults.Default(e.Name, e.Proxy));
@@ -337,10 +416,9 @@ public sealed class GameFxProfile
                 chart.Diagnostics.Add(new("fx", 0,
                     $"{group.Key}: renderer requires original room FX settings in gimmick-fx.json (or attach a .fx.json). No substitute filter is applied."));
         }
-        if (chart.Mods.Any(e => e.Name == "BG_ditortAmount" && e.To != 0) && !chart.Mods.Any(e => e.Name == "BG_ditortScale"
-            && (e.To > 0 || e.Duration > 0 && e.From > 0 && e.From != 573613)))
-            chart.Diagnostics.Add(new("fx", 0,
-                "Background heat haze requires positive BG_ditortScale; zero scale with nonzero amount is skipped to avoid undefined shader division."));
+        if (result.DynamicDefinitions == null && chart.Mods.Any(e => e.Name == "BG_ditortAmount" && e.To != 0)
+            && !chart.Mods.Any(e => e.Name == "BG_ditortScale" && (e.To != 0 || e.Duration > 0 && e.From != 0 && e.From != 573613)))
+            chart.Diagnostics.Add(new("fx", 0, "An explicit heat-haze profile skips zero BG_ditortScale to avoid division by zero."));
         if (chart.ObjectName == "obj_custom_gimmick" && chart.Mods.Any(e =>
                 (e.Name == "fx_red" && result.Find("FX_red") == null || e.Name is "fx_hue_hue" or "fx_hue_saturation" && result.Find("FX_hue") == null)
                 && e.To != ModDefaults.Default(e.Name, e.Proxy)))
@@ -351,7 +429,7 @@ public sealed class GameFxProfile
             chart.Diagnostics.Add(new("fx", 0,
                 "FX_chroma is hidden in the selected original room. Its values are evaluated but the layer stays hidden; no visibility override is invented."));
 
-        result.Layers.Sort((a, b) => b.Depth.CompareTo(a.Depth));
+        if (!customGameplay) result.Layers.Sort((a, b) => b.Depth.CompareTo(a.Depth));
         return result;
     }
 

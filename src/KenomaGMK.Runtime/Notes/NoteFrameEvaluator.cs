@@ -34,7 +34,11 @@ public readonly record struct NoteFrameState(
     int CustomSkinIndex,
     string? NativeSkinName,
     bool HideTimingBumpers,
-    double DrivenTargetY);
+    double DrivenTargetY)
+{
+    public VsvScroll? Warp { get; init; }
+    public double DrawStopMs { get; init; } = -double.MaxValue;
+}
 
 /// <summary>单次音符通道（pressedHolds 或普通音符）的候选时间轴查询窗口。</summary>
 public readonly record struct NoteCandidateWindow(double FromSeconds, double ToSeconds, bool UsePreviewSpans);
@@ -247,6 +251,14 @@ public static class NoteFrameEvaluator
             }
         }
 
+        // GML: W(note) + visualDelay - W(freezeOrCurrent + laneYOffset).
+        // Keep the unshifted X beat phase and warp only the Y reference point.
+        if (custom && timeline?.ScrollWarp is { } warp)
+        {
+            double now = freezeMs == 0 ? time * 1000 : freezeMs;
+            for (int lane = 0; lane < NoteGeometry.LogicalLaneCount; lane++)
+                laneInputs[lane] = laneInputs[lane] with { YOffset = warp.At(now + laneInputs[lane].YOffset) - now };
+        }
         double drivenTargetY = Particles.JudgmentEffectEmitter.JudgmentLineY(driven, bpm, scrollSpeed, velocity);
 
         return new NoteFrameState(
@@ -274,7 +286,11 @@ public static class NoteFrameEvaluator
             CustomSkinIndex: customSkinIndex,
             NativeSkinName: nativeRule?.Skin,
             HideTimingBumpers: nativeRule?.HideTimingBumpers == true,
-            DrivenTargetY: drivenTargetY);
+            DrivenTargetY: drivenTargetY)
+        {
+            Warp = custom ? timeline?.ScrollWarp : null,
+            DrawStopMs = custom && timeline != null ? timeline.Get("drawstop", time) : -double.MaxValue
+        };
     }
 
     /// <summary>按当前帧状态返回是否应绘制 Driven 判定线及其几何与颜色。</summary>
@@ -303,10 +319,24 @@ public static class NoteFrameEvaluator
         return futureDistance;
     }
 
-    /// <summary>结合 drawuntil（含 BitIncrement 上界）与最远未来可见距离，得到候选扫描截止秒数。</summary>
+    /// <summary>CGMK applies drawstop only to incoming heads, drawuntil to each Y endpoint.</summary>
+    public static bool ApplyDistanceLimits(in NoteFrameState state, in MotionInput input, bool pressed, ref MotionOutput output)
+    {
+        double head = input.Distance - input.YOffset;
+        if (!pressed && head < state.DrawStopMs) return false;
+        double outside = input.Scroll >= 0 ? -2147483647 : 2147483647;
+        if (head > state.DrawUntilMs) output = output with { Y = outside };
+        if (input.EndDistance - input.YOffset > state.DrawUntilMs) output = output with { EndY = outside };
+        return true;
+    }
+
+    /// <summary>Only the base game tests absolute note time against drawuntil.</summary>
     public static double ComputeLatestStart(in NoteFrameState state, ReadOnlySpan<MotionInput> laneInputs)
     {
         double futureDistance = ComputeFutureDistance(in state, laneInputs);
+        if (state.Warp != null)
+            return Math.BitIncrement(state.Warp.LastTimeAtOrBelow(state.ScrollTime * 1000 + futureDistance) / 1000);
+        if (state.Custom) return state.ScrollTime + futureDistance / 1000;
         return Math.Min(Math.BitIncrement(state.DrawUntilMs / 1000), state.ScrollTime + futureDistance / 1000);
     }
 
@@ -339,7 +369,7 @@ public static class NoteFrameEvaluator
     {
         phase = default;
         if (pressedHolds && note.Type != 2) return NoteCandidateDecision.Skip;
-        if (note.Time * 1000 > state.DrawUntilMs) return NoteCandidateDecision.StopScan;
+        if (!state.Custom && note.Time * 1000 > state.DrawUntilMs) return NoteCandidateDecision.StopScan;
         if (windowEnd < state.VisualTime || (windowEnd == state.VisualTime && (note.IsReversedHold || hasAutoPlan && note.Type == 2)))
             return NoteCandidateDecision.Skip;
         if (pressedHolds != (note.Type == 2 && windowStart <= state.VisualTime))
@@ -416,8 +446,8 @@ public static class NoteFrameEvaluator
         }
         return baseInput with
         {
-            Distance = (noteTimeSeconds - state.ScrollTime) * 1000,
-            EndDistance = (noteEndSeconds - state.ScrollTime) * 1000
+            Distance = state.Warp is { } w ? w.At(noteTimeSeconds * 1000) - state.ScrollTime * 1000 : (noteTimeSeconds - state.ScrollTime) * 1000,
+            EndDistance = state.Warp is { } v ? v.At(noteEndSeconds * 1000) - state.ScrollTime * 1000 : (noteEndSeconds - state.ScrollTime) * 1000
         };
     }
 

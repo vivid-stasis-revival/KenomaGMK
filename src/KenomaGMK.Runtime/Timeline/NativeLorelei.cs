@@ -51,13 +51,15 @@ public static class NativeLorelei
     /// <summary>Emit the already-selected birth range in the original two blend passes.
     /// The seekable timeline supplies a bounded slice; live events may have equal timestamps.</summary>
     public static void AppendLines(IReadOnlyList<CustomTimeline.LoreleiSlash> births,int first,int end,double time,
-        List<NativeLineCommand> lines,ref int order)
+        List<NativeLineCommand> lines,ref int order,Func<double,double>? closeTime=null)
     {
         for(int pass=0;pass<2;pass++)
             for(int i=first;i<end;i++)
             {
                 var birth=births[i];
-                double age=time-birth.Time;
+                double life=closeTime?.Invoke(birth.Time) ?? 1;
+                if (!(life>0)) continue;
+                double age=(time-birth.Time)/life;
                 if(age<0 || age>=1 || (birth.Color==0)!=(pass==0)) continue;
                 float width=(float)(12*(1-age)*(1-age));
                 for(int n=0;n<birth.Count;n++)

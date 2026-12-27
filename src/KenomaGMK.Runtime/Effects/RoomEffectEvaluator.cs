@@ -44,6 +44,7 @@ public static class RoomEffectEvaluator
             ["g_DistortTexture"] = "_filter_underwater_noise_sprite"
         });
     static readonly string[] UnderwaterLinearSamplers = ["g_DistortTexture"];
+    static readonly string[] LargeBlurLinearSamplers = ["g_NoiseTexture"];
 
     public static NativeShaderPass ToShaderPass(EvaluatedMaterial material) =>
         new(material.Shader,
@@ -59,10 +60,22 @@ public static class RoomEffectEvaluator
     }
 
     public static NativeShaderPass BuildLayerPass(GameFxProfile.Layer layer, double seconds, bool customObject,
-        bool nonBaseEffects, bool nativeColors, bool useRecolorTint, Func<string, double> readMod)
+        bool nonBaseEffects, bool nativeColors, bool useRecolorTint, Func<string, double> readMod,
+        bool scalarHeatScale = false)
     {
         var material = EvaluateLayer(layer, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod);
         PopulateNoiseSamplerMetadata(material.Uniforms, material.Samplers);
+        if (scalarHeatScale && layer.Name == "LBG" && layer.Filter == "_filter_heathaze")
+        {
+            // CGMK 1.15 writes scalars to both vec2 scales. On the 6222 Mac runner
+            // both uniforms stay zero, and the invalid UV samples the repeat seam.
+            // Reproduce that sample at (0,0) explicitly, without NaN/Inf on other GPUs.
+            material.Uniforms["g_Distort1Scale"] = [1,1];
+            material.Uniforms["g_Distort2Scale"] = [1,1];
+            material.Uniforms["g_DistortTextureTexelSize"] = [0,0];
+            material.Uniforms["g_Distort1Speed"] = [0];
+            material.Uniforms["g_Distort2Speed"] = [0];
+        }
         return new(
             material.Shader,
             new ReadOnlyDictionary<string, double[]>(material.Uniforms),
@@ -71,7 +84,9 @@ public static class RoomEffectEvaluator
             []);
     }
 
-    /// <summary>求值背景热浪（LBG）与大半径模糊（BG_blurRadius）阶段。</summary>
+    public enum BackgroundStage { All, JacketHeatHaze, Blur698 }
+
+    /// <summary>HeatHaze 随 LBG，Blur 固定在深度 698。分段绘制时只求当前阶段。</summary>
     public static void EvaluateBackgroundPasses(
         GameFxProfile fx,
         double seconds,
@@ -81,14 +96,19 @@ public static class RoomEffectEvaluator
         bool useRecolorTint,
         bool distortBgEnabled,
         Func<string, double> readMod,
-        List<NativeShaderPass> output)
+        List<NativeShaderPass> output,
+        BackgroundStage stage = BackgroundStage.All)
     {
         output.Clear();
         if (!distortBgEnabled) return;
         var layer = fx.Find("LBG");
-        if (layer is { Enabled: true, Visible: true } && readMod("BG_ditortAmount") != 0 && readMod("BG_ditortScale") > 0)
-            output.Add(BuildLayerPass(layer, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod));
+        bool scalarHeatScale = customObject && fx.DynamicDefinitions != null;
+        if (stage != BackgroundStage.Blur698 && layer is { Enabled: true, Visible: true }
+            && readMod("BG_ditortAmount") != 0 && (scalarHeatScale || readMod("BG_ditortScale") != 0))
+            output.Add(BuildLayerPass(layer, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod,
+                scalarHeatScale: scalarHeatScale));
 
+        if (stage == BackgroundStage.JacketHeatHaze) return;
         double radius = readMod("BG_blurRadius");
         if (radius != 0)
         {
@@ -98,8 +118,8 @@ public static class RoomEffectEvaluator
                 ["g_Radius"] = [radius]
             };
             PopulateNoiseSamplerMetadata(uniforms, LargeBlurSamplers);
-            output.Add(new(BuiltinMaterial.LargeBlur, new ReadOnlyDictionary<string, double[]>(uniforms),
-                LargeBlurSamplers, [], []));
+            output.Insert(layer is { Depth: < 698 } ? 0 : output.Count,
+                new(BuiltinMaterial.LargeBlur, new ReadOnlyDictionary<string, double[]>(uniforms), LargeBlurSamplers, LargeBlurLinearSamplers, []));
         }
     }
 
@@ -112,15 +132,15 @@ public static class RoomEffectEvaluator
         bool nativeColors,
         bool useRecolorTint,
         bool jacketGlow,
-        Func<string, double> readMod)
+        Func<string, double> readMod, bool keepGlowHistory = false)
     {
-        if (!layer.Enabled || layer.Name == "glow" && !jacketGlow) return null;
+        if (!layer.Enabled || layer.Name == "glow" && !jacketGlow || customObject && !nonBaseEffects && layer.Name == "FX_zoom") return null;
         bool visible = layer.VisibilityMod != null && !customObject
             ? RoomVisibility.Enabled(readMod(layer.VisibilityMod))
             : layer.Visible;
         if (!visible) return null;
         var pass = BuildLayerPass(layer, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod);
-        if (layer.Filter == "_effect_glow"
+        if (layer.Filter == "_effect_glow" && !(keepGlowHistory && pass.Shader == BuiltinMaterial.OptimizedGlow)
             && (!pass.Uniforms.TryGetValue("g_GlowIntensity", out var glow) || glow.Length == 0 || glow[0] <= 0))
             return null;
         return pass;
@@ -140,7 +160,7 @@ public static class RoomEffectEvaluator
         bool useCommonPostProcessing,
         Func<string, double> readMod,
         List<NativeShaderPass> output,
-        out NativeShaderPass? terminalQuantize)
+        out NativeShaderPass? terminalQuantize, bool keepGlowHistory = false)
     {
         output.Clear();
         terminalQuantize = null;
@@ -153,7 +173,7 @@ public static class RoomEffectEvaluator
         var placement = CommonPostOrder.ResolvePosterize(
             customObject,
             roomPosterActive,
-            roomPoster == null ? readMod("fx_posterize_vis") : 0);
+            roomPoster == null && (!customObject || nonBaseEffects) ? readMod("fx_posterize_vis") : 0);
 
         terminalQuantize = placement switch
         {
@@ -163,7 +183,7 @@ public static class RoomEffectEvaluator
         };
 
         double underwater = readMod("fx_underwater");
-        if (fx.Find("FX_underwater") == null && Math.Abs(underwater) > .02)
+        if ((!customObject || nonBaseEffects) && fx.Find("FX_underwater") == null && Math.Abs(underwater) > .02)
         {
             var uniforms = new MaterialUniforms
             {
@@ -189,7 +209,9 @@ public static class RoomEffectEvaluator
                 UnderwaterSamplers, UnderwaterLinearSamplers, []));
         }
 
-        bool tintDrawn = false;
+        // The CSM + CGMK profile carries a real, shifted tint layer; retain KG's
+        // historical insertion point only for profiles without that layer.
+        bool tintDrawn = fx.Find("tintLayer") != null;
         void EmitColoriseTint()
         {
             tintDrawn = true;
@@ -216,7 +238,7 @@ public static class RoomEffectEvaluator
                 : RoomVisibility.IsForegroundActive(layer, customObject, nonBaseEffects, nativeColors, readMod);
             if (!active) continue;
             var pass = BuildLayerPass(layer, seconds, customObject, nonBaseEffects, nativeColors, useRecolorTint, readMod);
-            if (layer.Filter == "_effect_glow"
+            if (layer.Filter == "_effect_glow" && !(keepGlowHistory && pass.Shader == BuiltinMaterial.OptimizedGlow)
                 && (!pass.Uniforms.TryGetValue("g_GlowIntensity", out var glow) || glow.Length == 0 || glow[0] <= 0))
                 continue;
             output.Add(pass);
@@ -281,19 +303,21 @@ public static class RoomEffectEvaluator
         terminal = null;
         string roomName = GameFxProfile.ResolveRoomProfileName(roomPresetOrName);
         bool resolved = GameFxProfile.TryFindBuiltInRoom(roomName, out var profile);
-        var declared = profile?.Layers.FirstOrDefault(l => l.Name == CommonPostOrder.PosterizeLayer);
-        if (definition?.UseCommonPostProcessing != false && declared == null &&
+        IReadOnlyList<GameFxProfile.Layer>? layers = customObject && roomName == "scene_gameplay" && profile != null
+            ? profile.CustomGameplay : profile?.Layers;
+        var declared = layers?.FirstOrDefault(l => l.Name == CommonPostOrder.PosterizeLayer);
+        if (definition?.UseCommonPostProcessing != false && (!customObject || nonBaseEffects) && declared == null &&
             CommonPostOrder.ResolvePosterize(customObject, null, readMod("fx_posterize_vis")) == CommonPostOrder.PosterizePass.AfterShaderFallback)
         {
             terminal = BuiltinMaterial.Quantize(readMod("fx_posterize"));
         }
         // An explicit empty room profile is a resolved choice, not a missing catalog that should run stock filters.
         if (roomPresetOrName == "none") return true;
-        if (!resolved || profile == null) return false;
+        if (!resolved || layers == null) return false;
 
         double seconds = timeMs / 1000.0;
         bool nativeColors = definition?.UseNativeColorControls ?? definition?.CompleteObject == true;
-        foreach (var layer in profile.Layers.OrderByDescending(l => l.Depth))
+        foreach (var layer in layers.OrderByDescending(l => l.Depth))
         {
             if (!includeSequenceEffects && definition?.Sequence is { } sequence
                 && sequence.BackgroundLayers.Any(p => p.Value == layer.Name && sequence.Sprites.ContainsKey(p.Key)))

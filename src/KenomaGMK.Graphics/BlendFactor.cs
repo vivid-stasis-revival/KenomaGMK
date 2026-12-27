@@ -7,6 +7,7 @@ public enum BlendFactor : uint
     Zero = 1,
     /// <summary>保留该分量的完整贡献。</summary>
     One = 2,
+    SourceColor = 3,
     /// <summary>以一减源颜色作为系数，原版 Starcrashers 遮罩烟花使用此模式。</summary>
     InverseSourceColor = 4,
     /// <summary>以目标颜色作为系数。</summary>
@@ -16,5 +17,8 @@ public enum BlendFactor : uint
     /// <summary>以源 alpha 作为系数。</summary>
     SourceAlpha = 7,
     /// <summary>以一减源 alpha 作为系数。</summary>
-    InverseSourceAlpha = 8
+    InverseSourceAlpha = 8,
+    DestinationAlpha = 9,
+    InverseDestinationAlpha = 10,
+    SourceAlphaSaturate = 13
 }

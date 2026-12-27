@@ -12,8 +12,35 @@ public static class BuiltinMaterial
     public const string CopyTintFragmentSource = "#version 450\nin vec2 v_vTexcoord;uniform sampler2D gm_BaseTexture;uniform vec4 tint;out vec4 fragColor;void main(){vec4 c=texture(gm_BaseTexture,v_vTexcoord);fragColor=vec4(c.rgb*tint.rgb*tint.a,c.a*tint.a);}";
     public const string Posterize = "kenoma_posterize", Combine = "kenoma_glow_combine";
     public const string PosterizeFragmentSource = "#version 330 core\nin vec2 v_vTexcoord;uniform sampler2D gm_BaseTexture;uniform float levels;out vec4 fragColor;void main(){vec4 c=texture(gm_BaseTexture,v_vTexcoord);float n=max(2.,levels);fragColor=vec4(floor(c.rgb*n)/n,c.a);}";
-    public const string CombineFragmentSource = "#version 330 core\nin vec2 v_vTexcoord;uniform sampler2D gm_BaseTexture,blurred;uniform float intensity;out vec4 fragColor;void main(){vec3 dst=texture(gm_BaseTexture,v_vTexcoord).rgb;vec4 src=texture(blurred,v_vTexcoord);src.rgb*=intensity;fragColor=vec4(src.rgb*src.a+dst*(1.-src.rgb),1);}";
+    // GameMaker bm_max multiplies RGB by source alpha. Alpha uses the same
+    // factors: As*As + Ad*(1-As), not an unconditional opaque result.
+    public const string CombineFragmentSource = "#version 330 core\nin vec2 v_vTexcoord;uniform sampler2D gm_BaseTexture,blurred;uniform float intensity;out vec4 fragColor;void main(){vec4 dst=texture(gm_BaseTexture,v_vTexcoord);vec4 src=texture(blurred,v_vTexcoord);src.rgb*=intensity;fragColor=src*src.a+dst*(1.-src);}";
     public const string DiskBlur = "_effect_glow_shader";
+    public const string OptimizedGlow = "shader_optimized_glow";
+    // 6222 uses this disk kernel for both gameplay glow objects, not the generic gamma-weighted effect.
+    public const string OptimizedGlowFragmentSource = """
+        #version 330 core
+        in vec2 v_vTexcoord;
+        in vec4 v_vColour;
+        uniform sampler2D gm_BaseTexture;
+        uniform vec2 gm_pSurfaceTexelSize;
+        uniform float g_GlowRadius;
+        out vec4 fragColor;
+        void main() {
+            vec2 offset = vec2(0.1666667 * g_GlowRadius, 0.0);
+            mat2 turn = mat2(-0.7373688, -0.6754904, 0.6754904, -0.7373688);
+            float r = 1.0, sum = 0.0;
+            vec4 color = vec4(0.0);
+            for (int i = 0; i < 36; ++i) {
+                r += 0.48184812891336154 / r;
+                offset = offset * turn;
+                float w = 1.0 / r;
+                color += w * texture(gm_BaseTexture, v_vTexcoord + offset * (r - 1.0) * gm_pSurfaceTexelSize);
+                sum += w;
+            }
+            fragColor = v_vColour * (color / sum);
+        }
+        """;
     public const string LargeBlur = "_filter_large_blur_shader";
 
     public static readonly (string Material, string FileName)[] ShaderFiles =
@@ -38,6 +65,9 @@ public static class BuiltinMaterial
     {
         switch (materialName)
         {
+            case OptimizedGlow:
+                source = OptimizedGlowFragmentSource;
+                return true;
             case Combine:
                 source = CombineFragmentSource;
                 return true;

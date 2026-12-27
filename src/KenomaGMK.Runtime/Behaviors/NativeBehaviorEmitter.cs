@@ -524,7 +524,8 @@ public static class NativeBehaviorEmitter
         {
             int before = sprites.Count;
             AddBox(sprites, specs, ref order, behavior?.Text("grid", "sp_df_grid") ?? "sp_df_grid", 0, 0, 320, 180,
-                mod("df_grid_alpha"), stage: GimmickStages.BeforeRails);
+                mod("df_grid_alpha"), colorBgr: behavior == null ? CustomTimeline.SwapColor(mod("df_grid_col")) : 0xFFFFFFu,
+                stage: GimmickStages.BeforeRails);
             if (sprites.Count > before)
                 sprites[^1] = sprites[^1] with { Clip = new(0, top, 320, bottom - top) };
         }

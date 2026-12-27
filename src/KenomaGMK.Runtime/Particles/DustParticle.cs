@@ -7,19 +7,22 @@ namespace KenomaGMK.Runtime.Particles;
 
 /// <summary>烘焙好的演出/环境/爆发粒子（320×180 逻辑空间，速度为每 60 Hz tick 位移）。</summary>
 public sealed record DustParticle(double Time, float X, float Y, float Vx, float Vy, int Frame, float Hue, float Saturation,
-    double Death, bool Burst = false, double Life = 2, bool FollowPower = false);
+    double Death, bool Burst = false, double Life = 2, bool FollowPower = false)
+{
+    public bool SecondChild { get; init; }
+}
 
 /// <summary>One diamond dust child at a song-clock tick; independent of playhead history and gameplay RNG.</summary>
 public static class AmbientDust
 {
-    public static DustParticle Birth(int tick, int child, double saturation)
+    public static DustParticle Birth(int tick, int child, double saturation, bool custom = false)
     {
         uint group = unchecked((uint)tick * 19 + 271);
         uint seed = unchecked(group + 2 + (uint)child * 5);
         double time = tick / 60d;
         return new(time, MathF.Floor(ParticleMotion.Hash(group) * 321), MathF.Floor(ParticleMotion.Hash(group + 1) * 181),
             (ParticleMotion.Hash(seed) * 2 - 1) * 1.5f, (ParticleMotion.Hash(seed + 1) * 2 - 1) * 1.5f,
-            AmbientParticleBuilder.DiamondFrame(ParticleMotion.Hash(seed + 2)),
+            custom ? (int)(ParticleMotion.Hash(seed + 2) * 4) % 4 : AmbientParticleBuilder.DiamondFrame(ParticleMotion.Hash(seed + 2)),
             MathF.Floor(ParticleMotion.Hash(seed + 3) * 256) / 255f, (float)Math.Clamp(saturation, 0, 1), time + 2);
     }
     public static DustParticle SideBirth(double time,int sourceOrder,int group,int child,bool left,float speed,double saturation)
@@ -92,7 +95,7 @@ internal static class AmbientParticleBuilder
             double saturation = get("rainbow", t);
             for (int i = 0; i < 2; i++)
             {
-                var birth = AmbientDust.Birth(frame, i, saturation);
+                var birth = AmbientDust.Birth(frame, i, saturation, chart.ObjectName == "obj_custom_gimmick") with { SecondChild = i != 0 };
                 double death = t + 2;
                 for (int at = frame + 1; at <= Math.Min(frame + 120, frames); at++)
                 {
@@ -124,7 +127,7 @@ internal static class AmbientParticleBuilder
                     double death = time + 2;
                     if (vy > 0) death = Math.Min(death, time + (Math.Floor(240 / vy) + 1) / 60);
                     else if (vy < 0) death = Math.Min(death, time + (Math.Floor(40 / -vy) + 1) / 60);
-                    particles.Add(new(time, x, -10, 0, vy, (int)Math.Min(3, ParticleMotion.Hash(seed + 2 + i * 3) * 4), 0, 0, death, true));
+                    particles.Add(new DustParticle(time, x, -10, 0, vy, (int)Math.Min(3, ParticleMotion.Hash(seed + 2 + i * 3) * 4), 0, 0, death, true) { SecondChild = i != 0 });
                 }
             }
         });
@@ -145,7 +148,7 @@ internal static class AmbientParticleBuilder
             for (int group = 0; group < groups; group++)
                 for (int i = 0; i < 2; i++)
                 {
-                    var particle=AmbientDust.SideBirth(time,e.Order,group,i,e.Name=="pburstleft",speed,saturation);
+                    var particle=AmbientDust.SideBirth(time,e.Order,group,i,e.Name=="pburstleft",speed,saturation) with { SecondChild = i != 0 };
                     double death=particle.Death;
                     for (int frame=1;frame<=240;frame++)
                     {

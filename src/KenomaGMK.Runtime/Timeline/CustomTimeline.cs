@@ -16,7 +16,10 @@ public sealed class CustomTimeline
         public double Value(double time) => Data.At(time);
     }
     /// <summary>已触发的离散指令。Index 保留所有回调与斩击区间的全局顺序。</summary>
-    public readonly record struct Callback(double Time, string Name, double Value, int Index, int SourceOrder = -1);
+    public readonly record struct Callback(double Time, string Name, double Value, int Index, int SourceOrder = -1)
+    {
+        public int Repeat { get; init; } = 1;
+    }
     /// <summary>以 60 Hz 重复绘制的斩击区间。</summary>
     public readonly record struct SlashSpan(double Start, double End, int TickCount, int Index);
     /// <summary>Lorelei 批次在指定秒数采样调用时的颜色和次数。</summary>

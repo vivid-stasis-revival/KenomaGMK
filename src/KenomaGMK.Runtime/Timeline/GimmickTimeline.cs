@@ -29,6 +29,7 @@ public sealed partial class GimmickTimeline
     public sealed class Options
     {
         public double Duration { get; init; }
+        public VsvScroll? ScrollWarp { get; init; }
         public double BaseBpm { get; init; } = 120;
         public double OffsetMs { get; init; }
         public double ScrollSpeed { get; init; } = 3;
@@ -67,7 +68,21 @@ public sealed partial class GimmickTimeline
     public double Scroll { get; private set; }
     public double End { get; private set; }
     public bool IsCustomGimmick => chart.ObjectName == "obj_custom_gimmick";
+    public VsvScroll? ScrollWarp { get; }
     public bool DegreeProxyTilt { get; }
+    public bool PixelizedCustomShader { get; }
+    public double SlashLookback { get; }
+    public double SideSlashLookback { get; }
+
+    // Include overshoot of Back / Elastic easing; sample the exact value at each birth.
+    double CloseTimeWindow(string name)
+    {
+        if (!IsCustomGimmick || !Tracks.TryGetValue((name, -1), out var track)) return 1;
+        double limit = 1;
+        foreach (var s in track)
+            limit = Math.Max(limit, Math.Max(s.From,s.To) + Math.Abs(s.From-s.To));
+        return limit;
+    }
     public bool CustomSkinChangeEnabled { get; }
     public bool HasMpfProxyWrites => mpfScripts?.HasProxyWrites == true;
     public ITimelineNativeRuntime? NativeTracks { get; private set; }
@@ -76,8 +91,10 @@ public sealed partial class GimmickTimeline
     {
         if (options.Native != null) c = options.Native.PlaybackChart(c);
         chart = c;
+        ScrollWarp = IsCustomGimmick ? options.ScrollWarp : null;
         Func<string, bool, bool> config = options.Config ?? (static (_, fallback) => fallback);
         DegreeProxyTilt = IsCustomGimmick && config("NEW_PRTRX_CALCULATION", false);
+        PixelizedCustomShader = IsCustomGimmick && config("PIXELIZED_CUSTOM_SHADER", false);
         CustomSkinChangeEnabled = IsCustomGimmick && config("ENABLE_SKIN_CHANGE", false);
         Scroll = options.ScrollSpeed;
         Native = options.Native;
@@ -93,6 +110,8 @@ public sealed partial class GimmickTimeline
         TimelineCompiler.Compile(c.Mods, Bpm, c.Proxies, Scroll, IsCustomGimmick, Native, Native?.Data, config,
             c.Diagnostics.Add, Tracks, Callbacks, SlashSpans, LoreleiSlashes, Fireworks, Resolutions, SourceNoOps, ref end);
         End = end;
+        SlashLookback = CloseTimeWindow("slash_anycol_close_time");
+        SideSlashLookback = CloseTimeWindow("lr_slash_close_time");
 
         var ignoredEvents = SourceNoOps.Select(n => (n.Line, n.Name)).ToHashSet();
         var scopedNames = SourceNoOps.Where(n => n.Name != "fx_colorise").Select(n => n.Name).Distinct().ToArray();
@@ -402,9 +421,23 @@ public sealed partial class GimmickTimeline
     public double NoteX(double time, int lane, double distance)
     {
         string laneKey = (uint)lane < (uint)LaneXOffsetNames.Length ? LaneXOffsetNames[lane] : "xoffsetind" + lane;
-        return NoteMovement.XFromValues(Bpm.Beat(time), distance, Get("xoffset", time) + Get(laneKey, time), Get("beat", time));
+        double extra = IsCustomGimmick ? Get("xoffsetb",time) + Get("xoffsetindb"+lane,time) : 0;
+        return NoteMovement.XFromValues(Bpm.Beat(time), distance, Get("xoffset", time) + Get(laneKey, time) + extra, Get("beat", time));
     }
-    public double NoteY(double time, int lane, double distance) => NoteMovement.Y((n, s) => Get(n, s), Bpm, time, lane, distance);
+    public double NoteY(double time, int lane, double distance)
+    {
+        if (!IsCustomGimmick) return NoteMovement.Y((n,s) => Get(n,s),Bpm,time,lane,distance);
+        double M(string name) => Get(name,time);
+        double offset = M("yoffset")+M("yoffsetb")+M("yoffsetind"+lane)+M("yoffsetindb"+lane);
+        double now = M("freeze");
+        if (now == 0) now=time*1000;
+        double exact = ScrollWarp == null ? distance-offset : distance+now-ScrollWarp.At(now+offset);
+        double scroll = NoteMovement.ScrollMultiplier(M("scrollspeed"),M("scrollind"+lane),M("velocity"));
+        if (exact > M("drawuntil")) return scroll >= 0 ? -2147483647 : 2147483647;
+        return NoteMovement.YFromScroll(exact,0,M("driven"),Bpm.BpmAtBeat(Bpm.Beat(time))/60,scroll,M("wave"))
+            + NoteMovement.CustomBoost(exact,M("boost_time")+M("boost_timeind"+lane),
+                M("boost_distance")==0 ? 0 : M("boost_distance")+M("boost_distanceind"+lane));
+    }
 
     public static double Evaluate(IReadOnlyList<CustomTimeline.Segment> list, double t, double initial) =>
         ModSegment.Sample(list, t, initial, static s => s.Time, static s => s.Data);

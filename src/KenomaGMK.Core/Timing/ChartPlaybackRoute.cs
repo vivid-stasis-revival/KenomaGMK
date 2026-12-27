@@ -19,9 +19,11 @@ public sealed class ChartPlaybackRoute
     /// <summary>展开路线后的总播放秒数。</summary>
     public double Duration => legs.Count == 0 ? 0 : legs[^1].PlaybackStart + legs[^1].Duration;
     readonly double end;
+    readonly double roomOrigin;
     private ChartPlaybackRoute(double start, double end)
     {
         this.end = end;
+        roomOrigin = start;
         if (end > start) legs.Add(new(start, end, 0, 1));
     }
     /// <summary>建立从起点到终点的单倍率路线；终点不晚于起点时不产生播放段。</summary>
@@ -37,6 +39,7 @@ public sealed class ChartPlaybackRoute
     public ChartPlaybackRoute(ChartPlaybackMap map, double start, double end)
     {
         this.end = end;
+        roomOrigin = map.PlaybackAt(start);
         double cursor = start, rate = start <= 0 ? 1 : map.RateAt(start), wall = 0;
         var controls = map.Controls.Where(c => start <= 0 || c.Time > start || c.Time == start && c.Target.HasValue).ToArray();
         int index = 0;
@@ -82,6 +85,9 @@ public sealed class ChartPlaybackRoute
         var leg = legs[IndexAt(playback)];
         return leg.Start + Math.Max(0, playback - leg.PlaybackStart) * leg.Rate;
     }
+    /// <summary>Room time includes repeated music, unlike the position in the song.</summary>
+    public double RoomSeconds(double elapsed) => roomOrigin + Math.Clamp(elapsed,0,Duration);
+
     /// <summary>取得指定播放秒数所落入段的倍率。</summary>
     /// <param name="playback">播放秒数。</param>
     /// <returns>当前段的速度倍率，空路线时为 1。</returns>

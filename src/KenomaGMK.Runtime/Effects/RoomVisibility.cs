@@ -15,10 +15,14 @@ public static class RoomVisibility
         Func<string, double> mod, double tolerance = 1e-9)
     {
         if (!enabled) return false;
+        if (customObject && !nonBaseFx && name is "FX_edge" or "FX_red" or "FX_hue" or "FX_underwater"
+            or "FX_posterize" or "FX_twirl" or "FX_zoom") return false;
         if (visibilityMod != null && !customObject) return Enabled(mod(visibilityMod), tolerance: tolerance);
         return name switch
         {
             "FX_film" => Enabled(mod("fx_film"), tolerance: tolerance),
+            "tintLayer" when customObject => visible && nonBaseFx && mod("fx_colorise_intensity") != 0,
+            "FX_twirl" when customObject => visible && mod("fx_twirl") != 0,
             "FX_edge" => customObject && nonBaseFx ? Enabled(mod("fx_edge"), tolerance: tolerance) : visible,
             "FX_chroma" or "FX_contrast" or "FX_glow" => visible,
             "FX_red" => customObject ? nonBaseFx && Enabled(mod("fx_red"), tolerance: tolerance)
@@ -46,7 +50,7 @@ public static class CommonPostOrder
     // null means absent. A present but hidden/disabled layer never activates the fallback.
     public static PosterizePass ResolvePosterize(bool customObject, bool? roomActive, double fallbackVisibility) => roomActive switch
     {
-        true => customObject ? PosterizePass.AfterShaderRoom : PosterizePass.AtRoomDepth,
+        true => PosterizePass.AtRoomDepth,
         false => PosterizePass.None,
         null => fallbackVisibility != 0 ? PosterizePass.AfterShaderFallback : PosterizePass.None
     };

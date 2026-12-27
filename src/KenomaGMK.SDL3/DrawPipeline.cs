@@ -31,16 +31,26 @@ public static unsafe class DrawPipeline
             attrs[1] = new() { location = 1, format = 10, offset = 8 };
             attrs[2] = new() { location = 2, format = 12, offset = 16 }; // FLOAT4
         }
+        static BlendFactor AlphaFactor(BlendFactor factor) => factor switch
+        {
+            BlendFactor.SourceColor => BlendFactor.SourceAlpha,
+            BlendFactor.InverseSourceColor => BlendFactor.InverseSourceAlpha,
+            BlendFactor.DestinationColor => BlendFactor.DestinationAlpha,
+            BlendFactor.InverseDestinationColor => BlendFactor.InverseDestinationAlpha,
+            BlendFactor.SourceAlphaSaturate => BlendFactor.One,
+            _ => factor
+        };
         GPUColorTargetDescription color = new()
         {
             format = format,
             blend_state = new()
             {
-                enable_blend = blend.Enabled ? (byte)1 : (byte)0, color_blend_op = 1, alpha_blend_op = 1,
+                enable_blend = blend.Enabled ? (byte)1 : (byte)0,
+                color_blend_op = (uint)blend.Equation, alpha_blend_op = blend.MatchAlpha ? (uint)blend.Equation : 1,
                 src_color_blendfactor = (uint)blend.Source,
                 dst_color_blendfactor = (uint)blend.Destination,
-                src_alpha_blendfactor = (uint)BlendFactor.One,
-                dst_alpha_blendfactor = (uint)BlendFactor.InverseSourceAlpha
+                src_alpha_blendfactor = (uint)(blend.MatchAlpha ? AlphaFactor(blend.Source) : BlendFactor.One),
+                dst_alpha_blendfactor = (uint)(blend.MatchAlpha ? AlphaFactor(blend.Destination) : BlendFactor.InverseSourceAlpha)
             }
         };
         GPUGraphicsPipelineCreateInfo info = new()

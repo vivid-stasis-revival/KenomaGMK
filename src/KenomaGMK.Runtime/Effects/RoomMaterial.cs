@@ -70,6 +70,13 @@ public sealed record RoomMaterial(string Shader,MaterialUniforms Uniforms,Dictio
                 foreach(string key in new[]{"g_OldFilmFlickerSpeed","g_OldFilmBarSpeed"})Set(key,Get(key)*seconds);
                 break;
             case "_filter_colourise":
+                if (layer.Name == "tintLayer" && state.Custom && state.NonBaseEffects)
+                {
+                    // 6222 fx_get_parameter for RGB 0x123456 returns [18,52,86,alpha].
+                    uint rgb = (uint)Math.Clamp(track("fx_colorise_col_rgb", 0xffffff), 0, 0xffffff);
+                    uniforms["g_TintCol"] = [rgb >> 16, (rgb >> 8) & 255, rgb & 255, track("fx_colorise_col_alpha", 1)];
+                    Set("g_Intensity", track("fx_colorise_intensity", 0));
+                }
                 if(layer.Name=="FX_contrast")Set("g_Intensity",1-track("fx_contrast",1));
                 if(layer.Name=="FX_red")
                 {
@@ -87,6 +94,11 @@ public sealed record RoomMaterial(string Shader,MaterialUniforms Uniforms,Dictio
                 if(layer.Name=="FX_glow")Set("g_GlowIntensity",track("fx_glow",0));
                 if(layer.Name=="glow")Set("g_GlowIntensity",track("fx_particleglow",.5));break;
         }
-        return new(layer.Filter+"_shader",uniforms,samplers);
+        bool optimized = layer.Filter == "_effect_glow" && layer.Name is "glow" or "FX_glow"
+            && uniforms.TryGetValue("g_GlowQuality", out var quality) && quality is [5]
+            && uniforms.TryGetValue("g_GlowGamma", out var gamma) && gamma is [0]
+            && uniforms.TryGetValue("g_GlowRadius", out var radius) && radius is [var r]
+            && r == (layer.Name == "glow" ? 256 : 141);
+        return new(optimized ? KenomaGMK.Graphics.Scene.BuiltinMaterial.OptimizedGlow : layer.Filter+"_shader",uniforms,samplers);
     }
 }

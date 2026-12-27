@@ -7,6 +7,10 @@ public static class ChartModNames
 
     static ChartModNames()
     {
+        Supported.UnionWith("fx_inv cosp slash_anycol_close_time lr_slash_close_time lr_slash_col fx_crt fx_crt_tube fx_crt_scanline fx_crt_noise fx_crt_chromatic fx_crt_distortion fx_crt_bleeding fx_crt_sharpness fx_crt_dirt".Split(' '));
+        Supported.Add("drawstop");
+        Supported.Add("slash_anycol_new");
+        Supported.Add("df_grid_col");
         Supported.Add("lr_slash");
         Supported.Add("lr_slash_color");
         foreach (string name in "lr_sides_blue lr_sides_red lr_sides_rev_blue lr_sides_rev_red df_countdown sc_firework sc_firework_color chorus_greenleft_overlay set_resolution".Split(' ')) Supported.Add(name);

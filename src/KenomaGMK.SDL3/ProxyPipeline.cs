@@ -6,13 +6,17 @@ using KenomaGMK.Graphics;
 
 namespace KenomaGMK.SDL3;
 
-/// <summary>Proxy 三角形管线的不可变描述。颜色因子可变，alpha 始终使用 One / InverseSourceAlpha。</summary>
+/// <summary>管线缓存键包含混合方程及独立 alpha 策略。</summary>
 /// <param name="TextureFormat">宿主颜色附件的 SDL_GPUTextureFormat 数值。</param>
 /// <param name="VertexStride">顶点步长，字节。前 32 字节依次为位置 float2、UV float2 和颜色 float4。</param>
 /// <param name="Source">源 RGB 混合因子。</param>
 /// <param name="Destination">目标 RGB 混合因子。</param>
 public readonly record struct ProxyPipelineDescription(uint TextureFormat, uint VertexStride = 32,
-    BlendFactor Source = BlendFactor.SourceAlpha, BlendFactor Destination = BlendFactor.InverseSourceAlpha);
+    BlendFactor Source = BlendFactor.SourceAlpha, BlendFactor Destination = BlendFactor.InverseSourceAlpha)
+{
+    public BlendEquation Equation { get; init; } = BlendEquation.Add;
+    public bool MatchAlpha { get; init; }
+}
 
 /// <summary>Proxy 片段程序使用的四个连续 vec4。</summary>
 /// <param name="WaveX">频率、周期、横向振幅（像素）和谱面时间参数。</param>

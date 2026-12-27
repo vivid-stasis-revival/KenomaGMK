@@ -207,6 +207,19 @@ internal static class TimelineCompiler
             }
 
             if (customObject && e.Name == "df_sideline2") { Emit(.75, e.Order); continue; }
+            if (customObject && e.Name == "df_grid_col")
+            {
+                Constant(e.Name, e.To, i, e, start);
+                currentEnd = Math.Max(currentEnd, start);
+                continue;
+            }
+            if (customObject && e.Name == "slash_anycol_new")
+            {
+                int count = e.From == 573613 ? 1 : (int)Math.Clamp(Math.Round(e.From), 0, 4096);
+                callbacks.Add(new(start, e.Name, e.To, sequence++, e.Order) { Repeat = count });
+                currentEnd = Math.Max(currentEnd, start + Math.Max(0, Raw("slash_anycol_close_time", start, -1)));
+                continue;
+            }
 
             if (nativeData?.SideCallbacks.ContainsKey(e.Name) == true)
             {
@@ -226,7 +239,7 @@ internal static class TimelineCompiler
             if (e.Name is "fx_underwater" or "fx_chroma_distort" && (e.From != 573613 && e.From < .01 || e.To != 573613 && e.To < .01))
                 diagnostic(new("fx", e.SourceLine, $"{e.Name}: values below 0.01 black out the original game; preview and saved/exported VSM clamp them to 0.01."));
 
-            if (e.Name is "lr_slash" or "lr_slash_color")
+            if (e.Name is "lr_slash" or "lr_slash_color" or "lr_slash_col")
             {
                 if (NativeLorelei.TryAdd(nativeData, e, start, span, ref loreleiColor, slashes, ref currentEnd)) continue;
                 if (!customObject)
@@ -234,16 +247,22 @@ internal static class TimelineCompiler
                     noOps.Add(new(e.Name, e.SourceLine, e.Beat, "LR Extra Gimmicks requires obj_custom_gimmick."));
                     continue;
                 }
-                if (e.Name == "lr_slash_color")
+                if (e.Name == "lr_slash_col")
+                {
+                    // 1.15 supplies RGB; keep the pre-1.15 BGR alias for older charts.
+                    if (e.To != 573613) Constant(e.Name, slashColor = CustomTimeline.SwapColor(e.To), i, e, start);
+                    currentEnd = Math.Max(currentEnd, start);
+                }
+                else if (e.Name == "lr_slash_color")
                 {
                     if (e.To != 573613) Constant(e.Name, slashColor = e.To, i, e, start);
                     currentEnd = Math.Max(currentEnd, start);
                 }
                 else
                 {
-                    int count = e.From == 573613 ? 1 : (int)Math.Clamp(Math.Floor(e.From), 1, 64);
-                    slashes.Add(new(start, count, e.To == 573613 ? slashColor : e.To, e.Order));
-                    currentEnd = Math.Max(currentEnd, start + 1);
+                    int count = e.From == 573613 ? 1 : (int)Math.Clamp(Math.Round(e.From), 0, 4096);
+                    slashes.Add(new(start, count, e.To == 573613 ? slashColor : CustomTimeline.SwapColor(e.To), e.Order));
+                    currentEnd = Math.Max(currentEnd, start + Math.Max(0, Raw("lr_slash_close_time", start, -1)));
                 }
                 continue;
             }
@@ -280,12 +299,12 @@ internal static class TimelineCompiler
             if (e.Proxy >= proxies) { diagnostic(new("timeline", e.Order + 1, $"Proxy {e.Proxy} is outside !proxies:{proxies}.", true)); continue; }
             if (e.Name == "slash_anycol" && e.To > 0)
             {
-                if (span <= 0) Emit(1);
+                if (span <= 0) Emit(Math.Max(0, Raw("slash_anycol_close_time", start, -1)));
                 else
                 {
                     double ticks = Math.Ceiling(span * 60);
                     slashSpans.Add(new(start, start + span, ticks >= int.MaxValue ? int.MaxValue : Math.Max(1, (int)ticks), sequence++));
-                    currentEnd = Math.Max(currentEnd, start + span + 1);
+                    currentEnd = Math.Max(currentEnd, start + span + Math.Max(0, Raw("slash_anycol_close_time", start + span, -1)));
                 }
                 continue;
             }

@@ -31,6 +31,33 @@ internal static class CustomTimelineChecks
             timeline.Fireworks.Single().Burst!=1.5 || timeline.End!=3.5 || timeline.Resolutions.Single().Scale!=8 ||
             timeline.Get("scfw_star_col",1)!=16711680 || timeline.Get("scfw_burst_col",1)!=16777215)
             throw new InvalidDataException("自制协议特殊事件错误。");
+        Add("slash_anycol_new",0,0,3,0xff0000);
+        Add("df_grid_col",0,4,0,0xff0000);
+        Add("cosp",0,0,2,2);
+        Add("sinp",0,0,3,3);
+        Add("fx_inv",0,0,.4,.4);
+        Add("lr_slash_col",0,0,0,0xff0000);
+        Add("lr_slash",1,0,1,573613);
+        Add("lr_slash_close_time",0,0,2,2);
+        Add("slash_anycol_close_time",0,0,2,2);
+        Add("slash_anycol_close_time",5,0,.2,.2);
+        var map = new GimmickTimeline(chart, new() { Duration = 10, BaseBpm = 120 });
+        var shader = KenomaGMK.Runtime.Effects.FrameBinding.EvaluateCustomMain(1, n => map.Get(n,1));
+        if (shader.Uniforms["cosm"][1]!=2 || shader.Uniforms["sinm"][1]!=3 || shader.Uniforms["fx_inv"][0]!=.4)
+            throw new Exception("CGMK independent wave periods or inversion");
+        var lines = new List<KenomaGMK.Graphics.Scene.NativeLineCommand>();
+        CustomGimmickEmitter.AppendSlashes(.1, map.Callbacks, map.SlashSpans, _ => 0xffffff, lines);
+        if (lines.Count != 3 || lines.Any(l => l.ColorBgr != 255) || map.Get("df_grid_col",.1)!=0xff0000)
+            throw new Exception("CGMK batch slash or instantaneous grid color");
+        lines.Clear();
+        CustomGimmickEmitter.AppendSlashes(3, map.Callbacks, map.SlashSpans, _ => 0xffffff, lines,
+            closeTime: t => map.Get("slash_anycol_close_time", t), lookback: map.SlashLookback);
+        if (lines.Count!=30 || lines[0].Width!=.75f) throw new Exception("Slash lifetime not latched at birth");
+        lines.Clear();
+        int order = 0;
+        NativeLorelei.AppendLines(map.LoreleiSlashes,0,1,2,lines,ref order,t => map.Get("lr_slash_close_time",t));
+        if (lines.Count!=1 || lines[0].Width!=.75f || map.LoreleiSlashes.Single().Color!=255)
+            throw new Exception("CGMK LR close time or RGB conversion");
         var speedChart = new Chart { ObjectName = "obj_custom_gimmick" };
         void Speed(double beat, double duration, double from, double to, string name) =>
             speedChart.Mods.Add(new(beat,duration,"linear",from,to,name,-1,speedChart.Mods.Count));

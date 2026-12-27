@@ -354,6 +354,7 @@ internal static class CatalogProfileChecks
               }
             ]
             """;
+        CheckCsmGameplay();
         GameFxProfile.RegisterBuiltInCatalogJson(roomsJson);
         Check(RoomAssociations.PresetFor("acta est fabula, plaudite") == "plaudite", "Embedded room-associations resolves plaudite");
 
@@ -363,6 +364,50 @@ internal static class CatalogProfileChecks
         var fx = GameFxProfile.Load(chart, new GameFxProfile.LoadOptions { SongRoot = songDir });
         Check(fx.Source == "bundled" && fx.Room == "scene_gameplay_plaudite" && fx.Find("FX_contrast") != null,
             "GameFxProfile resolves registered room catalog via RoomAssociations");
+    }
+
+    static void CheckCsmGameplay()
+    {
+        // The 6222 room has no CSM layers. Its stock contrast draws before underwater
+        // even though layer_get_all reports them in the opposite order at equal depth.
+        GameFxProfile.RegisterBuiltInCatalogJson("""
+            [{"room":"scene_gameplay","layers":[
+              {"name":"FX_contrast","filter":"_filter_colourise","depth":-1400,"parameters":{"g_Intensity":0,"g_TintCol":[1,1,1,1]}},
+              {"name":"KG_extra","filter":"_filter_edgedetect","depth":-4150,"parameters":{"g_Threshold":0}}
+            ]}]
+            """);
+        var chart = new Chart { ObjectName = "obj_custom_gimmick" };
+        var fx = GameFxProfile.Load(chart, new());
+        Check(fx.Find("FX_twirl") is { Depth: -3900 } tw && tw.Number("g_DistortRadius")==1 &&
+            tw.Vector("g_DistortOffset",2).SequenceEqual([0d,0d]), "CSM twirl defaults");
+        Check(fx.Find("FX_posterize") is { Depth: -3800, Visible: false } po && po.Number("g_ColourLevels")==4 &&
+            fx.Find("FX_zoom") is { Depth:300, Visible:false } && fx.Find("KG_extra")?.Depth==-4150,
+            "CSM creation defaults, unmoved zoom and host extension");
+        static double M(string name) => name switch
+        {
+            "fx_twirl" => 120, "fx_posterize" => 5, "fx_posterize_vis" or "fx_red" or "fx_edge" => 1,
+            "fx_colorise_col_rgb" => 0x123456, "fx_colorise_col_alpha" => .5, "fx_colorise_intensity" => .75,
+            _ => ModDefaults.Default(name,-1)
+        };
+        var passes = new List<KenomaGMK.Graphics.Scene.NativeShaderPass>();
+        RoomEffectEvaluator.PlanForegroundRoom(fx,0,true,true,false,false,true,M,passes,out var terminal);
+        Check(terminal==null && passes.Count==9 && passes[0].Uniforms.ContainsKey("g_Intensity") &&
+            passes[1].Uniforms["g_Distort2Scale"].SequenceEqual([100d,10d]) &&
+            passes[4].Uniforms["g_ColourLevels"][0]==5 && passes[5].Uniforms["g_DistortAngle"][0]==120 &&
+            passes[7].Uniforms["g_TintCol"].SequenceEqual([18d,52d,86d,.5]) && passes[7].Uniforms["g_Intensity"][0]==.75,
+            "CGMK Step values and single ordered tint pass");
+        var frames = new List<KenomaGMK.Graphics.Scene.NativeRoomLayerFrame>();
+        RoomEffectEvaluator.AppendRoomEffects(frames,"gameplay",null,true,0,M,out terminal);
+        Check(terminal==null && frames.Select(f => f.Name).SequenceEqual(
+            ["FX_contrast","FX_underwater","FX_hue","FX_edge","FX_posterize","FX_twirl","FX_red","tintLayer","KG_extra"]),
+            "Catalog and offline CSM draw order");
+        var disabled = GameFxProfile.Load(chart,new() { EnableNonBaseFx=false });
+        Check(disabled.Find("FX_twirl")==null && disabled.Find("tintLayer")==null && disabled.Find("KG_extra")!=null,
+            "Disabling non-base FX leaves KG additions intact");
+        var vanilla = GameFxProfile.Load(new Chart { ObjectName="obj_base_gimmick" },new());
+        Check(vanilla.Find("FX_contrast")?.Depth==-1400 && vanilla.Find("FX_twirl")==null &&
+            GameFxProfile.Load(chart,new(){RoomPreset="none"}).Find("FX_twirl")==null, "No catalog mutation or forced FX");
+        Console.WriteLine("PASS 6222 CSM + CGMK 1.15 room, Step uniforms, layer order and KG extension isolation");
     }
 
     static void CheckNativeProfileAndResolver(string root)

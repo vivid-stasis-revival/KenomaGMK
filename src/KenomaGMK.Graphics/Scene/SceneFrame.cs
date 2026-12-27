@@ -447,21 +447,32 @@ public static class RoomFilterOrder
     /// The optional late jacket is part of the image-depth stream; it must not split the
     /// same image range twice or run after a filter that samples it.</summary>
     public static void DrawBackdrop<T>(IReadOnlyList<T> layers,Func<T,RoomFilterBand> band,Func<T,int> depth,
-        Action<T> filter,Action<double,double> images,Action foreground,Action checker,Action? lateJacket=null)
+        Action<T> filter,Action<double,double> images,Action foreground,Action checker,Action? lateJacket=null,
+        Action? blur698=null,Action? earlyJacket=null)
     {
         double cursor=double.NegativeInfinity;
-        const double jacket=-490, beforeChecker=-301;
-        void InsertJacket()
+        const double beforeChecker=-301;
+        void Insert(ref Action? draw, double priority, double limit)
         {
-            images(cursor,jacket);lateJacket!();lateJacket=null;cursor=jacket;
+            if(draw==null || priority>=limit) return;
+            images(cursor,priority);
+            draw();
+            draw=null;
+            cursor=priority;
+        }
+        void InsertBefore(double limit)
+        {
+            Insert(ref earlyJacket,-700,limit);
+            Insert(ref blur698,-698,limit);
+            Insert(ref lateJacket,-490,limit);
         }
         foreach(var layer in layers.Where(l=>band(l)==RoomFilterBand.BackdropAfterJacket).OrderByDescending(depth))
         {
             double priority=Math.Min(beforeChecker,-(double)depth(layer));
-            if(lateJacket!=null && priority>jacket) InsertJacket();
+            InsertBefore(priority);
             images(cursor,priority);filter(layer);cursor=priority;
         }
-        if(lateJacket!=null) InsertJacket();
+        InsertBefore(beforeChecker);
         foreground();
         images(cursor,beforeChecker);
         checker();
@@ -480,7 +491,11 @@ public static class RoomFilterOrder
 
 /// <summary>变换后的自定义图片帧。File 由宿主资源提供者解析。</summary>
 public sealed record NativeCustomImage(string File, int Width, int Height, int Frames, int Frame,
-    Matrix3x2 Matrix, uint Rgb, float Alpha, double Priority);
+    Matrix3x2 Matrix, uint Rgb, float Alpha, double Priority)
+{
+    public bool MaskStage { get; init; }
+    public SurfaceBlend Blend { get; init; } = SurfaceBlend.Alpha;
+}
 
 /// <summary>纯色矩形命令，支持局部变换。</summary>
 public sealed record NativeRectCommand(Vector4 Rect, uint ColorBgr, float Alpha, string Stage)

@@ -173,7 +173,8 @@ public static unsafe partial class NoteMotion
 
     private static double Y(MotionParameters p, MotionInput n, double distance)
     {
-        double y = p.Alignment + NoteMovement.YFromScroll(distance, n.YOffset, p.Driven, p.BeatsPerSecond, n.Scroll, p.Wave);
+        if (p.Custom != 0) distance -= n.YOffset;
+        double y = p.Alignment + NoteMovement.YFromScroll(distance, p.Custom != 0 ? 0 : n.YOffset, p.Driven, p.BeatsPerSecond, n.Scroll, p.Wave);
         return y + (p.Custom != 0
             ? NoteMovement.CustomBoost(distance, n.BoostTime, n.BoostDistance)
             : NoteMovement.BaseBoost(distance, n.BoostTime, n.BoostDistance));

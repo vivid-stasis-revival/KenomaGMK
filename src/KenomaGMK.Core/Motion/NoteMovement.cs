@@ -34,7 +34,7 @@ public static class NoteMovement
         double radius = Math.Abs(wave * .2) + Math.Abs(boostDistance);
         double distance = (scroll > 0 ? center + 25 + radius : 205 - center + radius) / (.1 * Math.Abs(scroll));
         // Custom boost 在 bt 之前按三次曲线计算，此后其幅值以 bd 的绝对值为界。
-        distance = Math.Max(distance, custom ? Math.Max(0, boostTime) : 0);
+        distance = Math.Max(distance, custom ? Math.Max(0, boostTime + yOffset) : 0);
         return double.IsFinite(distance) ? distance + 1e-6 : double.PositiveInfinity;
     }
 
@@ -119,8 +119,9 @@ public static class NoteMovement
         double scroll, double yOffset, double driven, double beatsPerSecond, double wave,
         double boostTime, double boostDistance, double xOffset, double beatMotion)
     {
-        double y = YFromScroll(distanceMs, yOffset, driven, beatsPerSecond, scroll, wave)
-            + CustomBoost(distanceMs, boostTime, boostDistance);
+        double exact = distanceMs - yOffset;
+        double y = YFromScroll(exact, 0, driven, beatsPerSecond, scroll, wave)
+            + CustomBoost(exact, boostTime, boostDistance);
         double x = beatMotion != 0
             ? XFromValues(beatAtTime, distanceMs, lanePosition + xOffset, beatMotion)
             : lanePosition + xOffset;

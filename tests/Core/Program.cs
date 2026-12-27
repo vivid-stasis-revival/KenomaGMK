@@ -62,7 +62,19 @@ try
     };
     Check(Path.GetFileName(resources.Gimmick) == "GLOBAL.vsm" && resources.Config("ENABLE_TEXT", false) &&
         resources.ConfigString("label", "") == "editor", "歌曲配置回退");
+    File.WriteAllText(Path.Combine(dir.FullName, "GLOBAL_text_shared.txt"), "0,shared\n1,\n2,next");
+    var sharedText = resources.LoadTexts(chart, static (beat, value) => new TestCue(beat, value)).Single();
+    Check(sharedText.Id == "shared" && sharedText.At(.25) == "shared" && sharedText.At(1.25) == "",
+        "GLOBAL text fallback and empty cue");
     File.WriteAllText(Path.Combine(dir.FullName, "ENCORE_text_id.txt"), "0,suffix");
+    Check(resources.LoadTexts(chart, static (beat, value) => new TestCue(beat, value)).Single().Id == "id",
+        "Difficulty subtitles replace the whole fallback group");
+    var warp = VsvScroll.Parse(["addVelo(100,2)", "addVelo(200,0)", "addVelo(220,-1)"]);
+    Check(warp.At(120)==140 && warp.At(210)==300 && warp.At(250)==270 && warp.At(0)==0, "VSV stop, reverse and seek");
+    var tween = VsvScroll.Parse(["addVeloTween(0,2,1,3,linear,1)"]);
+    Check(tween.At(2)==3 && tween.At(3)==6, "VSV sample prefix");
+    Check(double.IsPositiveInfinity(warp.LastTimeAtOrBelow(150)) &&
+        VsvScroll.Parse(["addVelo(100,0)", "addVelo(200,1)"]).LastTimeAtOrBelow(100)==200, "VSV reverse and stop bounds");
     File.WriteAllText(Path.Combine(dir.FullName, "ENCORE_text.txt"), "0,legacy");
     var textTracks = resources.LoadTexts(chart, static (beat, value) => new TestCue(beat, value));
     Check(textTracks.Single().Id == "" && textTracks[0].At(0) == "legacy", "旧式单字幕优先");
@@ -74,6 +86,15 @@ try
         ["#Layer","outer,3","inner,-1","#Image","outer:","animated,a,sheet,0,4","inner:","static,b,sheet,0","static,b,sheet,1"],
         chart, _ => (64,32));
     Check(images.Items.Count == 2 && images.Items[0].Id == "b" && images.Items[1].Width == 16 && images.Files.Count == 1, "VSP 帧带、重复声明与层序");
+    var masks = VspImages.Read("mask.vsp", dir.FullName,
+        ["#Layer","top,120,BG,custom,bm_src_alpha,ONE","base,-1,mask,multiply","front,2,,screen",
+         "#Image","top:","static,t,sheet,0","base:","static,m,sheet,0","front:","static,f,sheet,0"],
+        chart, _ => (64,32));
+    Check(masks.Items.Select(i => i.DrawPriority).SequenceEqual([-799d,-702d,2d]) &&
+        masks.Items[0].Options.Mask && masks.Items[1].Options is { Mask:true, Blend:"custom", Source:"bm_src_alpha", Destination:"one" } &&
+        masks.Items[2].Options is { Mask:false, Blend:"screen" } &&
+        VspSyntax.TryParseLayerRow("top,120,BG,custom,bm_src_alpha,ONE", out _, out var token) && token == "120",
+        "VSP mask stage, priority clamp, extended blend and editor depth token");
     var shared = Directory.CreateDirectory(Path.Combine(dir.FullName, "Gimmicks", "obj_demo"));
     File.WriteAllText(Path.Combine(shared.FullName, "manifest.json"), """{"objectName":"obj_demo","extraMods":["a","","c"]}""");
     var embedded = new Func<string,IReadOnlyList<string>>(_ => ["builtin"]);

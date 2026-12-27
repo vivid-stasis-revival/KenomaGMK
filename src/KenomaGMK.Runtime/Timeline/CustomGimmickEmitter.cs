@@ -64,13 +64,15 @@ public static class CustomGimmickEmitter
     public static void AppendCovers(double beat, Func<string,double> mod,
         List<NativeSpriteCommand> sprites, List<NativeRectCommand> rects, ref int order)
     {
-        NativeBehaviorEmitter.AddRect(rects, ref order, 0, 0, 320, 180, 0xFFFFFF, mod("wflash"), GimmickStages.Cover);
+        // draw_sprite_ext truncates its alpha to an 8-bit vertex channel.
+        double Opacity(string name) => Math.Floor(Math.Clamp(mod(name), 0, 1) * 255) / 255;
+        NativeBehaviorEmitter.AddRect(rects, ref order, 0, 0, 320, 180, 0xFFFFFF, Opacity("wflash"), GimmickStages.Cover);
         int phase = (int)((Math.Floor(beat * 16) % 4 + 4) % 4);
         for (int i = 0; i < 4; i++)
             NativeBehaviorEmitter.AddSprite(sprites, ref order, "sp_static", i is 1 or 2 ? 160 : 0, i >= 2 ? 90 : 0,
-                2.5, 1.40625, mod("static"), (phase + i) % 4, stage: GimmickStages.Cover);
+                2.5, 1.40625, Opacity("static"), (phase + i) % 4, stage: GimmickStages.Cover);
         foreach (var (name, sprite) in new[] { ("cover2", "sp_cover2"), ("cover3", "sp_cover3"), ("cover1", "sp_cover4") })
-            NativeBehaviorEmitter.AddSprite(sprites, ref order, sprite, 0, 0, alpha: mod(name), colorBgr: 0,
+            NativeBehaviorEmitter.AddSprite(sprites, ref order, sprite, 0, 0, alpha: Opacity(name), colorBgr: 0,
                 stage: GimmickStages.Cover, stretchToScreen: true);
     }
 
@@ -133,7 +135,11 @@ public static class CustomGimmickEmitter
         foreach (var item in images.Items)
             if (CustomImagePose.TryEvaluate(item.Id, item.Width, item.Height, item.Frames, item.Lane, tracks, out var pose))
                 yield return new(item.Asset.Path, item.Asset.Width, item.Asset.Height, item.Frames, pose.Frame,
-                    pose.Matrix, pose.Rgb, (float)pose.Alpha, item.LayerPriority);
+                    pose.Matrix, pose.Rgb, (float)pose.Alpha, item.DrawPriority)
+                {
+                    MaskStage = item.Options.Mask,
+                    Blend = KenomaGMK.Graphics.SurfaceBlend.FromVsp(item.Options.Blend, item.Options.Source, item.Options.Destination)
+                };
     }
 
     public static void AppendSlashes(
@@ -142,20 +148,24 @@ public static class CustomGimmickEmitter
         IReadOnlyList<CustomTimeline.SlashSpan> slashSpans,
         Func<double, double> sampleSlashColorRgbAtTime,
         List<NativeLineCommand> lines,
-        List<(double Time, uint Seed, int Index)>? scratch = null)
+        List<(double Time, uint Seed, int Index)>? scratch = null,
+        Func<double,double>? closeTime = null, double lookback = 1)
     {
+        Dictionary<int, CustomTimeline.Callback>? bursts = null;
         var instances = scratch ?? [];
         instances.Clear();
-        for (int i = SortedSearch.LowerBound(callbacks, time - 1, static e => e.Time); i < callbacks.Count && callbacks[i].Time <= time; i++)
+        for (int i = SortedSearch.LowerBound(callbacks, time - lookback, static e => e.Time); i < callbacks.Count && callbacks[i].Time <= time; i++)
         {
             var e = callbacks[i];
-            if (e.Name == "slash_anycol") instances.Add((e.Time, unchecked((uint)e.Index * 17 + 623), e.Index));
+            if (e.Name is not ("slash_anycol" or "slash_anycol_new")) continue;
+            if (e.Name == "slash_anycol_new") (bursts ??= [])[e.Index] = e;
+            instances.Add((e.Time, unchecked((uint)e.Index * 17 + 623), e.Index));
         }
         foreach (var span in slashSpans)
         {
             if (span.Start > time) break;
-            if (span.End <= time - 1) continue;
-            double visibleStart = Math.Max(span.Start, time - 1);
+            if (span.End <= time - lookback) continue;
+            double visibleStart = Math.Max(span.Start, time - lookback);
             int firstTick = Math.Max(0, (int)Math.Ceiling((visibleStart - span.Start) * 60));
             int lastTick = Math.Min(span.TickCount - 1, (int)Math.Floor((time - span.Start) * 60));
             for (int tick = firstTick; tick <= lastTick; tick++)
@@ -175,15 +185,26 @@ public static class CustomGimmickEmitter
         }
         foreach (var slash in instances)
         {
-            double age = time - slash.Time;
+            double life = closeTime?.Invoke(slash.Time) ?? 1;
+            if (!(life > 0)) continue;
+            double age = (time - slash.Time) / life;
             if (age < 0 || age >= 1) continue;
-            uint rgb = (uint)Math.Clamp(sampleSlashColorRgbAtTime(slash.Time), 0, 16777215);
+            double color = 573613;
+            int count = 1;
+            if (bursts != null && bursts.TryGetValue(slash.Index, out var burst))
+            {
+                color = burst.Value;
+                count = burst.Repeat;
+            }
+            uint rgb = (uint)Math.Clamp(color == 573613 ? sampleSlashColorRgbAtTime(slash.Time) : color, 0, 16777215);
             float width = (float)(12 * (1 - age) * (1 - age));
-            lines.Add(new(
-                new(-6, ParticleMotion.Hash(slash.Seed) * 180),
-                new(326, ParticleMotion.Hash(slash.Seed + 1) * 180),
-                width, Color.RgbToBgr(rgb), 1, GimmickStages.BeforePlayfield,
-                rgb != 0 ? "inverse-destination-zero" : "alpha"));
+            for (int i = 0; i < count; i++)
+            {
+                uint seed = unchecked(slash.Seed + (uint)i * 65537);
+                lines.Add(new(new(-6, ParticleMotion.Hash(seed) * 180), new(326, ParticleMotion.Hash(seed + 1) * 180),
+                    width, Color.RgbToBgr(rgb), 1, GimmickStages.BeforePlayfield,
+                    rgb != 0 ? "inverse-destination-zero" : "alpha"));
+            }
         }
     }
 
