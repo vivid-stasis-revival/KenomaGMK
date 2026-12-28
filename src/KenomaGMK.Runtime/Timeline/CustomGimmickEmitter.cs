@@ -39,7 +39,7 @@ public static class CustomGimmickEmitter
         bool inlineFlashes = false)
     {
         int order = 0;
-        if (dfEnabled) NativeBehaviorEmitter.EmitGridBase(null, null, readMod, true, sprites, rects, ref order);
+        AppendGridBase(null, dfEnabled, readMod, sprites, rects, ref order);
         foreach (var ev in events)
         {
             double age = time - ev.TimeMs / 1000.0;
@@ -56,12 +56,76 @@ public static class CustomGimmickEmitter
         AppendCovers(beat, readMod, sprites, rects, ref order);
     }
 
+    static void AppendGridBase(GimmickDefinition? definition, bool enabled, Func<string,double> mod,
+        List<NativeSpriteCommand> sprites, List<NativeRectCommand> rects, ref int order)
+    {
+        var behavior = definition?.Behavior("grid-sides");
+        if (behavior == null && !enabled) return;
+        NativeBehaviorEmitter.EmitGridBase(behavior == null ? null : definition, behavior, mod,
+            behavior == null, sprites, rects, ref order);
+    }
+
+    /// <summary>Native grids flash immediately after the grid. Custom flashes are
+    /// emitted later in the before-hold pass, never twice in the same frame.</summary>
+    public static void AppendGrid(GimmickTimeline timeline, double time, bool enabled,
+        List<NativeSpriteCommand> sprites, List<NativeRectCommand> rects)
+    {
+        int order = 0;
+        var definition = timeline.Native?.Data;
+        AppendGridBase(definition, enabled, name => timeline.Get(name, time), sprites, rects, ref order);
+        if (definition?.HasBehavior("grid-sides") == true)
+            AppendGridFlashes(timeline, time, enabled, sprites, ref order);
+    }
+
+    public static void AppendSides(GimmickTimeline timeline, double time, List<NativeSpriteCommand> sprites) =>
+        GimmickStageEmitter.AppendSideCallbacks(timeline.Native?.Data, timeline.IsCustomGimmick,
+            timeline.Callbacks, time, sprites);
+
+    public static void AppendLoreleiSides(GimmickTimeline timeline, double time, List<NativeSpriteCommand> sprites)
+    {
+        if (!LoreleiSides.Supports(timeline, timeline.IsCustomGimmick)) return;
+        var definition = timeline.Native?.Data;
+        string sprite = definition?.Behavior("grid-sides")?.Text("sides", "sp_lorelei_sidething") ?? "sp_lorelei_sidething";
+        int order = 0;
+        var callbacks = timeline.Callbacks;
+        for (int i = SortedSearch.LowerBound(callbacks, time - LoreleiSides.Lifetime, static e => e.Time);
+            i < callbacks.Count && callbacks[i].Time <= time; i++)
+        {
+            var cb = callbacks[i];
+            if (definition?.Callbacks.ContainsKey(cb.Name) != true)
+                NativeBehaviorEmitter.EmitLoreleiSide(sprite, cb.Name, time - cb.Time, sprites, ref order);
+        }
+    }
+
+    public static void AppendSlashes(GimmickTimeline timeline, double time, List<NativeLineCommand> lines,
+        List<(double Time, uint Seed, int Index)>? scratch = null) =>
+        AppendSlashes(time, timeline.Callbacks, timeline.SlashSpans,
+            birth => timeline.Get("set_slash_col", birth), lines, scratch,
+            birth => timeline.Get("slash_anycol_close_time", birth), timeline.SlashLookback);
+
+    public static void AppendLoreleiSlashes(GimmickTimeline timeline, double time, List<NativeLineCommand> lines)
+    {
+        var slashes = timeline.LoreleiSlashes;
+        int first = SortedSearch.LowerBound(slashes, time - timeline.SideSlashLookback, static e => e.Time);
+        if (first >= slashes.Count || slashes[first].Time > time) return;
+        int end = SortedSearch.UpperBound(slashes, time, static e => e.Time);
+        int order = 0;
+        NativeLorelei.AppendLines(slashes, first, end, time, lines, ref order,
+            timeline.IsCustomGimmick ? birth => timeline.Get("lr_slash_close_time", birth) : null);
+    }
+
     public static void AppendGridFlashes(GimmickTimeline timeline, double time, bool enabled,
         List<NativeSpriteCommand> sprites)
     {
+        int order = 0;
+        AppendGridFlashes(timeline, time, enabled, sprites, ref order);
+    }
+
+    static void AppendGridFlashes(GimmickTimeline timeline, double time, bool enabled,
+        List<NativeSpriteCommand> sprites, ref int order)
+    {
         if (timeline.IsCustomGimmick && !enabled) return;
         var callbacks=timeline.Callbacks;
-        int order=0;
         for (int i=SortedSearch.LowerBound(callbacks,time-.75,static e=>e.Time);
             i<callbacks.Count && callbacks[i].Time<=time; i++)
             if (callbacks[i].Name=="df_sideline2")

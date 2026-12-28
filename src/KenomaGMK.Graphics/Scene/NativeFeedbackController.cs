@@ -45,6 +45,16 @@ public interface INativeFeedbackHost
     void EvictCheckpoint(long tick);
 }
 
+/// <summary>The caller maps elapsed and room clocks onto its route and owns all GPU surfaces.</summary>
+public interface IGlowHistoryHost
+{
+    void ResetGlow();
+    void ThrowIfCancellationRequested();
+    double PresentationAt(double localSeconds, double roomSeconds);
+    double SampleAlpha(double presentationTime);
+    void RenderPrior(double presentationTime, double roomSeconds);
+}
+
 /// <summary>
 /// 跨帧 Native Feedback（Hall of Mirrors）状态机与回放规划器。
 /// 统一管理 60 Hz tick 量化、上下文失效复位、交互拖动有界回放、精确回放/零 HOM 截断、
@@ -56,6 +66,58 @@ public sealed class NativeFeedbackController
     public const int DefaultCheckpointInterval = 300;
     public const int DefaultMaxCheckpoints = 24;
     public const double TicksPerSecond = 60.0;
+
+    object? glowOwner;
+    int glowContext;
+    double lastGlowSeconds = double.NaN;
+
+    // Snap the sample grid before subtraction so an exact event at 1s is not sampled at .999999999.
+    static double Earlier(double seconds, long ticks)
+    {
+        double grid = seconds * TicksPerSecond;
+        if (Math.Abs(grid - Math.Round(grid)) < 1e-7) grid = Math.Round(grid);
+        return (grid - ticks) / TicksPerSecond;
+    }
+
+    /// <summary>Replay only missing glow samples, oldest first, starting at the last opaque
+    /// overwrite. The caller renders the destination separately at the exact presentation time.
+    /// This history is independent of HOM ticks and remains valid across authored song jumps.</summary>
+    public void ReplayGlow<T>(object session, int context, bool enabled, double time,
+        double roomSeconds, double elapsed, ref T host) where T : struct, IGlowHistoryHost
+    {
+        if (!enabled || !double.IsFinite(roomSeconds))
+        {
+            glowOwner = null;
+            return;
+        }
+        double delta = roomSeconds - lastGlowSeconds;
+        bool reset = !ReferenceEquals(glowOwner, session) || context != glowContext ||
+            !double.IsFinite(delta) || delta < -1e-8;
+        // Cancellation or a failed host draw must not mark partial history as reusable.
+        glowOwner = null;
+        if (reset) host.ResetGlow();
+        if (host.SampleAlpha(time) is > 0 and < 1 && (reset || delta > 1 / TicksPerSecond + 1e-8))
+        {
+            long steps = 0;
+            double available = reset ? roomSeconds : Math.Min(roomSeconds, delta - .5 / TicksPerSecond);
+            while (Earlier(available, steps + 1) >= 0)
+            {
+                host.ThrowIfCancellationRequested();
+                ++steps;
+                double t = host.PresentationAt(Earlier(elapsed, steps), Earlier(roomSeconds, steps));
+                if (host.SampleAlpha(t) is <= 0 or >= 1) break;
+            }
+            for (long i = steps; i > 0; --i)
+            {
+                host.ThrowIfCancellationRequested();
+                double room = Earlier(roomSeconds, i);
+                host.RenderPrior(host.PresentationAt(Earlier(elapsed, i), room), room);
+            }
+        }
+        glowOwner = session;
+        glowContext = context;
+        lastGlowSeconds = roomSeconds;
+    }
 
     readonly int interactiveBudget;
     readonly int checkpointInterval;
@@ -159,6 +221,7 @@ public sealed class NativeFeedbackController
     public void Reset()
     {
         checkpoints.Clear();
+        glowOwner = null;
         owner = null;
         hasHistory = false;
         hasPreviousHistory = false;

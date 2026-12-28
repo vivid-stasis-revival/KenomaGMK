@@ -58,6 +58,24 @@ internal static class CustomTimelineChecks
         NativeLorelei.AppendLines(map.LoreleiSlashes,0,1,2,lines,ref order,t => map.Get("lr_slash_close_time",t));
         if (lines.Count!=1 || lines[0].Width!=.75f || map.LoreleiSlashes.Single().Color!=255)
             throw new Exception("CGMK LR close time or RGB conversion");
+        lines.Clear();
+        CustomGimmickEmitter.AppendSlashes(map, 3, lines);
+        if (lines.Count != 30 || lines[0].Width != .75f) throw new Exception("Shared custom slash lifetime");
+        lines.Clear();
+        CustomGimmickEmitter.AppendLoreleiSlashes(map, 2, lines);
+        if (lines.Count != 1 || lines[0].Width != .75f) throw new Exception("Shared Lorelei slash lifetime");
+        var gridSprites = new List<KenomaGMK.Graphics.Scene.NativeSpriteCommand>();
+        CustomGimmickEmitter.AppendGrid(map, .6, false, gridSprites, []);
+        CustomGimmickEmitter.AppendGridFlashes(map, .6, false, gridSprites);
+        if (gridSprites.Count != 0) throw new Exception("Disabled DF grid emitted commands");
+        CustomGimmickEmitter.AppendGridFlashes(map, .6, true, gridSprites);
+        if (gridSprites.Count != 2) throw new Exception("Expected two DF flash sidelines");
+        gridSprites.Clear();
+        CustomGimmickEmitter.AppendLoreleiSides(map, 1.1, gridSprites);
+        if (gridSprites.Count != 2) throw new Exception("Expected two Lorelei sides");
+        gridSprites.Clear();
+        CustomGimmickEmitter.AppendLoreleiSides(map, 1.5, gridSprites);
+        if (gridSprites.Count != 0) throw new Exception("Expired Lorelei sides");
         var speedChart = new Chart { ObjectName = "obj_custom_gimmick" };
         void Speed(double beat, double duration, double from, double to, string name) =>
             speedChart.Mods.Add(new(beat,duration,"linear",from,to,name,-1,speedChart.Mods.Count));

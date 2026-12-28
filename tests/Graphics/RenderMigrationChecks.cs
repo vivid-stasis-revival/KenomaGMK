@@ -86,6 +86,7 @@ internal static class RenderMigrationChecks
         CheckLaneBeamPrimitives();
         CheckPlayfieldBandsWithPlan();
         CheckNativeFeedbackController();
+        CheckGlowHistory();
         CheckLegacy200HudLayout();
         CheckWidePlayfieldProxyAndMultiRateFeedback();
         Console.WriteLine("PASS RenderMigrationChecks: LaneX, LaneBeam, PlayfieldLayerBands(plan), NativeFeedbackController, Legacy200HudLayout & WidePlayfield/MultiRateFeedback");
@@ -210,6 +211,41 @@ internal static class RenderMigrationChecks
         PlayfieldLayerBands.Draw(in legacyPlan, l => seq.Add(l.ToString()), (lo, hi) => seq.Add($"[{lo},{hi})"));
         Check(!seq.Contains("LaneBeams") && seq.Contains("[350,375)"), "Legacy plan keeps [350,375) unsplit");
         Check(seq[^2] == "LegacyLaneBeams" && seq[^1] == "LegacyHitParticles", "Legacy depth -1000 passes follow [400,1000)");
+    }
+
+    struct GlowProbe : IGlowHistoryHost
+    {
+        public int Resets;
+        public bool Cancel;
+        public readonly List<double> Frames;
+        public GlowProbe() { Frames = []; }
+        public void ThrowIfCancellationRequested() { if (Cancel) throw new OperationCanceledException(); }
+        public void ResetGlow() => Resets++;
+        public double PresentationAt(double local, double room) => local >= 0 ? local + 10 : room;
+        public double SampleAlpha(double time) => time <= 1 ? 1 : .5;
+        public void RenderPrior(double presentation, double room) => Frames.Add(presentation);
+    }
+
+    static void CheckGlowHistory()
+    {
+        var controller = new NativeFeedbackController();
+        var host = new GlowProbe();
+        var owner = new object();
+        controller.ReplayGlow(owner, 1, true, 11, 63d/60, 2d/60, ref host);
+        Check(System.Linq.Enumerable.SequenceEqual(host.Frames, new[] { 1d, 10d, 10d+1d/60 }), "Glow reset and route pre-roll");
+        host.Frames.Clear();
+        controller.ReplayGlow(owner, 1, true, 11, 63d/60, 2d/60, ref host);
+        Check(host.Frames.Count == 0 && host.Resets == 1, "Glow paused duplicate");
+        controller.ReplayGlow(owner, 1, true, 11, 65d/60, 4d/60, ref host);
+        Check(host.Frames.Count == 1 && host.Frames[0] == 10d+3d/60, "Glow one missing tick at 30fps");
+        controller.ReplayGlow(owner, 1, true, .5, .5, 0, ref host);
+        Check(host.Resets == 2 && host.Frames.Count == 1, "Glow rewind to opaque frame");
+        host.Cancel = true;
+        try { controller.ReplayGlow(owner, 1, true, 2, 2, 0, ref host); throw new Exception("Missed cancellation"); }
+        catch (OperationCanceledException) { }
+        host.Cancel = false;
+        controller.ReplayGlow(owner, 1, true, .5, .5, 0, ref host);
+        Check(host.Resets == 3, "Glow cancellation invalidates history");
     }
 
     static void CheckNativeFeedbackController()

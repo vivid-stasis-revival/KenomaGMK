@@ -12,6 +12,7 @@ internal static class SceneCompositionChecks
     public static void Run()
     {
         ScenePlannerChecks.Run();
+        FieldCompositionChecks.Run();
         void Check(bool ok, string message)
         {
             if (!ok) throw new InvalidOperationException("Scene composition: " + message);
